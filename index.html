@@ -1,0 +1,273 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>坡度矩范围校验台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 布局：顶栏 + 三栏工作台（左：网格画布，中：检视/编辑，右：回放与导出），窄屏堆叠 */
+:root {
+  --bg: #0e1116;
+  --bg-raise: #161b22;
+  --bg-sunk: #0a0d12;
+  --panel: #131820;
+  --line: #232b36;
+  --line-soft: #1b222c;
+  --fg: #e6ebf2;
+  --fg-dim: #9aa7b6;
+  --fg-faint: #64717f;
+  --accent: #4ea1ff;
+  --accent-soft: rgba(78, 161, 255, 0.16);
+  --good: #3fbf7f;
+  --warn: #e0a23d;
+  --bad: #ef6a63;
+  --heat: #4ea1ff;
+  --radius: 10px;
+  --mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f4f6f9; --bg-raise: #ffffff; --bg-sunk: #eceff3; --panel: #ffffff;
+    --line: #d8dee6; --line-soft: #e4e9ef;
+    --fg: #161b22; --fg-dim: #4d5866; --fg-faint: #7d8896;
+    --accent: #1c6fd0; --accent-soft: rgba(28, 111, 208, 0.12);
+    --good: #1d8f56; --warn: #b07416; --bad: #c63f38;
+    color-scheme: light;
+  }
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] {
+  --bg: #f4f6f9; --bg-raise: #ffffff; --bg-sunk: #eceff3; --panel: #ffffff;
+  --line: #d8dee6; --line-soft: #e4e9ef;
+  --fg: #161b22; --fg-dim: #4d5866; --fg-faint: #7d8896;
+  --accent: #1c6fd0; --accent-soft: rgba(28, 111, 208, 0.12);
+  --good: #1d8f56; --warn: #b07416; --bad: #c63f38;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { display: flex; flex-direction: column; gap: 14px; padding-block: 14px; min-height: 100%; }
+header.topbar {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 10px 14px;
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+}
+@media (max-width: 640px) {
+  header.topbar { position: static; gap: 8px; padding: 10px 12px; }
+  header.topbar button { padding: 7px 10px; font-size: 13px; }
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
+.brand .sub { color: var(--fg-faint); font-size: 12px; font-family: var(--mono); white-space: nowrap; }
+.spacer { flex: 1; }
+button, .btn {
+  font: inherit; color: var(--fg); background: var(--bg-raise);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 12px; cursor: pointer; white-space: nowrap;
+}
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.ghost { background: transparent; }
+input, select {
+  font: inherit; font-family: var(--mono); font-size: 13px;
+  background: var(--bg-sunk); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; width: 100%;
+}
+input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+label { font-size: 12px; color: var(--fg-dim); display: block; margin-bottom: 3px; }
+.work {
+  display: grid; gap: 14px; flex: 1;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1.1fr);
+}
+@media (max-width: 1080px) { .work { grid-template-columns: 1fr; } }
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px; min-width: 0;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.panel h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .9px;
+  color: var(--fg-faint); margin: 0; font-weight: 600;
+}
+.canvas-wrap { position: relative; width: 100%; overflow: hidden; border-radius: 8px;
+  background: var(--bg-sunk); border: 1px solid var(--line-soft); }
+canvas#grid { display: block; width: 100%; aspect-ratio: 1 / 1; cursor: crosshair; touch-action: none; }
+.canvas-overlay {
+  position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; flex-wrap: wrap;
+  pointer-events: none;
+}
+.chip {
+  font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 99px;
+  background: rgba(10,13,18,.82); color: var(--fg-dim); border: 1px solid var(--line);
+  pointer-events: auto;
+}
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--fg-faint); font-family: var(--mono); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ellipse-wrap { position: relative; width: 100%; background: var(--bg-sunk);
+  border: 1px solid var(--line-soft); border-radius: 8px; }
+canvas#ellipse { display: block; width: 100%; aspect-ratio: 1 / 1; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-family: var(--mono); font-size: 12.5px; }
+.kv dt { color: var(--fg-faint); }
+.kv dd { margin: 0; color: var(--fg); word-break: break-all; min-width: 0; }
+.frac { color: var(--accent); }
+.frac.dec { color: var(--fg-dim); font-size: 11px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.form-row { display: flex; gap: 8px; }
+.form-row > div { flex: 1; min-width: 0; }
+table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+th { color: var(--fg-faint); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+td.num { text-align: right; }
+.scroll { overflow: auto; max-height: 260px; border: 1px solid var(--line-soft); border-radius: 8px; }
+.scroll.tall { max-height: 340px; }
+.badge { display: inline-block; font-size: 11px; font-family: var(--mono); padding: 2px 7px;
+  border-radius: 99px; border: 1px solid var(--line); }
+.badge.good { color: var(--good); border-color: var(--good); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.accent { color: var(--accent); border-color: var(--accent); }
+.status-line { font-size: 12px; color: var(--fg-dim); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.status-line .err { color: var(--bad); font-family: var(--mono); }
+.replay-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+input[type="range"] { padding: 0; }
+.progress { height: 6px; background: var(--bg-sunk); border-radius: 99px; overflow: hidden; border: 1px solid var(--line-soft); }
+.progress > div { height: 100%; background: var(--accent); width: 0%; transition: width .08s linear; }
+.metric-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.metric { background: var(--bg-sunk); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.metric .lab { font-size: 10.5px; color: var(--fg-faint); text-transform: uppercase; letter-spacing: .6px; }
+.metric .val { font-family: var(--mono); font-size: 14px; margin-top: 2px; word-break: break-all; }
+.toast {
+  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-raise); border: 1px solid var(--line); color: var(--fg);
+  padding: 9px 16px; border-radius: 9px; font-size: 13px; z-index: 50;
+  box-shadow: 0 8px 28px rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .18s;
+  max-width: calc(100vw - 40px);
+}
+.toast.show { opacity: 1; }
+.toast.bad { border-color: var(--bad); }
+.drop-hint { border: 1.5px dashed var(--line); border-radius: 8px; padding: 18px; text-align: center;
+  color: var(--fg-faint); font-size: 13px; }
+.drop-hint.drag { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.small { font-size: 11.5px; color: var(--fg-faint); }
+code.inline { font-family: var(--mono); background: var(--bg-sunk); padding: 1px 5px; border-radius: 5px;
+  border: 1px solid var(--line-soft); font-size: 11.5px; }
+.theme-toggle { padding: 6px 10px; }
+.tabular { font-variant-numeric: tabular-nums; }
+</style>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>坡度矩范围校验台</h1>
+      <span class="sub" id="grid-meta">未载入数据</span>
+    </div>
+    <div class="spacer"></div>
+    <input type="file" id="file-input" accept=".json,application/json" hidden>
+    <button id="btn-load" class="primary">导入 JSON</button>
+    <button id="btn-sample">载入示例</button>
+    <button id="btn-export">导出查询结果</button>
+    <button id="theme-toggle" class="ghost theme-toggle" title="切换深浅色">◐</button>
+  </header>
+
+  <div class="work">
+    <!-- 左：网格画布 -->
+    <section class="panel">
+      <h2>周期网格 · 单击编辑 / 拖拽框选</h2>
+      <div class="canvas-wrap">
+        <canvas id="grid"></canvas>
+        <div class="canvas-overlay">
+          <span class="chip" id="hover-chip">—</span>
+          <span class="chip" id="select-chip">未框选</span>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>当前选中</span>
+        <span><i style="background:var(--warn)"></i>零权格</span>
+        <span><i style="background:var(--good)"></i>导入显式格</span>
+        <span>底色深浅 ∝ 权重</span>
+      </div>
+      <div class="status-line">
+        <span class="badge accent" id="grid-dims">—</span>
+        <span id="grid-status">导入 JSON 或载入示例开始</span>
+      </div>
+      <div class="drop-hint" id="drop-hint">拖放 slope-moments.json 到此处，或点右上角「导入 JSON」</div>
+    </section>
+
+    <!-- 中：检视与编辑 + 椭圆 -->
+    <section class="panel">
+      <h2>格检视与编辑</h2>
+      <div class="form-grid">
+        <div><label>格号 x</label><input id="in-x" type="number" value="0"></div>
+        <div><label>格号 y</label><input id="in-y" type="number" value="0"></div>
+        <div><label>权重 w（0–255 整数）</label><input id="in-w" type="number" min="0" max="255" value="1"></div>
+        <div><label>turn（0–3）</label><input id="in-turn" type="number" min="0" max="3" value="0"></div>
+        <div class="wide"><label>坡度均值 mean [x, y]（|分量| ≤ 2²⁰）</label>
+          <div class="form-row"><input id="in-mx" type="number" value="0"><input id="in-my" type="number" value="0"></div>
+        </div>
+        <div class="wide"><label>协方差 cov [xx, xy, yy]（|分量| ≤ 2⁴⁰，须半正定）</label>
+          <div class="form-row"><input id="in-cxx" type="number" value="1"><input id="in-cxy" type="number" value="0"><input id="in-cyy" type="number" value="1"></div>
+        </div>
+        <div class="wide"><label>mirror（先反转 x，再旋转）</label>
+          <select id="in-mirror"><option value="false">false</option><option value="true">true</option></select>
+        </div>
+      </div>
+      <div class="replay-controls">
+        <button id="btn-apply" class="primary">应用编辑</button>
+        <button id="btn-query">对该单格查询</button>
+        <span class="small">失败编辑不会改变任何后续查询</span>
+      </div>
+      <div class="status-line" id="edit-status"></div>
+
+      <h2 style="margin-top:4px">高光分布椭圆（公共坐标 · 1σ 等高线）</h2>
+      <div class="ellipse-wrap"><canvas id="ellipse"></canvas></div>
+    </section>
+
+    <!-- 右：查询结果 + 回放 -->
+    <section class="panel">
+      <h2>当前查询 · 精确分数</h2>
+      <div id="query-box">
+        <div class="small" style="margin-bottom:8px">框选网格或输入矩形后查询；零权矩形显示「无样本」。</div>
+        <div class="form-grid">
+          <div><label>x0</label><input id="in-x0" type="number" value="0"></div>
+          <div><label>y0</label><input id="in-y0" type="number" value="0"></div>
+          <div><label>x1（半开）</label><input id="in-x1" type="number" value="0"></div>
+          <div><label>y1（半开）</label><input id="in-y1" type="number" value="0"></div>
+        </div>
+        <div class="replay-controls" style="margin-top:8px">
+          <button id="btn-rect-query" class="primary">查询矩形</button>
+          <span class="small">跨度 ≤ 2²⁴/轴，可越界、自动周期重复</span>
+        </div>
+      </div>
+      <div id="query-result"></div>
+
+      <h2 style="margin-top:6px">事件回放（按导入顺序，上限 10 万）</h2>
+      <div class="replay-controls">
+        <button id="btn-replay-all">满额回放</button>
+        <button id="btn-step">单步</button>
+        <button id="btn-reset-replay">复位</button>
+        <span class="badge" id="replay-badge">未开始</span>
+      </div>
+      <input type="range" id="replay-scrub" min="0" max="0" value="0" disabled>
+      <div class="progress"><div id="replay-progress"></div></div>
+      <div class="status-line tabular" id="replay-status">—</div>
+      <div class="metric-row">
+        <div class="metric"><div class="lab">回放用时</div><div class="val" id="m-time">—</div></div>
+        <div class="metric"><div class="lab">编辑失败</div><div class="val" id="m-failed">—</div></div>
+        <div class="metric"><div class="lab">查询数</div><div class="val" id="m-queries">—</div></div>
+      </div>
+      <div class="scroll tall" id="replay-log"></div>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="module" src="./src/engine.js"></script>
+<script type="module" src="./src/app.js"></script>
