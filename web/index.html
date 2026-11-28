@@ -1,0 +1,368 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>半球可见域核对台</title>
+<style>
+/* 布局：顶部控制带 + 左图右数的两栏工具网格，窄屏堆叠为单列。
+   调色板：可见蓝 / 遮挡橙 / 查询紫，深浅双主题均通过 CVD 与对比度校验。*/
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --ink: #191919;
+  --ink-2: #5f6368;
+  --line: rgba(11, 11, 11, 0.12);
+  --accent: #257de0;
+  --occlude: #f47230;
+  --query: #6a4ce2;
+  --good: #0aac23;
+  --critical: #dc3c3d;
+  --grid: #e7e7e7;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0b0c;
+    --surface: #19191b;
+    --surface-2: #222327;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --line: rgba(255, 255, 255, 0.12);
+    --accent: #338ced;
+    --occlude: #e76624;
+    --query: #9887ef;
+    --good: #53c556;
+    --critical: #eb6263;
+    --grid: #303030;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0b0c;
+  --surface: #19191b;
+  --surface-2: #222327;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --line: rgba(255, 255, 255, 0.12);
+  --accent: #338ced;
+  --occlude: #e76624;
+  --query: #9887ef;
+  --good: #53c556;
+  --critical: #eb6263;
+  --grid: #303030;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 40px; }
+header h1 { font-size: 20px; margin: 0 0 2px; font-weight: 650; letter-spacing: -0.01em; }
+header p { margin: 0 0 16px; color: var(--ink-2); font-size: 13px; }
+.band {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 14px; margin-bottom: 16px;
+}
+.band label, .field-label { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+button, select, input[type="text"], input[type="number"], textarea {
+  font: inherit; color: var(--ink);
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 11px;
+}
+button { cursor: pointer; font-weight: 600; }
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+button:hover { filter: brightness(1.06); }
+input[type="file"] { font-size: 12px; max-width: 240px; }
+.spacer { flex: 1 1 auto; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+.card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; padding: 16px; min-width: 0;
+}
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); margin: 0 0 12px; }
+.canvas-holder { position: relative; display: grid; place-items: center; }
+canvas { width: 100%; max-width: 460px; aspect-ratio: 1; height: auto; border-radius: 10px; background: var(--surface-2); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.tile .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.tile .v { font-size: 19px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; word-break: break-all; }
+.vec3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vec3 .comp { background: var(--surface-2); border-radius: 8px; padding: 8px; text-align: center; min-width: 0; }
+.vec3 .comp .axis { font-size: 11px; color: var(--ink-2); }
+.vec3 .comp .num { font-variant-numeric: tabular-nums; font-weight: 600; word-break: break-all; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.row .fld { display: flex; flex-direction: column; gap: 4px; }
+.row input { width: 92px; }
+.hit { margin-top: 12px; padding: 11px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; min-width: 0; }
+.hit .big { font-size: 16px; font-weight: 700; }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pill.ok { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.pill.miss { background: color-mix(in srgb, var(--critical 16%, transparent)); color: var(--critical); }
+.pill.query { background: color-mix(in srgb, var(--query) 18%, transparent); color: var(--query); }
+.nodir { color: var(--critical); font-weight: 700; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.table-scroll { overflow-x: auto; }
+th, td { text-align: right; padding: 7px 9px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink-2); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+tbody tr:hover { background: var(--surface-2); cursor: pointer; }
+tbody tr.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.msg { font-size: 12.5px; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px; display: none; }
+.msg.show { display: block; }
+.msg.err { background: color-mix(in srgb, var(--critical) 14%, transparent); color: var(--critical); }
+.msg.ok { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+textarea { width: 100%; min-height: 150px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; resize: vertical; }
+.export-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.muted { color: var(--ink-2); font-size: 12px; }
+.meta { font-size: 12px; color: var(--ink-2); }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>半球可见域核对台</h1>
+    <p>双面三角片对测点法线前半球的方向并集遮挡 · 自行解析积分可见立体角与一阶向量，不调用任何环境遮蔽接口</p>
+  </header>
+
+  <div class="band">
+    <label class="field-label">导入 JSON</label>
+    <input id="file" type="file" accept=".json,application/json">
+    <button id="sampleBtn" type="button">载入示例</button>
+    <span class="spacer"></span>
+    <span id="sceneMeta" class="meta">未载入</span>
+  </div>
+
+  <div id="msg" class="msg err"></div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>半球遮挡图（中心=测点法线）</h2>
+      <div class="canvas-holder">
+        <canvas id="map" width="520" height="520" aria-label="半球遮挡图"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--accent)"></i>可见方向</span>
+        <span><i class="swatch" style="background:var(--occlude)"></i>被遮挡方向（片并集）</span>
+        <span><i class="swatch" style="background:var(--query)"></i>查询方向 / 命中</span>
+      </div>
+      <p class="muted" style="margin-bottom:0">等距方位投影：圆心为法线方向，外圆为地平线（掠过方向）。白色箭头为测点法线，紫色箭头为弯曲法线。</p>
+    </section>
+
+    <section class="card">
+      <h2>测点与积分结果</h2>
+      <div class="row" style="margin-bottom:14px">
+        <div class="fld">
+          <label class="field-label" for="probeSelect">选择测点</label>
+          <select id="probeSelect"></select>
+        </div>
+      </div>
+
+      <div class="tiles">
+        <div class="tile"><div class="k">可见立体角 / 2π</div><div class="v" id="ratio">–</div></div>
+        <div class="tile"><div class="k">可见立体角 Ω</div><div class="v" id="omega">–</div></div>
+      </div>
+
+      <div class="field-label" style="margin-bottom:6px">一阶向量积分 ∫ d̂ dΩ</div>
+      <div class="vec3" id="integVec"></div>
+
+      <div class="field-label" style="margin:14px 0 6px">弯曲法线（积分向量单位方向）</div>
+      <div class="vec3" id="bentVec"></div>
+      <div id="bentNote" class="muted" style="margin-top:6px"></div>
+
+      <h2 style="margin-top:20px">方向射线查询</h2>
+      <div class="row">
+        <div class="fld"><label class="field-label" for="dx">dx</label><input id="dx" type="number" step="any" value="0"></div>
+        <div class="fld"><label class="field-label" for="dy">dy</label><input id="dy" type="number" step="any" value="0"></div>
+        <div class="fld"><label class="field-label" for="dz">dz</label><input id="dz" type="number" step="any" value="1"></div>
+        <button id="queryBtn" class="primary" type="button">查首个命中片</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">方向自动归一化；只取严格正距离，共面掠过不计，同距取编号最小。</p>
+      <div id="hitBox" class="hit" hidden></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h2>全部测点结果（点行可切换）</h2>
+    <div class="table-scroll">
+      <table id="probeTable">
+        <thead>
+          <tr><th>测点</th><th>可见比例</th><th>立体角 Ω</th><th>积分 x</th><th>积分 y</th><th>积分 z</th><th>弯曲法线</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <h2>导出</h2>
+    <div class="export-bar">
+      <button id="copyBtn" type="button">复制导出 JSON</button>
+      <button id="dlBtn" type="button">下载 .json</button>
+      <span class="muted">每点含可见比例、一阶向量积分、弯曲法线（无方向为 null）</span>
+    </div>
+    <textarea id="exportArea" readonly></textarea>
+  </section>
+</div>
+
+<script type="module">
+// ===== 核心：与 ref/hemisphere_ref.py 逐行对应的解析实现（已通过 2e-5 对等测试）=====
+const EPS = 1e-12, AREA_FLOOR = 1e-14, NO_DIRECTION = 1e-8;
+const vadd=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const vsub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const vscale=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const vdot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const vcross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const vnorm=a=>Math.hypot(a[0],a[1],a[2]);
+function normalize(x){const n=Math.hypot(x[0],x[1],x[2]);if(n<EPS)return null;return[x[0]/n,x[1]/n,x[2]/n];}
+function frameFromZ(z){z=normalize(z);let ref=[0,0,1];if(Math.abs(z[2])>0.9)ref=[1,0,0];const e1=normalize(vcross(ref,z));const e2=vcross(z,e1);return[e1,e2,z];}
+function dedup(poly){const out=[];for(const v of poly){if(!out.length||vnorm(vsub(v,out[out.length-1]))>1e-10)out.push(v);}if(out.length>1&&vnorm(vsub(out[0],out[out.length-1]))<=1e-10)out.pop();return out;}
+function arcIntersect(a,b,h){const da=vdot(a,h),db=vdot(b,h),denom=da-db;if(Math.abs(denom)<1e-15)return null;const t=da/denom;if(t<-1e-10||t>1+1e-10)return null;return normalize(vadd(a,vscale(vsub(b,a),t)));}
+function clipHalfspace(poly,h,inside){if(!poly.length)return[];const out=[];let s=poly[poly.length-1];let ds=vdot(s,h);let sIn=inside?ds>=-EPS:ds<=EPS;for(const e of poly){const de=vdot(e,h);const eIn=inside?de>=-EPS:de<=EPS;if(eIn){if(!sIn){const x=arcIntersect(s,e,h);if(x)out.push(x);}out.push(e);}else if(sIn){const x=arcIntersect(s,e,h);if(x)out.push(x);}s=e;sIn=eIn;}return dedup(out);}
+function orientCcw(poly){const k=poly.length;if(k<3)return poly.slice();const b=poly[0],a=poly[k-1],c=poly[1];const ua=vsub(a,vscale(b,vdot(a,b))),uc=vsub(c,vscale(b,vdot(c,b)));const sign=vdot(b,vcross(ua,uc));if(Math.abs(sign)<1e-18){let s=[0,0,0];for(let i=0;i<k;i++)s=vadd(s,vcross(poly[i],poly[(i+1)%k]));const cen=normalize([poly.reduce((t,v)=>t+v[0],0),poly.reduce((t,v)=>t+v[1],0),poly.reduce((t,v)=>t+v[2],0)]);if(cen&&vdot(s,cen)>0)return poly.slice().reverse();return poly.slice();}if(sign>0)return poly.slice().reverse();return poly.slice();}
+function polygonHalfspaces(poly){const hs=[],k=poly.length;for(let i=0;i<k;i++){const c=normalize(vcross(poly[i],poly[(i+1)%k]));if(c)hs.push(c);}return hs;}
+function sphericalArea(poly){const k=poly.length;if(k<3)return 0;let total=0;for(let i=0;i<k;i++){const a=poly[(i-1+k)%k],b=poly[i],c=poly[(i+1)%k];const ua=vsub(a,vscale(b,vdot(a,b))),uc=vsub(c,vscale(b,vdot(c,b)));const na=vnorm(ua),nc=vnorm(uc);if(na<EPS||nc<EPS)continue;let ca=(ua[0]*uc[0]+ua[1]*uc[1]+ua[2]*uc[2])/(na*nc);ca=Math.max(-1,Math.min(1,ca));total+=Math.acos(ca);}return total-(k-2)*Math.PI;}
+function vectorIntegral(poly){let total=[0,0,0];const k=poly.length;for(let i=0;i<k;i++){const a=poly[i],b=poly[(i+1)%k];const m=normalize(vcross(a,b));if(!m)continue;let ct=Math.max(-1,Math.min(1,vdot(a,b)));total=vadd(total,vscale(m,Math.acos(ct)));}return vscale(total,0.5);}
+function projectTriangle(p,verts){const u=[];for(const v of verts){const d=normalize([v[0]-p[0],v[1]-p[1],v[2]-p[2]]);if(!d)return null;u.push(d);}if(!normalize(vcross(u[0],u[1])))return null;if(!normalize(vcross(u[1],u[2])))return null;const signed=vdot(vcross(u[0],u[1]),u[2]);if(Math.abs(signed)<1e-14)return null;if(signed<0)return[u[0],u[2],u[1]];return u;}
+function clipToHemisphere(sphTri,n){let poly=clipHalfspace(sphTri,n,true);if(poly.length<3)return null;poly=orientCcw(poly);if(sphericalArea(poly)<AREA_FLOOR)return null;return poly;}
+function hemispherePolygons(n){const[e1,e2,nz]=frameFromZ(n);const k=16,tris=[];for(let i=0;i<k;i++){const a=vadd(vscale(e1,Math.cos(2*Math.PI*i/k)),vscale(e2,Math.sin(2*Math.PI*i/k)));const b=vadd(vscale(e1,Math.cos(2*Math.PI*(i+1)/k)),vscale(e2,Math.sin(2*Math.PI*(i+1)/k)));tris.push(orientCcw([nz,a,b]));}return tris;}
+function degenerate(poly){const k=poly.length;if(k<3)return true;for(let i=0;i<k;i++){const a=poly[i],b=poly[(i+1)%k];const dx=a[0]-b[0],dy=a[1]-b[1],dz=a[2]-b[2];if(dx*dx+dy*dy+dz*dz<1e-20)return true;}return false;}
+function validPolygon(poly){if(!poly||degenerate(poly))return null;return orientCcw(poly);}
+function subtractConvex(fragments,blocker){const hs=polygonHalfspaces(blocker);const result=[];for(const frag of fragments){let disjoint=false;for(const[hx,hy,hz]of hs){let allOut=true;for(const v of frag){if(v[0]*hx+v[1]*hy+v[2]*hz>EPS){allOut=false;break;}}if(allOut){disjoint=true;break;}}if(disjoint){result.push(frag);continue;}let fullyIn=true;for(const[hx,hy,hz]of hs){let inside=true;for(const v of frag){if(v[0]*hx+v[1]*hy+v[2]*hz<-EPS){inside=false;break;}}if(!inside){fullyIn=false;break;}}if(fullyIn)continue;let cur=frag;for(const c of hs){const outside=validPolygon(clipHalfspace(cur,c,false));if(outside)result.push(outside);cur=clipHalfspace(cur,c,true);const checked=validPolygon(cur);if(!checked){cur=null;break;}cur=checked;}}return result;}
+function computeProbe(p,normal,triangles){const n=normalize(normal);p=[Number(p[0]),Number(p[1]),Number(p[2])];const normTri=triangles.map(t=>t.v.map(v=>[Number(v[0]),Number(v[1]),Number(v[2])]));const blockers=[];for(const verts of normTri){const sph=projectTriangle(p,verts);if(!sph)continue;const poly=clipToHemisphere(sph,n);if(poly)blockers.push(poly);}if(!blockers.length){return{visibleRatio:1,vectorIntegral:vscale(n,Math.PI),bentNormal:n,omega:2*Math.PI,fragments:[],blockers};}let fragments=hemispherePolygons(n);for(const b of blockers){fragments=subtractConvex(fragments,b);if(!fragments.length)break;}let omega=0,integ=[0,0,0];for(let frag of fragments){frag=orientCcw(frag);const a=sphericalArea(frag);if(a<AREA_FLOOR)continue;omega+=a;integ=vadd(integ,vectorIntegral(frag));}const len=vnorm(integ);const bent=len>=NO_DIRECTION?vscale(integ,1/len):null;return{visibleRatio:omega/(2*Math.PI),vectorIntegral:integ,bentNormal:bent,omega,fragments,blockers};}
+function rayHit(triangles,p,d){p=[Number(p[0]),Number(p[1]),Number(p[2])];const dn=normalize(d);if(!dn)return null;let best=null;for(const tri of triangles){const v0=tri.v[0].map(Number),v1=tri.v[1].map(Number),v2=tri.v[2].map(Number);const e1=vsub(v1,v0),e2=vsub(v2,v0);const h=vcross(dn,e2);const det=vdot(e1,h);if(Math.abs(det)<1e-14)continue;const f=1/det;const s=vsub(p,v0);const u=f*vdot(s,h);if(u<-1e-10||u>1+1e-10)continue;const q=vcross(s,e1);const v=f*vdot(dn,q);if(v<-1e-10||u+v>1+1e-10)continue;const t=f*vdot(e2,q);if(t<=1e-12)continue;if(!best||t<best.t-1e-12||(Math.abs(t-best.t)<=1e-12&&tri.id<best.triangleId))best={triangleId:tri.id,t,u,v};}return best;}
+
+// 布尔遮挡（与 rayHit 同语义、早退），供遮挡图逐像素判定，保证图与并集口径一致
+function makeOccluder(triangles,p){const prep=triangles.map(t=>{const v0=t.v[0].map(Number),v1=t.v[1].map(Number),v2=t.v[2].map(Number);return{id:t.id,v0,e1:vsub(v1,v0),e2:vsub(v2,v0)};});return function anyHit(d){for(const tr of prep){const h=vcross(d,tr.e2);const det=vdot(tr.e1,h);if(Math.abs(det)<1e-14)continue;const f=1/det;const s=vsub(p,tr.v0);const u=f*vdot(s,h);if(u<-1e-10||u>1+1e-10)continue;const q=vcross(s,tr.e1);const v=f*vdot(d,q);if(v<-1e-10||u+v>1+1e-10)continue;const t=f*vdot(tr.e2,q);if(t<=1e-12)continue;return true;}return false;};}
+
+// ===== UI =====
+const SAMPLE = {"triangles":[{"id":1,"v":[[-2,-1,2],[2,-1,2],[0,2,2]]}],"probes":[{"id":"up","p":[0,0,0],"normal":[0,0,1]},{"id":"down","p":[0,0,0],"normal":[0,0,-1]}]};
+const MAX_TRI=128, MAX_PROBE=64;
+let scene=null, results=null, selIdx=0, queryDir=null;
+
+const $=id=>document.getElementById(id);
+const msg=$("msg");
+function showMsg(text,kind){msg.textContent=text;msg.className="msg show "+(kind||"err");}
+function clearMsg(){msg.className="msg";msg.textContent="";}
+const fmt=x=>{const a=Math.abs(x);return a!==0&&a<1e-4?x.toExponential(4):(Math.abs(x)<5e-13?0:x).toPrecision(7).replace(/\.?0+$/,"");};
+
+function loadScene(data){
+  clearMsg();
+  if(!data||!Array.isArray(data.triangles)||!Array.isArray(data.probes)){showMsg("JSON 需包含 triangles 与 probes 两个数组。");return;}
+  if(data.triangles.length>MAX_TRI){showMsg("三角片数量 "+data.triangles.length+" 超过上限 "+MAX_TRI+"。");return;}
+  if(data.probes.length>MAX_PROBE){showMsg("测点数量 "+data.probes.length+" 超过上限 "+MAX_PROBE+"。");return;}
+  if(!data.triangles.length){showMsg("triangles 为空。");return;}
+  for(const t of data.triangles){if(!t.v||t.v.length!==3||t.v.some(v=>v.length!==3)){showMsg("三角片 id="+(t.id??"?")+" 顶点格式应为 3×3。");return;}}
+  for(const pr of data.probes){if(!pr.normal||pr.normal.length!==3||normalize(pr.normal)===null){showMsg("测点 "+pr.id+" 缺少非零法线。");return;}if(!pr.p||pr.p.length!==3){showMsg("测点 "+pr.id+" 缺少坐标 p。");return;}}
+  scene=data; selIdx=0; queryDir=null;
+  const t0=performance.now();
+  results=data.probes.map(pr=>computeProbe(pr.p,pr.normal,data.triangles));
+  const dt=performance.now()-t0;
+  $("sceneMeta").textContent=`${data.triangles.length} 片 · ${data.probes.length} 点 · 计算 ${dt.toFixed(0)} ms`;
+  buildProbeSelect(); buildTable(); buildExport(); selectProbe(0);
+  showMsg("载入完成，满额上限内计算应在 10 秒内（本次 "+dt.toFixed(0)+" ms）。","ok");
+}
+
+function buildProbeSelect(){
+  const sel=$("probeSelect"); sel.innerHTML="";
+  scene.probes.forEach((pr,i)=>{const o=document.createElement("option");o.value=i;o.textContent=String(pr.id);sel.appendChild(o);});
+  sel.value=String(selIdx);
+}
+function buildTable(){
+  const tb=$("probeTable").querySelector("tbody"); tb.innerHTML="";
+  results.forEach((r,i)=>{const pr=scene.probes[i];const tr=document.createElement("tr");
+    const bent=r.bentNormal?`(${r.bentNormal.map(fmt).join(", ")})`:'<span class="nodir">无方向</span>';
+    tr.innerHTML=`<td>${pr.id}</td><td>${fmt(r.visibleRatio)}</td><td>${fmt(r.omega)}</td>`+
+      r.vectorIntegral.map(c=>`<td>${fmt(c)}</td>`).join("")+`<td>${bent}</td>`;
+    tr.addEventListener("click",()=>selectProbe(i));
+    tb.appendChild(tr);});
+}
+function buildExport(){
+  const out=scene.probes.map((pr,i)=>{const r=results[i];return{probeId:pr.id,visibleRatio:r.visibleRatio,vectorIntegral:r.vectorIntegral,bentNormal:r.bentNormal};});
+  $("exportArea").value=JSON.stringify(out,null,2);
+}
+function vec3Html(v){return v.map((c,i)=>`<div class="comp"><div class="axis">${"xyz"[i]}</div><div class="num">${fmt(c)}</div></div>`).join("");}
+
+function selectProbe(i){
+  selIdx=i; $("probeSelect").value=String(i);
+  const pr=scene.probes[i], r=results[i];
+  $("ratio").textContent=fmt(r.visibleRatio);
+  $("omega").textContent=fmt(r.omega);
+  $("integVec").innerHTML=vec3Html(r.vectorIntegral);
+  if(r.bentNormal){$("bentVec").innerHTML=vec3Html(r.bentNormal);$("bentNote").textContent="单位方向，长度阈值 1e-8。";}
+  else{$("bentVec").innerHTML='<div class="nodir" style="grid-column:1/-1;padding:8px">无方向（积分向量长度 < 1e-8）</div>';$("bentNote").textContent="";}
+  document.querySelectorAll("#probeTable tbody tr").forEach((tr,j)=>tr.classList.toggle("sel",j===i));
+  $("hitBox").hidden=true; queryDir=null;
+  drawMap(pr,r);
+}
+
+// 等距方位投影遮挡图
+function drawMap(pr,r){
+  const cv=$("map"), ctx=cv.getContext("2d");
+  const S=cv.width, c=S/2, R=S/2-18;
+  const n=normalize(pr.normal); const[e1,e2]=frameFromZ(n);
+  const p=pr.p.map(Number);
+  const anyHit=makeOccluder(scene.triangles,p);
+  const img=ctx.createImageData(S,S); const d=img.data;
+  const vis=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const occ=getComputedStyle(document.documentElement).getPropertyValue("--occlude").trim();
+  const bc=hexToRgb(vis), oc=hexToRgb(occ);
+  for(let py=0;py<S;py++)for(let px=0;px<S;px++){
+    const sx=(px-c)/R, sy=(c-py)/R, rho=Math.hypot(sx,sy), idx=(py*S+px)*4;
+    if(rho>1){d[idx+3]=0;continue;}
+    const phi=Math.atan2(sy,sx), theta=rho*Math.PI/2;
+    const st=Math.sin(theta), ct=Math.cos(theta);
+    const dir=vadd(vscale(n,ct),vscale(vadd(vscale(e1,Math.cos(phi)),vscale(e2,Math.sin(phi))),st));
+    const hit=anyHit(dir); const col=hit?oc:bc;
+    d[idx]=col[0];d[idx+1]=col[1];d[idx+2]=col[2];d[idx+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+  // 地平线环 + 方位网格
+  ctx.strokeStyle="rgba(128,128,128,0.55)"; ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(c,c,R,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle="rgba(128,128,128,0.25)";ctx.lineWidth=1;
+  for(let g=1;g<=3;g++){ctx.beginPath();ctx.arc(c,c,R*g/4,0,Math.PI*2);ctx.stroke();}
+  // 投影三维方向到屏幕
+  function project(dir){const ct=Math.max(-1,Math.min(1,vdot(n,dir)));const theta=Math.acos(ct),rho=theta/(Math.PI/2);const st=Math.sin(theta);if(st<1e-9)return[c,c];const tx=vdot(dir,e1)/st,ty=vdot(dir,e2)/st;return[c+R*rho*tx,c-R*rho*ty];}
+  function arrow(dir,color,label,labelDx=8,labelDy=-6){const[ax,ay]=project(dir);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(c,c);ctx.lineTo(ax,ay);ctx.stroke();const ang=Math.atan2(ay-c,ax-c);const ah=11;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax-ah*Math.cos(ang-0.4),ay-ah*Math.sin(ang-0.4));ctx.lineTo(ax-ah*Math.cos(ang+0.4),ay-ah*Math.sin(ang+0.4));ctx.closePath();ctx.fill();ctx.font="700 13px system-ui";ctx.fillText(label,ax+labelDx,ay+labelDy);}
+  arrow(n,"#ffffff","N",8,-8);
+  if(r.bentNormal) arrow(r.bentNormal,getComputedStyle(document.documentElement).getPropertyValue("--query").trim(),"B",8,12);
+  if(queryDir){const[qx,qy]=project(queryDir);ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue("--query").trim();ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(qx,qy,9,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(qx,qy,3,0,Math.PI*2);ctx.fill();}
+}
+function hexToRgb(h){h=h.trim();if(h.startsWith("rgb")){return h.match(/[\d.]+/g).slice(0,3).map(Number);}const x=h.replace("#","");const n=x.length===3?x.split("").map(c=>c+c).join(""):x;return[parseInt(n.slice(0,2),16),parseInt(n.slice(2,4),16),parseInt(n.slice(4,6),16)];}
+
+// 事件
+$("probeSelect").addEventListener("change",e=>selectProbe(Number(e.target.value)));
+$("sampleBtn").addEventListener("click",()=>loadScene(SAMPLE));
+$("file").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{loadScene(JSON.parse(rd.result));}catch(err){showMsg("JSON 解析失败："+err.message);}};rd.readAsText(f);});
+$("queryBtn").addEventListener("click",()=>{
+  if(!scene){showMsg("请先载入数据。");return;}
+  const pr=scene.probes[selIdx];
+  const dir=normalize([Number($("dx").value),Number($("dy").value),Number($("dz").value)]);
+  const box=$("hitBox");
+  if(!dir){box.hidden=false;box.innerHTML='<span class="pill miss">无效方向</span> 方向向量为零。';return;}
+  queryDir=dir;
+  const behind=vdot(dir,normalize(pr.normal))<0;
+  const hit=rayHit(scene.triangles,pr.p,dir);
+  if(hit){box.innerHTML=`<span class="pill query">命中</span> 首个命中片 <span class="big">#${hit.triangleId}</span> · 距离 t=${fmt(hit.t)}`+
+    ` <span class="muted">（重心 u=${fmt(hit.u)}, v=${fmt(hit.v)}${behind?"；该方向在法线后方":""}）</span>`;}
+  else{box.innerHTML=`<span class="pill miss">未命中</span> 该方向无三角片相交${behind?"（方向在法线后方半球之外）":""}。`;}
+  box.hidden=false; drawMap(pr,results[selIdx]);
+});
+$("copyBtn").addEventListener("click",async()=>{const txt=$("exportArea").value;try{await navigator.clipboard.writeText(txt);showMsg("导出 JSON 已复制到剪贴板。","ok");}catch{const ta=$("exportArea");ta.focus();ta.select();showMsg("剪贴板不可用，已全选文本，可手动 Ctrl/Cmd+C。","err");}});
+$("dlBtn").addEventListener("click",()=>{const blob=new Blob([$("exportArea").value],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hemisphere-visibility-export.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(scene)selectProbe(selIdx);});
+
+// 首帧即呈现真实工作状态
+loadScene(SAMPLE);
+// 暴露给外部集成 / 自动化：以与文件导入完全相同的校验路径载入场景对象
+window.loadHemisphereScene = loadScene;
+</script>
