@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>纸模展开 · 铰链方片网</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#stage">跳到展开图</a>
+<div class="app">
+  <header class="deck">
+    <div class="brand">
+      <h1>纸模展开 · 铰链方片网</h1>
+      <small id="brandSub">hinged-panel-net</small>
+    </div>
+    <div class="sep" aria-hidden="true"></div>
+    <label class="btn file">
+      <input type="file" id="fileInput" accept=".json,application/json">
+      导入 JSON
+    </label>
+    <button id="loadSample" type="button">载入样例</button>
+    <button id="loadWorst" type="button">载入满额(18/26)</button>
+    <div class="sep" aria-hidden="true"></div>
+    <button id="solveBtn" type="button" class="primary">求解最优</button>
+    <span id="solvePill" class="pill">未求解</span>
+    <div class="spacer"></div>
+    <div class="toggles" role="group" aria-label="显示">
+      <button id="toggleLabels" type="button" class="toggle" aria-pressed="true">片号</button>
+      <button id="toggleNumbers" type="button" class="toggle" aria-pressed="true">配对号</button>
+      <button id="toggleGrid" type="button" class="toggle" aria-pressed="false">网格</button>
+      <button id="toggleCells" type="button" class="toggle" aria-pressed="true">格子坐标</button>
+    </div>
+  </header>
+
+  <section id="notice" class="notice" hidden></section>
+
+  <main class="workspace">
+    <section class="stage" aria-label="展开图">
+      <div class="stage-head">
+        <h2>展开图</h2>
+        <span id="boundsPill" class="pill mono">—</span>
+        <span class="spacer"></span>
+        <button id="zoomOut" type="button" title="缩小">−</button>
+        <span id="zoomLabel" class="mono small">100%</span>
+        <button id="zoomIn" type="button" title="放大">+</button>
+        <button id="zoomFit" type="button">适应</button>
+        <button id="exportSvg" type="button">导出 SVG</button>
+        <button id="exportJson" type="button">导出布局 JSON</button>
+      </div>
+      <div class="canvas-wrap" id="stage">
+        <div class="empty-note" id="emptyNote">
+          载入一个 JSON，或点「载入样例」。<br>
+          求解后可点选铰链定位两端、查看每片格子坐标。
+        </div>
+        <svg id="net" xmlns="http://www.w3.org/2000/svg" hidden>
+          <g id="netGrid"></g>
+          <g id="netFaces"></g>
+          <g id="netFaceLabels"></g>
+          <g id="netHinges"></g>
+          <g id="netHighlights"></g>
+        </svg>
+      </div>
+    </section>
+
+    <aside class="rail" aria-label="检查与编辑">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabHinges" aria-selected="true" aria-controls="paneHinges" class="tab active">铰链</button>
+        <button role="tab" id="tabFaces" aria-selected="false" aria-controls="paneFaces" class="tab">方片</button>
+        <button role="tab" id="tabResult" aria-selected="false" aria-controls="paneResult" class="tab">结果</button>
+      </div>
+
+      <div class="pane" id="paneHinges" role="tabpanel" aria-labelledby="tabHinges">
+        <div class="rail-tools">
+          <span class="small dim">点一行选中，图上定位两端。模式改动后可再求解。</span>
+          <div class="row gap">
+            <button id="allFree" type="button" class="mini">全部自由</button>
+            <label class="field mini">统一费用
+              <input type="number" id="bulkCost" min="0" step="1" value="1">
+              <button id="applyCost" type="button" class="mini">套用</button>
+            </label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="hingeTable" class="grid">
+            <thead>
+              <tr>
+                <th scope="col">号</th><th scope="col">ID</th>
+                <th scope="col">甲/边</th><th scope="col">乙/边</th>
+                <th scope="col">费用</th><th scope="col">模式</th><th scope="col">结论</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="pane" id="paneFaces" role="tabpanel" aria-labelledby="tabFaces" hidden>
+        <div class="rail-tools">
+          <span class="small dim">逐片展开后的旋转与格子位置（以根片左下角为原点）。</span>
+        </div>
+        <div class="table-wrap">
+          <table id="faceTable" class="grid">
+            <thead>
+              <tr><th scope="col">片</th><th scope="col">旋转°</th><th scope="col">格 x</th><th scope="col">格 y</th><th scope="col">父片</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="pane" id="paneResult" role="tabpanel" aria-labelledby="tabResult" hidden>
+        <div id="resultBody" class="result-body">
+          <p class="dim">尚未求解。</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <details>
+      <summary>规则与约定</summary>
+      <ul>
+        <li>边 i = 从角 i 到角 (i+1)%4；根的四角映到 (0,0)、(1,0)、(1,1)、(0,1)。</li>
+        <li>候选铰链两端必须是同一条物理边且方向相反（端点错配会指出边号）。每片同一条边最多一条候选。</li>
+        <li>保留边必须是一棵覆盖所有方片的树；子片贴父边折到外侧；两片可共边或共点，内部不可叠。</li>
+        <li>切割费 = 被切开铰链的费用之和；取最小；同价时升序保留边编号（按 ID 的 ASCII 序从 1 起）字典序最小。</li>
+        <li>格式/几何/端点/占用错误与「合法但无解」分开报告；满额 18 片 / 26 候选需 12 秒内出结果。</li>
+      </ul>
+    </details>
+  </footer>
+</div>
+<script src="js/net-core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
