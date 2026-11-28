@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>FBR1 档案扫描编解码台</title>
+<style>
+/* 布局：顶栏 + 双标签工作台；预览为分块画布，侧栏放查询与坏行 */
+:root {
+  --bg: #f4f3ef;
+  --panel: #ffffff;
+  --panel-2: #eceae3;
+  --ink: #1c1d1a;
+  --ink-2: #5b5d56;
+  --line: #d3d0c6;
+  --accent: #1f5c4a;
+  --accent-ink: #ffffff;
+  --warn: #a23a1f;
+  --warn-bg: #f7e3dc;
+  --unknown: #c9a227;
+  --unknown-bg: #fdf3d6;
+  --black: #1c1d1a;
+  --white: #ffffff;
+  --shadow: 0 1px 3px rgba(28, 29, 26, .12), 0 6px 18px rgba(28, 29, 26, .08);
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161816; --panel: #20231f; --panel-2: #282c27;
+    --ink: #e8e6df; --ink-2: #a4a79e; --line: #383d36;
+    --accent: #6dbfa4; --accent-ink: #0f1512;
+    --warn: #e08a6e; --warn-bg: #3a241c;
+    --unknown: #d8b54a; --unknown-bg: #332c16;
+    --black: #e8e6df; --white: #161816;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161816; --panel: #20231f; --panel-2: #282c27;
+  --ink: #e8e6df; --ink-2: #a4a79e; --line: #383d36;
+  --accent: #6dbfa4; --accent-ink: #0f1512;
+  --warn: #e08a6e; --warn-bg: #3a241c;
+  --unknown: #d8b54a; --unknown-bg: #332c16;
+  --black: #e8e6df; --white: #161816;
+  --shadow: 0 1px 3px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+header.topbar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-block: 14px 10px;
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px); z-index: 21; background: var(--bg);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { font-size: 17px; margin: 0; letter-spacing: .02em; white-space: nowrap; }
+.brand .tag {
+  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+  border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+}
+.spacer { flex: 1; }
+.tabs { display: flex; gap: 4px; background: var(--panel-2); border-radius: 8px; padding: 3px; }
+.tabs button {
+  border: 0; background: transparent; color: var(--ink-2);
+  padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit;
+}
+.tabs button.active { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.icon-btn {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit;
+}
+main { padding-block: 14px 28px; }
+.view { display: none; }
+.view.active { display: block; }
+.grid {
+  display: grid; gap: 14px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+}
+#view-enc .grid { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
+@media (max-width: 860px) { .grid, #view-enc .grid { grid-template-columns: 1fr; } }
+.card {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 14px; box-shadow: var(--shadow);
+  min-width: 0;
+}
+.card h2 {
+  font-size: 13px; margin: 0 0 10px; color: var(--ink-2);
+  text-transform: uppercase; letter-spacing: .08em; font-weight: 600;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row + .row { margin-top: 8px; }
+button.primary {
+  background: var(--accent); color: var(--accent-ink); border: 0;
+  border-radius: 6px; padding: 8px 16px; cursor: pointer; font: inherit; font-weight: 600;
+}
+button.primary:disabled { opacity: .45; cursor: not-allowed; }
+button.ghost {
+  background: transparent; border: 1px solid var(--line); color: var(--ink);
+  border-radius: 6px; padding: 7px 13px; cursor: pointer; font: inherit;
+}
+input[type="number"], input[type="text"], select {
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+  border-radius: 6px; padding: 7px 9px; font: inherit; width: 90px;
+}
+input[type="text"] { width: 100%; }
+label.fld { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.metrics { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.metric {
+  background: var(--panel-2); border-radius: 8px; padding: 8px 12px;
+  min-width: 92px;
+}
+.metric .v { font-family: var(--mono); font-size: 16px; font-weight: 600; }
+.metric .k { font-size: 11px; color: var(--ink-2); }
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600;
+}
+.pill.ok { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.pill.bad { background: var(--warn-bg); color: var(--warn); }
+.pill.unk { background: var(--unknown-bg); color: var(--unknown); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+/* 预览 */
+.viewport {
+  position: relative; overflow: auto; height: min(68vh, 720px);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  cursor: crosshair;
+}
+.viewport canvas { display: block; }
+#overlay {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+}
+.selrect {
+  position: absolute; border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); }
+/* 坏行表 */
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--ink-2); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+td.num, th.num { font-family: var(--mono); text-align: right; }
+.scrollbox { max-height: 260px; overflow: auto; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: var(--panel-2); }
+.muted { color: var(--ink-2); }
+.mono { font-family: var(--mono); }
+.seg-list { max-height: 200px; overflow: auto; font-family: var(--mono); font-size: 12.5px; }
+.seg-list .seg { padding: 2px 0; border-bottom: 1px dotted var(--line); display: flex; gap: 8px; }
+.msg {
+  margin-top: 10px; padding: 9px 12px; border-radius: 8px; font-size: 13px;
+  border: 1px solid var(--line); background: var(--panel-2);
+}
+.msg.err { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.msg.ok { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.cmd-chip {
+  font-family: var(--mono); font-size: 11.5px; padding: 2px 7px;
+  border: 1px solid var(--line); border-radius: 999px; display: inline-block; margin: 2px 3px 2px 0;
+}
+.drop {
+  border: 1.5px dashed var(--line); border-radius: 10px; padding: 22px;
+  text-align: center; color: var(--ink-2); cursor: pointer;
+}
+.drop.drag { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.small { font-size: 12px; color: var(--ink-2); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv .k { color: var(--ink-2); }
+.kv .v { font-family: var(--mono); }
+.side-stack { display: flex; flex-direction: column; gap: 14px; }
+.flexsplit { display: flex; gap: 8px; align-items: center; }
+.flexsplit input { flex: 1; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>FBR1 档案扫描编解码台</h1>
+    <span class="tag">双值 · 逐行 · 半开黑段</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="tabs" role="tablist">
+    <button id="tab-dec" class="active" role="tab">解码 FBR1</button>
+    <button id="tab-enc" role="tab">编码 P4 → FBR1</button>
+  </div>
+  <button class="icon-btn" id="theme-btn" title="切换深浅色">◐</button>
+</header>
+
+<main>
+<!-- ================= 解码视图 ================= -->
+<section class="view active" id="view-dec">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>载入 FBR1 档案</h2>
+        <div class="drop" id="fbr-drop">
+          点击选择或拖入 <b>.fbr</b> 文件（自解析目录、CRC32 与四种段指令，不调用外部编解码器）
+          <input type="file" id="fbr-file" accept=".fbr,application/octet-stream" hidden>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" id="load-demo">载入内置 demo.fbr 样本</button>
+          <span class="small" id="fbr-file-name"></span>
+        </div>
+        <div class="msg hidden" id="dec-reject"></div>
+        <div class="metrics" id="dec-metrics"></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>黑白预览（白地黑段；琥珀条 = 未知行，绝不当白色）</h2>
+        <div class="viewport" id="viewport">
+          <canvas id="canvas"></canvas>
+          <canvas id="overlay"></canvas>
+          <div class="selrect hidden" id="selrect"></div>
+        </div>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--black)"></i>已知黑段</span>
+          <span><i class="sw" style="background:var(--white)"></i>已知白地</span>
+          <span><i class="sw" style="background:var(--unknown)"></i>未知行（坏行及级联区）</span>
+          <span class="spacer"></span>
+          <span class="small">拖拽框选裁区 · 点击行查询 · 滚轮缩放</span>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" id="zoom-in">放大</button>
+          <button class="ghost" id="zoom-out">缩小</button>
+          <button class="ghost" id="zoom-fit">适配宽度</button>
+          <button class="ghost" id="clear-sel">清除框选</button>
+          <span class="small mono" id="sel-info">未框选</span>
+          <div class="spacer"></div>
+          <button class="primary" id="export-p4" disabled>导出裁区 P4</button>
+        </div>
+        <div class="msg hidden" id="dec-msg"></div>
+      </div>
+    </div>
+
+    <div class="side-stack">
+      <div class="card">
+        <h2>按行号查询</h2>
+        <div class="flexsplit">
+          <label class="fld">行号 <input type="number" id="q-row" min="0" value="0"></label>
+          <button class="ghost" id="q-go">查询</button>
+        </div>
+        <div id="q-result" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <h2>坏行清单 <span id="bad-count" class="muted"></span></h2>
+        <div class="scrollbox">
+          <table>
+            <thead><tr><th>行号</th><th class="num">偏移</th><th>原因</th></tr></thead>
+            <tbody id="bad-tbody"><tr><td colspan="3" class="muted">尚无坏行</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 编码视图 ================= -->
+<section class="view" id="view-enc">
+  <div class="grid">
+    <div class="card">
+      <h2>导入 P4 双值位图</h2>
+      <div class="drop" id="p4-drop">
+        点击选择或拖入 <b>.pbm / .p4</b>（P4 二进制，1=黑，高位在先，尾字节空位补 0）
+        <input type="file" id="p4-file" accept=".pbm,.p4,application/octet-stream" hidden>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="fld">锚间隔 K
+          <input type="number" id="enc-k" min="1" max="256" value="2">
+        </label>
+        <button class="primary" id="enc-run">重新编码为 FBR1</button>
+        <button class="ghost" id="stress-btn">生成 100 万段压力样本</button>
+      </div>
+      <div class="msg hidden" id="enc-msg"></div>
+      <div class="metrics" id="enc-metrics"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="dl-fbr" disabled>下载 FBR1</button>
+        <button class="ghost" id="dl-p4" disabled>下载该 P4</button>
+        <button class="ghost" id="verify-btn" disabled>编码后自校验往返</button>
+      </div>
+      <div class="card" style="box-shadow:none; margin-top:14px; background:var(--panel-2)">
+        <h2>编码规则（每行独立最优）</h2>
+        <div class="small">
+          ① 先取载荷字节数最少的合法指令串；② 同长时取无符号字节字典序最小者。<br>
+          锚行（行号为 K 的倍数）只能用 <span class="mono">00</span> 指令，不能引用上一行；
+          <span class="mono">01</span> 复制、<span class="mono">02</span> 平移、<span class="mono">03</span> 连续段仅非锚行可用。
+          画布上限 4096×8192，全图黑段累计上限 100 万。
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>本次输入</h2>
+      <div class="kv" id="enc-info"><span class="k">状态</span><span class="v muted">尚未导入</span></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+/* ================================================================
+ * fbr1.js 内联（浏览器/Node 通用 UMD）
+ * ================================================================ */
+</script>
+<script src="fbr1.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const F = globalThis.FBR1;
+
+// ---------- 主题 ----------
+$('theme-btn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === 'dark';
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('fbr-theme', root.dataset.theme); } catch (_) {}
+});
+try {
+  const t = localStorage.getItem('fbr-theme');
+  if (t) document.documentElement.dataset.theme = t;
+} catch (_) {}
+
+// ---------- 标签切换 ----------
+function switchTab(enc) {
+  $('tab-dec').classList.toggle('active', !enc);
+  $('tab-enc').classList.toggle('active', enc);
+  $('view-dec').classList.toggle('active', !enc);
+  $('view-enc').classList.toggle('active', enc);
+}
+$('tab-dec').addEventListener('click', () => switchTab(false));
+$('tab-enc').addEventListener('click', () => switchTab(true));
+
+function showMsg(el, text, kind) {
+  el.classList.remove('hidden');
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+  el.textContent = text;
+}
+function hideMsg(el) { el.classList.add('hidden'); }
+function download(bytes, name) {
+  const blob = new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+function fmt(n) { return n.toLocaleString('zh-CN'); }
+
+/* ================================================================
+ * 解码视图
+ * ================================================================ */
+let DEC = null;       // decodeFBR 结果
+let img = null;       // ImageData 分块缓存
+const TILE_H = 64;
+let scale = 1;
+let tiles = [];       // {y0, canvas}
+let sel = null;       // {x0,y0,x1,y1} 图像坐标（半开）
+
+const viewport = $('viewport'), canvas = $('canvas'), overlay = $('overlay');
+
+function buildImage(d) {
+  const { width, height, rows } = d;
+  // 全分辨率像素缓冲（4096×8192×1 ≈ 33.6MB，可接受）；未知行先填琥珀标记
+  const data = new Uint8Array(width * height);
+  for (let r = 0; r < height; r++) {
+    const row = rows[r];
+    if (row.bad) {
+      data.fill(2, r * width, (r + 1) * width); // 2 = 未知
+      continue;
+    }
+    for (const [x0, x1] of row.segments) {
+      for (let x = x0; x < x1; x++) data[r * width + x] = 1; // 1 = 黑
+    }
+  }
+  return { width, height, data };
+}
+
+function cssColor(kind) {
+  const s = getComputedStyle(document.documentElement);
+  if (kind === 1) return s.getPropertyValue('--black').trim();
+  if (kind === 2) return s.getPropertyValue('--unknown').trim();
+  return s.getPropertyValue('--white').trim();
+}
+
+function buildTiles() {
+  tiles = [];
+  if (!img) return;
+  const { width, height, data } = img;
+  const rgbBlack = parseColor(cssColor(1));
+  const rgbUnk = parseColor(cssColor(2));
+  const rgbWhite = parseColor(cssColor(0));
+  const palette = [rgbWhite, rgbBlack, rgbUnk];
+  for (let y0 = 0; y0 < height; y0 += TILE_H) {
+    const th = Math.min(TILE_H, height - y0);
+    const tc = document.createElement('canvas');
+    tc.width = width; tc.height = th;
+    const tctx = tc.getContext('2d');
+    const id = tctx.createImageData(width, th);
+    const px = id.data;
+    for (let y = 0; y < th; y++) {
+      for (let x = 0; x < width; x++) {
+        const rgb = palette[data[(y0 + y) * width + x]];
+        const o = (y * width + x) * 4;
+        px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = 255;
+      }
+    }
+    tctx.putImageData(id, 0, 0);
+    tiles.push({ y0, canvas: tc });
+  }
+  layoutCanvas();
+}
+const _colorCtx = document.createElement('canvas').getContext('2d');
+const _colorCache = new Map();
+function parseColor(str) {
+  if (_colorCache.has(str)) return _colorCache.get(str);
+  let rgb = null;
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(str);
+  if (m) {
+    rgb = [+m[1], +m[2], +m[3]];
+  } else if (/^#[0-9a-f]{6}$/i.test(str.trim())) {
+    const h = str.trim();
+    rgb = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  } else {
+    // 兜底：交给画布规范化后再读
+    _colorCtx.fillStyle = '#000';
+    _colorCtx.fillStyle = str;
+    const n = _colorCtx.fillStyle;
+    const m2 = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(n);
+    if (m2) rgb = [+m2[1], +m2[2], +m2[3]];
+    else if (n[0] === '#') rgb = [parseInt(n.slice(1, 3), 16), parseInt(n.slice(3, 5), 16), parseInt(n.slice(5, 7), 16)];
+  }
+  if (!rgb) rgb = [0, 0, 0];
+  _colorCache.set(str, rgb);
+  return rgb;
+}
+
+function layoutCanvas() {
+  if (!img) return;
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  canvas.width = overlay.width = w;
+  canvas.height = overlay.height = h;
+  canvas.style.width = overlay.style.width = w + 'px';
+  canvas.style.height = overlay.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  for (const t of tiles) {
+    ctx.drawImage(t.canvas, 0, Math.round(t.y0 * scale),
+      w, Math.max(1, Math.round(t.canvas.height * scale)));
+  }
+  drawSelectionRect();
+}
+
+function renderDecode(d, fileName) {
+  DEC = d; sel = null;
+  $('selrect').classList.add('hidden');
+  $('sel-info').textContent = '未框选';
+  $('export-p4').disabled = true;
+  if (d.rejected) {
+    img = null; tiles = [];
+    showMsg($('dec-reject'), '文件被拒绝：' + d.rejectReason, 'err');
+    $('dec-metrics').innerHTML = '';
+    $('bad-tbody').innerHTML = '<tr><td colspan="3" class="muted">—</td></tr>';
+    $('bad-count').textContent = '';
+    $('q-result').innerHTML = '<p class="muted">文件未通过结构校验。</p>';
+    return;
+  }
+  hideMsg($('dec-reject'));
+  const totalSegs = d.rows.reduce((a, r) => a + r.segments.length, 0);
+  const anchorCount = Math.ceil(d.height / d.K);
+  $('dec-metrics').innerHTML = [
+    ['宽 × 高', `${fmt(d.width)} × ${fmt(d.height)}`],
+    ['锚间隔 K', d.K],
+    ['总行数', fmt(d.height)],
+    ['锚行', fmt(anchorCount)],
+    ['已知黑段', fmt(totalSegs)],
+    ['坏行', fmt(d.badRows.length)],
+  ].map(([k, v]) => `<div class="metric"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+
+  // 坏行表
+  $('bad-count').textContent = d.badRows.length ? `（${d.badRows.length}）` : '';
+  $('bad-tbody').innerHTML = d.badRows.length
+    ? d.badRows.map((r) => {
+        const row = d.rows[r];
+        return `<tr class="clickable" data-row="${r}">
+          <td class="num">${r}${row.anchor ? ' ⚓' : ''}</td>
+          <td class="num">${row.badOffset}</td>
+          <td>${row.reason}</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="3" class="muted">全部行均可解释</td></tr>';
+  $('bad-tbody').querySelectorAll('tr[data-row]').forEach((tr) => {
+    tr.addEventListener('click', () => { queryRow(+tr.dataset.row); scrollToRow(+tr.dataset.row); });
+  });
+
+  img = buildImage(d);
+  _colorCache.clear();
+  buildTiles();
+  fitWidth();
+  queryRow(0);
+}
+
+// ---------- 缩放与滚动 ----------
+function fitWidth() {
+  if (!img) return;
+  const avail = viewport.clientWidth - 4;
+  scale = Math.min(8, Math.max(0.15, avail / img.width));
+  layoutCanvas();
+}
+$('zoom-in').addEventListener('click', () => { scale = Math.min(16, scale * 1.25); layoutCanvas(); });
+$('zoom-out').addEventListener('click', () => { scale = Math.max(0.1, scale / 1.25); layoutCanvas(); });
+$('zoom-fit').addEventListener('click', fitWidth);
+$('clear-sel').addEventListener('click', () => {
+  sel = null;
+  $('selrect').classList.add('hidden');
+  $('sel-info').textContent = '未框选';
+  $('export-p4').disabled = true;
+});
+viewport.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  scale = Math.min(16, Math.max(0.1, scale * (e.deltaY < 0 ? 1.12 : 0.89)));
+  layoutCanvas();
+}, { passive: false });
+
+function scrollToRow(r) {
+  if (!img) return;
+  viewport.scrollTop = Math.max(0, r * scale - viewport.clientHeight / 2);
+}
+
+// ---------- 框选 ----------
+let dragging = false, startPt = null;
+function eventToImg(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left) / scale);
+  const y = Math.floor((e.clientY - rect.top) / scale);
+  return {
+    x: Math.min(img.width - 1, Math.max(0, x)),
+    y: Math.min(img.height - 1, Math.max(0, y))
+  };
+}
+canvas.addEventListener('mousedown', (e) => {
+  if (!img) return;
+  dragging = true;
+  startPt = eventToImg(e);
+  sel = { x0: startPt.x, y0: startPt.y, x1: startPt.x + 1, y1: startPt.y + 1 };
+  updateSelRect();
+});
+window.addEventListener('mousemove', (e) => {
+  if (!dragging || !img) return;
+  const p = eventToImg(e);
+  sel = {
+    x0: Math.min(startPt.x, p.x), y0: Math.min(startPt.y, p.y),
+    x1: Math.max(startPt.x, p.x) + 1, y1: Math.max(startPt.y, p.y) + 1
+  };
+  updateSelRect();
+});
+window.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  finalizeSelection();
+});
+function updateSelRect() {
+  const r = $('selrect');
+  r.classList.remove('hidden');
+  r.style.left = (sel.x0 * scale) + 'px';
+  r.style.top = (sel.y0 * scale) + 'px';
+  r.style.width = Math.max(1, (sel.x1 - sel.x0) * scale) + 'px';
+  r.style.height = Math.max(1, (sel.y1 - sel.y0) * scale) + 'px';
+}
+function drawSelectionRect() { if (sel) updateSelRect(); }
+function finalizeSelection() {
+  const { x0, y0, x1, y1 } = sel;
+  const rows = DEC.rows;
+  let unknown = -1;
+  for (let r = y0; r < y1; r++) if (rows[r].bad) { unknown = r; break; }
+  $('sel-info').textContent =
+    `x[${x0},${x1}) y[${y0},${y1}) · ${x1 - x0}×${y1 - y0}`;
+  if (unknown >= 0) {
+    $('export-p4').disabled = true;
+    showMsg($('dec-msg'), `裁区含未知行 ${unknown}（${rows[unknown].reason}），未知区不能当白色，禁止导出该裁区。`, 'err');
+  } else {
+    $('export-p4').disabled = false;
+    showMsg($('dec-msg'), `裁区 ${x1 - x0}×${y1 - y0} 内全部为已知行，可导出 P4。`, 'ok');
+  }
+}
+$('export-p4').addEventListener('click', () => {
+  if (!DEC || !sel) return;
+  const knownRows = DEC.rows.map((r) => r.segments);
+  try {
+    const p4 = F.buildP4(DEC.width, knownRows, sel);
+    download(p4, `crop_${sel.x0}-${sel.y0}_${sel.x1}-${sel.y1}.pbm`);
+    showMsg($('dec-msg'), '已导出裁区 P4（高位在先，尾字节空位补 0）。', 'ok');
+  } catch (err) {
+    showMsg($('dec-msg'), '导出失败：' + err.message, 'err');
+  }
+});
+
+// ---------- 行查询 ----------
+const CMD_NAME = ['00 加段', '01 引用', '02 平移', '03 连续段'];
+function queryRow(r) {
+  if (!DEC || DEC.rejected) return;
+  if (!Number.isInteger(r) || r < 0 || r >= DEC.height) {
+    $('q-result').innerHTML = '<p class="msg err">行号超出范围。</p>';
+    return;
+  }
+  $('q-row').value = r;
+  const row = DEC.rows[r];
+  let html = `<div class="kv">
+    <span class="k">行号</span><span class="v">${r} ${row.anchor ? '⚓ 锚行' : ''}</span>
+    <span class="k">目录偏移/长度</span><span class="v">${row.offset} / ${row.length}</span>
+    <span class="k">CRC32</span><span class="v">0x${row.crc.toString(16).padStart(8, '0')} ${row.crcOk ? '✓' : '✗'}</span>
+  </div>`;
+  if (row.bad) {
+    html += `<p class="msg err" style="margin-top:10px">
+      坏行 · 原因：<b>${row.reason}</b> · 出错偏移：<span class="mono">${row.badOffset}</span><br>
+      整行未知，不解释为白色。</p>`;
+  } else {
+    const cmds = row.commands.map((c) => {
+      if (c.op === 0) return `<span class="cmd-chip">00 [${c.x0},${c.x1})</span>`;
+      if (c.op === 1) return `<span class="cmd-chip">01 #${c.index}</span>`;
+      if (c.op === 2) return `<span class="cmd-chip">02 #${c.index} ${c.delta >= 0 ? '+' : ''}${c.delta}</span>`;
+      return `<span class="cmd-chip">03 #${c.index} ×${c.count}</span>`;
+    }).join('');
+    html += `<div style="margin-top:10px"><div class="small">指令串（${row.commands.length} 条，载荷 ${row.length} 字节）</div><div>${cmds || '<span class="muted">空行（零长度载荷）</span>'}</div></div>`;
+    const segs = row.segments.map(([a, b]) =>
+      `<div class="seg"><span>[${a}, ${b})</span><span class="muted">宽 ${b - a}px</span></div>`).join('');
+    html += `<div style="margin-top:10px"><div class="small">黑段（${row.segments.length} 个，按位置递增且不相邻）</div>
+      <div class="seg-list">${segs || '<span class="muted">无黑段</span>'}</div></div>`;
+  }
+  $('q-result').innerHTML = html;
+}
+$('q-go').addEventListener('click', () => queryRow(parseInt($('q-row').value, 10)));
+$('q-row').addEventListener('keydown', (e) => { if (e.key === 'Enter') queryRow(parseInt(e.target.value, 10)); });
+canvas.addEventListener('click', (e) => { if (img && !dragging) queryRow(eventToImg(e).y); });
+
+// ---------- 文件载入 ----------
+async function readFile(file) {
+  return new Uint8Array(await file.arrayBuffer());
+}
+function bindDrop(dropId, inputId, onFile) {
+  const drop = $(dropId), input = $(inputId);
+  drop.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { if (input.files[0]) onFile(input.files[0]); });
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => {
+    e.preventDefault(); drop.classList.add('drag');
+  }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => {
+    e.preventDefault(); drop.classList.remove('drag');
+  }));
+  drop.addEventListener('drop', (e) => {
+    const f = e.dataTransfer.files[0];
+    if (f) onFile(f);
+  });
+}
+bindDrop('fbr-drop', 'fbr-file', async (file) => {
+  $('fbr-file-name').textContent = file.name;
+  try {
+    const bytes = await readFile(file);
+    renderDecode(F.decodeFBR(bytes), file.name);
+  } catch (err) {
+    showMsg($('dec-reject'), '读取失败：' + err.message, 'err');
+  }
+});
+$('load-demo').addEventListener('click', async () => {
+  // 内置 demo.fbr（与 samples/fax-stripes.zip 中样本字节一致）
+  const bytes = DEMO_FBR;
+  $('fbr-file-name').textContent = 'demo.fbr（内置）';
+  renderDecode(F.decodeFBR(bytes), 'demo.fbr');
+});
+
+/* ================================================================
+ * 编码视图
+ * ================================================================ */
+let ENC = null; // {width,height,rows,fileName,p4Bytes,fbrBytes,encMs}
+function encShow(kind, text) { showMsg($('enc-msg'), text, kind); }
+
+bindDrop('p4-drop', 'p4-file', async (file) => {
+  try {
+    const bytes = await readFile(file);
+    const parsed = F.parseP4(bytes);
+    ENC = { ...parsed, fileName: file.name.replace(/\.[^.]+$/, ''), p4Bytes: bytes, fbrBytes: null };
+    $('dl-p4').disabled = false; $('dl-fbr').disabled = true; $('verify-btn').disabled = true;
+    const total = parsed.rows.reduce((a, r) => a + r.length, 0);
+    $('enc-info').innerHTML = `<span class="k">文件</span><span class="v">${file.name}</span>
+      <span class="k">宽 × 高</span><span class="v">${fmt(parsed.width)} × ${fmt(parsed.height)}</span>
+      <span class="k">黑段总数</span><span class="v">${fmt(total)} / 1,000,000</span>
+      <span class="k">状态</span><span class="v">已导入，待编码</span>`;
+    encShow('ok', `P4 解析通过：${fmt(total)} 个黑段，尾字节补零校验通过。`);
+  } catch (err) {
+    encShow('err', 'P4 解析失败：' + err.message);
+  }
+});
+
+function runEncode() {
+  if (!ENC) { encShow('err', '请先导入 P4。'); return; }
+  const K = parseInt($('enc-k').value, 10);
+  if (!Number.isInteger(K) || K < 1 || K > 256) { encShow('err', '锚间隔 K 须为 1..256 的整数。'); return; }
+  try {
+    const t0 = performance.now();
+    const fbr = F.encodeFBR(ENC.width, ENC.height, K, ENC.rows);
+    const ms = performance.now() - t0;
+    ENC.fbrBytes = fbr; ENC.encMs = ms; ENC.K = K;
+    $('dl-fbr').disabled = false; $('verify-btn').disabled = false;
+    const d = F.decodeFBR(fbr);
+    const anchors = Math.ceil(ENC.height / K);
+    $('enc-metrics').innerHTML = [
+      ['编码耗时', ms.toFixed(0) + ' ms'],
+      ['FBR1 字节', fmt(fbr.length)],
+      ['锚行', fmt(anchors)],
+      ['回解码坏行', fmt(d.badRows.length)],
+    ].map(([k, v]) => `<div class="metric"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+    const info = $('enc-info');
+    info.querySelector('.v:last-child').textContent = `已编码 K=${K}`;
+    encShow('ok', `编码完成，用时 ${ms.toFixed(0)} ms（要求 100 万段 10 秒内）。回解码坏行数 ${d.badRows.length}。`);
+  } catch (err) {
+    encShow('err', '编码失败：' + err.message);
+  }
+}
+$('enc-run').addEventListener('click', runEncode);
+
+$('dl-fbr').addEventListener('click', () => {
+  if (ENC && ENC.fbrBytes) download(ENC.fbrBytes, `${ENC.fileName || 'image'}_K${ENC.K}.fbr`);
+});
+$('dl-p4').addEventListener('click', () => {
+  if (ENC && ENC.p4Bytes) download(ENC.p4Bytes, `${ENC.fileName || 'image'}.pbm`);
+});
+$('verify-btn').addEventListener('click', () => {
+  if (!ENC || !ENC.fbrBytes) return;
+  const d = F.decodeFBR(ENC.fbrBytes);
+  let ok = d.badRows.length === 0 && d.width === ENC.width && d.height === ENC.height;
+  if (ok) {
+    for (let r = 0; r < ENC.height; r++) {
+      if (JSON.stringify(d.rows[r].segments) !== JSON.stringify(ENC.rows[r])) { ok = false; break; }
+    }
+  }
+  encShow(ok ? 'ok' : 'err', ok
+    ? '自校验通过：FBR1 回解码与原 P4 黑段逐行完全一致。'
+    : '自校验失败：回解码内容与输入不一致。');
+});
+
+// ---------- 100 万段压力样本 ----------
+$('stress-btn').addEventListener('click', () => {
+  try {
+    const t0 = performance.now();
+    const { width, height, rows } = F.makeStressRows();
+    const K = parseInt($('enc-k').value, 10) || 2;
+    const fbr = F.encodeFBR(width, height, K, rows);
+    const ms = performance.now() - t0;
+    const p4 = F.buildP4(width, rows);
+    ENC = { width, height, rows, fileName: 'stress_1m', p4Bytes: p4, fbrBytes: fbr, encMs: ms, K };
+    $('dl-p4').disabled = false; $('dl-fbr').disabled = false; $('verify-btn').disabled = false;
+    $('enc-info').innerHTML = `<span class="k">样本</span><span class="v">4096×500 内置压力样本</span>
+      <span class="k">黑段总数</span><span class="v">1,000,000 / 1,000,000</span>
+      <span class="k">状态</span><span class="v">已编码 K=${K}</span>`;
+    $('enc-metrics').innerHTML = [
+      ['编码耗时', ms.toFixed(0) + ' ms'],
+      ['10 秒红线', ms < 10000 ? '达标' : '超时'],
+      ['FBR1 字节', fmt(fbr.length)],
+      ['P4 字节', fmt(p4.length)],
+    ].map(([k, v]) => `<div class="metric"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+    encShow(ms < 10000 ? 'ok' : 'err',
+      `100 万黑段编码用时 ${ms.toFixed(0)} ms，${ms < 10000 ? '在 10 秒预算内，可直接下载。' : '超出预算！'} 两个下载按钮均已就绪。`);
+  } catch (err) {
+    encShow('err', '压力样本失败：' + err.message);
+  }
+});
+
+// ---------- 内置 demo.fbr 字节（由 Node 从样本生成，见 tools/embed-demo.mjs） ----------
+const DEMO_FBR = __DEMO_FBR__;
+
+// 主题变化时重建瓦片颜色
+new MutationObserver(() => { if (DEC && !DEC.rejected) { _colorCache.clear(); buildTiles(); } })
+  .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+</script>
+</body>
+</html>
