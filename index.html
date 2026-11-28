@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正交层片复原台</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>正交层片复原台</h1>
+      <p>只凭每行 / 每列的不透明格数与人工锁格，求精确解、最简解与必然格</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <label class="file-btn">
+      <input type="file" id="fileInput" accept="application/json,.json" hidden>
+      导入 JSON
+    </label>
+    <button class="btn" id="btnSample" type="button">载入样例</button>
+    <button class="btn ghost" id="btnReset" type="button">还原输入</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel controls">
+    <section class="block">
+      <h2>图幅与需求</h2>
+      <div class="size-row">
+        <label>行数 H <input type="number" id="inputH" min="1" max="160" value="0" readonly></label>
+        <label>列数 W <input type="number" id="inputW" min="1" max="160" value="0" readonly></label>
+      </div>
+      <p class="hint">行数 = <code>row_sums</code> 长度；列数 = <code>column_sums</code> 长度。坐标 <code>[x, y]</code> 中 x 为列、y 为行。</p>
+      <div class="sums-head">
+        <span>行列和可逐项修改</span>
+        <span class="hint-inline" id="sumMismatch"></span>
+      </div>
+      <div class="sums-wrap">
+        <div class="sums-col">
+          <h3>行和 row_sums</h3>
+          <ol id="rowSumList" class="sum-list" aria-label="每行目标黑格数"></ol>
+        </div>
+        <div class="sums-col">
+          <h3>列和 column_sums</h3>
+          <ol id="colSumList" class="sum-list" aria-label="每列目标黑格数"></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>锁格与画笔</h2>
+      <div class="mode-row" role="radiogroup" aria-label="画笔模式">
+        <button class="mode active" data-mode="cycle" type="button">循环切换</button>
+        <button class="mode" data-mode="black" type="button">锁黑</button>
+        <button class="mode" data-mode="white" type="button">锁白</button>
+        <button class="mode" data-mode="clear" type="button">解锁</button>
+      </div>
+      <p class="hint">点击格子循环：未锁 → 锁黑 → 锁白 → 未锁。选「锁黑 / 锁白 / 解锁」后可按住拖动批量涂。</p>
+      <div class="lock-summary">
+        <span class="pill lock-black">锁黑 <b id="countLockBlack">0</b></span>
+        <span class="pill lock-white">锁白 <b id="countLockWhite">0</b></span>
+        <button class="mini" id="btnClearLocks" type="button">清空锁格</button>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>视图</h2>
+      <label class="slider-row">格宽 <input type="range" id="zoom" min="3" max="28" step="1" value="12"><output id="zoomOut">12</output>px</label>
+      <div class="view-row">
+        <button class="btn small" id="btnFit" type="button">适应宽度</button>
+        <label class="check"><input type="checkbox" id="showClasses" checked> 显示分类底色</label>
+        <label class="check"><input type="checkbox" id="showLocks" checked> 显示锁格标记</label>
+      </div>
+      <label class="check"><input type="checkbox" id="autoSolve" checked> 编辑后自动求解</label>
+    </section>
+
+    <section class="block">
+      <h2>导出</h2>
+      <div class="export-row">
+        <button class="btn primary" id="btnExportJson" type="button" disabled>导出状态 JSON</button>
+        <button class="btn" id="btnExportP4" type="button" disabled>导出 P4 文本</button>
+      </div>
+      <p class="hint" id="exportHint">当前无有效解，导出不可用。求解成功后 P4 与状态 JSON 同版。</p>
+    </section>
+  </aside>
+
+  <section class="workspace">
+    <div class="statusbar" id="statusBar" role="status" aria-live="polite">
+      <span class="status-dot idle"></span>
+      <span id="statusText">等待导入</span>
+      <span class="spacer"></span>
+      <span class="timing" id="timingText"></span>
+      <button class="btn small" id="btnSolve" type="button" title="按当前行列和与锁格重新求解">重新求解</button>
+    </div>
+
+    <div class="canvas-shell">
+      <div class="canvas-scroll" id="canvasScroll">
+        <div class="canvas-stage" id="canvasStage">
+          <canvas id="grid" aria-label="二值层片网格" role="img"></canvas>
+          <div class="tooltip" id="hoverTip" hidden></div>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i class="sw either"></i>两者皆可 · 当前取黑</span>
+        <span><i class="sw black"></i>必黑</span>
+        <span><i class="sw white"></i>必白 / 当前取白</span>
+        <span><i class="sw lockb"></i>人工锁黑</span>
+        <span><i class="sw lockw"></i>人工锁白</span>
+        <span><i class="sw conflict"></i>超限行列</span>
+      </div>
+    </div>
+
+    <div class="lower">
+      <section class="panel result-panel">
+        <h2>求解结论</h2>
+        <div id="resultBody" class="result-body">
+          <p class="placeholder">导入或载入样例后开始求解。</p>
+        </div>
+      </section>
+      <section class="panel detail-panel">
+        <h2>格 / 行 / 列详情</h2>
+        <div id="detailBody" class="detail-body">
+          <p class="placeholder">把鼠标移到格子上查看行列和、锁定与分类。</p>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>求解器：自写 Dinic 最大流 + 交替环字典序最简 + 强连通分量全解分类，无第三方库。</span>
+  <span id="footBuild"></span>
+</footer>
+
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
