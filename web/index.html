@@ -1,0 +1,2568 @@
+<title>潮池预演</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* ----------------------------------------------------------------
+     Design plan
+     Color: deep-water instrument panel. Ink-tinted neutral ground,
+       teal-cyan as the working accent (beads/progress), amber for
+       upgrades, coral for warnings / unreachable.
+     Type:  "Fraunces" display (water-marked headings), "Inter" body,
+       "JetBrains Mono" for all numeric data.
+     Layout: a two-column console on wide screens: left is the
+       editable scenario (pools, settings, queries), right is the
+       measured result. Stacks to one column on phones.
+     ---------------------------------------------------------------- */
+  :root {
+    --bg: #0c1417;
+    --surface: #111d21;
+    --surface-2: #16262b;
+    --surface-3: #1d3138;
+    --line: #274047;
+    --line-strong: #365860;
+    --fg: #e8f1ef;
+    --fg-muted: #9db4b1;
+    --fg-faint: #6d8985;
+    --accent: #4fd1c5;
+    --accent-strong: #2fb6a9;
+    --accent-ink: #062622;
+    --amber: #e8b04a;
+    --amber-ink: #2a1d05;
+    --coral: #f0776b;
+    --good: #6fd08c;
+    --shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.85);
+    --radius: 14px;
+    --radius-sm: 9px;
+    --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --display: "Fraunces", "Iowan Old Style", Georgia, serif;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 620px at 82% -8%, rgba(47, 182, 169, 0.14), transparent 60%),
+      radial-gradient(900px 520px at -6% 4%, rgba(232, 176, 74, 0.08), transparent 55%),
+      var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0 4rem;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell { max-width: 1360px; margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+  header.masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+    padding-block: 2.2rem 1.4rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: clamp(1.9rem, 4vw, 2.8rem);
+    letter-spacing: -0.015em;
+    margin: 0;
+    line-height: 1.04;
+    text-wrap: balance;
+  }
+  .tagline { color: var(--fg-muted); max-width: 46ch; margin: 0; font-size: 0.95rem; }
+
+  .runbar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+  button {
+    font-family: var(--sans);
+    font-size: 0.88rem;
+    font-weight: 600;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: var(--fg);
+    border-radius: 999px;
+    padding: 0.5rem 1.05rem;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+  }
+  button:hover { background: var(--surface-3); border-color: var(--accent-strong); }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  button.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  button.ghost { background: transparent; }
+  button.small { padding: 0.28rem 0.7rem; font-size: 0.78rem; font-weight: 500; }
+  button.icon { padding: 0.24rem 0.5rem; border-radius: 7px; font-weight: 400; }
+
+  /* ---------- layout ---------- */
+  .console {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 1.4rem;
+    align-items: start;
+    margin-top: 1.5rem;
+  }
+  @media (max-width: 940px) {
+    .console { grid-template-columns: minmax(0, 1fr); }
+  }
+  .column { display: flex; flex-direction: column; gap: 1.4rem; min-width: 0; }
+
+  section.panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1.15rem 1.2rem 1.3rem;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+  }
+  .panel-head h2 {
+    font-family: var(--display);
+    font-size: 1.16rem;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .panel-head .hint { font-size: 0.78rem; color: var(--fg-faint); font-family: var(--mono); }
+  .subhead {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+    margin: 1rem 0 0.5rem;
+  }
+
+  /* ---------- form controls ---------- */
+  input, select {
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: 0.38rem 0.5rem;
+    min-width: 0;
+    width: 100%;
+  }
+  input:focus, select:focus, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  input::placeholder { color: var(--fg-faint); }
+  label.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    min-width: 0;
+  }
+  label.field .unit-tag { font-family: var(--mono); font-size: 0.62rem; color: var(--fg-faint); }
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch input { width: auto; accent-color: var(--accent); }
+
+  /* ---------- pools ---------- */
+  .pool-card {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    padding: 0.85rem 0.9rem;
+    margin-bottom: 0.75rem;
+  }
+  .pool-top {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .pool-top input.id { max-width: 9rem; font-weight: 600; }
+  .pool-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+    gap: 0.55rem;
+    margin-top: 0.65rem;
+  }
+  .period-row { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.55rem; }
+  .period-row .cell {
+    width: 42px;
+    text-align: center;
+    padding: 0.28rem 0.2rem;
+  }
+  .upgrades-list { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.55rem; }
+  .upgrade-row { display: flex; gap: 0.4rem; align-items: center; }
+  .upgrade-row .arrow { color: var(--fg-faint); font-family: var(--mono); font-size: 0.8rem; }
+  .upgrade-row input { width: 5.4rem; }
+  .pool-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 0.6rem; gap: 0.5rem; flex-wrap: wrap; }
+  .pool-foot .add { color: var(--accent); }
+
+  .dup-badge {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    color: var(--coral);
+    border: 1px solid var(--coral);
+    border-radius: 999px;
+    padding: 0.05rem 0.45rem;
+  }
+
+  /* ---------- rows tables ---------- */
+  .rows { display: flex; flex-direction: column; gap: 0.4rem; }
+  .row-item {
+    display: grid;
+    gap: 0.4rem;
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.45rem 0.5rem;
+  }
+  .setting-row { grid-template-columns: 1.1fr 1fr 0.9fr 1.2fr auto; }
+  .query-row { grid-template-columns: 1fr 1.2fr auto; }
+  @media (max-width: 560px) {
+    .setting-row { grid-template-columns: 1fr 1fr; }
+    .setting-row .del { grid-column: 2; justify-self: end; }
+    .query-row { grid-template-columns: 1fr auto; }
+  }
+  .row-empty { color: var(--fg-faint); font-size: 0.8rem; padding: 0.3rem 0.1rem; }
+
+  .add-row {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  /* ---------- results ---------- */
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.7rem;
+    margin-bottom: 1rem;
+  }
+  .stat.wide { grid-column: 1 / -1; }
+  .stat.wide .v { font-size: clamp(1.1rem, 4.5vw, 1.55rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem 0.8rem;
+  }
+  .stat .k {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+  .stat .v {
+    font-family: var(--mono);
+    font-size: 1.32rem;
+    font-weight: 600;
+    margin-top: 0.2rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  .stat .v.accent { color: var(--accent); }
+
+  .query-result {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    padding: 0.7rem 0.8rem;
+    margin-bottom: 0.6rem;
+  }
+  .qr-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+  }
+  .qr-head .tag {
+    font-size: 0.62rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0.08rem 0.4rem;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    color: var(--fg-muted);
+  }
+  .qr-head .tag.firstTotal { border-color: var(--amber); color: var(--amber); }
+  .qr-head .answer { margin-left: auto; font-weight: 600; color: var(--accent); }
+  .qr-head .answer.unreached { color: var(--coral); }
+  .qr-body { margin-top: 0.55rem; }
+
+  table.pools {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+  }
+  table.pools th {
+    text-align: right;
+    font-weight: 500;
+    color: var(--fg-faint);
+    font-size: 0.64rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.3rem 0.45rem;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  table.pools th:first-child, table.pools td:first-child { text-align: left; }
+  table.pools td {
+    text-align: right;
+    padding: 0.35rem 0.45rem;
+    border-bottom: 1px solid rgba(39, 64, 71, 0.55);
+    white-space: nowrap;
+  }
+  table.pools tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    padding: 0.05rem 0.42rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .pill.on { background: rgba(79, 209, 197, 0.14); color: var(--accent); border-color: rgba(79, 209, 197, 0.4); }
+  .pill.off { background: rgba(157, 180, 177, 0.08); color: var(--fg-faint); border-color: var(--line); }
+  .multi-chip { color: var(--amber); }
+  .tick-cell { color: var(--fg-muted); overflow-wrap: anywhere; white-space: normal; min-width: 7rem; }
+
+  .target-list {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+    margin-top: 0.4rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .table-wrap { overflow-x: auto; }
+
+  .upg-timeline { display: flex; flex-direction: column; gap: 0.5rem; }
+  .upg-pool { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); padding: 0.6rem 0.75rem; }
+  .upg-pool .name { font-family: var(--mono); font-size: 0.78rem; font-weight: 600; }
+  .upg-events { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.4rem; }
+  .upg-event {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    padding: 0.14rem 0;
+    border-bottom: 1px dashed rgba(39, 64, 71, 0.6);
+  }
+  .upg-event:last-child { border-bottom: none; }
+  .upg-event .tick { color: var(--accent); }
+
+  /* ---------- view tick ---------- */
+  .viewbar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.7rem; }
+  .viewbar label { font-size: 0.78rem; color: var(--fg-muted); font-family: var(--mono); }
+  .viewbar input { max-width: 15rem; }
+
+  .status-line {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--fg-faint);
+    margin: 0.75rem 0 0;
+    min-height: 1.1em;
+  }
+  .status-line .ok { color: var(--good); }
+
+  /* ---------- notices ---------- */
+  .notice {
+    border-radius: var(--radius-sm);
+    padding: 0.7rem 0.85rem;
+    font-size: 0.82rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .notice.error { border-color: var(--coral); color: #ffd9d4; background: rgba(240, 119, 107, 0.1); }
+  .notice.info { border-color: rgba(79, 209, 197, 0.4); color: var(--fg-muted); }
+  .notice ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+  .notice code { font-family: var(--mono); font-size: 0.92em; color: var(--accent); }
+
+  .meta-line {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+    margin-top: 0.9rem;
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .meta-line b { color: var(--fg-muted); font-weight: 500; }
+
+  /* import area */
+  textarea {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: 0.6rem;
+    resize: vertical;
+    min-height: 7.5rem;
+  }
+  .io-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(1.2rem, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(0.5rem);
+    background: var(--surface-3);
+    border: 1px solid var(--accent-strong);
+    color: var(--fg);
+    padding: 0.55rem 1rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+    z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  details.io { margin-top: 1.1rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
+  details.io summary {
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    list-style: none;
+  }
+  details.io summary::-webkit-details-marker { display: none; }
+  details.io summary::before { content: "▸ "; color: var(--accent); }
+  details.io[open] summary::before { content: "▾ "; }
+  details.io .io-body { margin-top: 0.8rem; }
+
+  .count-chip {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--fg-faint);
+  }
+  .count-chip.over { color: var(--coral); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+
+<div class="shell">
+  <header class="masthead">
+    <div class="brand">
+      <span class="eyebrow">Aquarium · offline settlement</span>
+      <h1>潮池预演</h1>
+      <p class="tagline">按周期表、升级门槛和开关/相位设置，精确跳时核算离池收益。每拍可多产珠，跨门槛即升级，倍率下拍生效。</p>
+    </div>
+    <div class="runbar">
+      <button id="runBtn" class="primary" type="button">重新推演</button>
+      <button id="resetBtn" class="ghost" type="button">载入示例</button>
+    </div>
+  </header>
+
+  <p id="statusLine" class="status-line" aria-live="polite"></p>
+
+  <div id="notices" aria-live="polite"></div>
+
+  <div class="console">
+    <!-- LEFT: scenario -->
+    <div class="column">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>池子</h2>
+          <span class="count-chip" id="poolCount"></span>
+        </div>
+        <label class="field" style="max-width: 15rem; margin-bottom: 0.9rem;">
+          <span>结算终点 horizon（拍）</span>
+          <input id="horizonInput" inputmode="numeric" autocomplete="off" spellcheck="false">
+        </label>
+        <div id="poolList"></div>
+        <button id="addPool" class="ghost small" type="button">＋ 添加池子</button>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>开关与相位</h2>
+          <span class="count-chip" id="settingCount"></span>
+        </div>
+        <p class="hint" style="margin-top:-0.4rem; margin-bottom:0.7rem; font-family:var(--sans);">
+          按文件顺序在拍首应用。暂停时该池不积攒，但全局周期照走；相位改变立即影响本拍取数。
+        </p>
+        <div class="rows" id="settingRows"></div>
+        <div class="add-row">
+          <button id="addSettingOn" class="ghost small" type="button">＋ 开关</button>
+          <button id="addSettingPhase" class="ghost small" type="button">＋ 相位</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>查询</h2>
+          <span class="count-chip" id="queryCount"></span>
+        </div>
+        <p class="hint" style="margin-top:-0.4rem; margin-bottom:0.7rem; font-family:var(--sans);">
+          「拍首状态」只结算更早的拍；「总珠首达」反查总珠数首次达到目标的那一拍（仅在 horizon 内）。
+        </p>
+        <div class="rows" id="queryRows"></div>
+        <div class="add-row">
+          <button id="addQueryAt" class="ghost small" type="button">＋ 拍首状态</button>
+          <button id="addQueryFirst" class="ghost small" type="button">＋ 总珠首达</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- RIGHT: results -->
+    <div class="column">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>核算结果</h2>
+          <span class="hint" id="timing"></span>
+        </div>
+        <div id="results"></div>
+        <div class="meta-line" id="meta"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>各池概况</h2>
+          <span class="hint">至 horizon</span>
+        </div>
+        <div id="poolSummary"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>升级拍</h2>
+          <span class="hint">门槛 → 新倍率 · 生效拍</span>
+        </div>
+        <div id="upgradeTimeline"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>查看某拍状态</h2>
+        </div>
+        <div class="viewbar">
+          <label for="viewTick">拍 T（只结算 &lt; T）</label>
+          <input id="viewTick" inputmode="numeric" autocomplete="off" spellcheck="false" value="0">
+          <button id="viewBtn" class="small" type="button">查看</button>
+        </div>
+        <div id="viewState"></div>
+      </section>
+
+      <section class="panel">
+        <details class="io" open>
+          <summary>导入 / 导出</summary>
+          <div class="io-body">
+            <p class="hint" style="font-family:var(--sans); margin:0 0 0.6rem;">
+              粘贴 JSON 后点「导入」。导出「设置」可再次导入复现；导出「精确结果」含所有查询与升级拍，所有整数均为十进制字符串。
+            </p>
+            <textarea id="ioText" spellcheck="false" placeholder="粘贴 aquarium-idle.json …"></textarea>
+            <div class="io-actions">
+              <button id="importBtn" class="primary small" type="button">导入</button>
+              <button id="exportSettingsBtn" class="small" type="button">导出设置</button>
+              <button id="exportResultsBtn" class="small" type="button">导出精确结果</button>
+              <button id="copyBtn" class="ghost small" type="button">复制文本框</button>
+              <button id="fileBtn" class="ghost small" type="button">选择文件…</button>
+              <input id="fileInput" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+/**
+ * Exact jump engine for the aquarium idle offline-gain preview.
+ *
+ * Rules implemented (matching samples/aquarium-idle.json):
+ *  - Ticks are numbered from 0. A query at tick T settles only ticks [0, T).
+ *  - Pools start with 0 beads, 0 remainder, multiplier 1.
+ *  - A pool's phase offsets its period lookup: base[(t + phase) % L].
+ *  - At the start of a tick, settings are applied in file order. Paused pools
+ *    do not bank progress, but the global cycle keeps running.
+ *  - An enabled pool adds base[t] * multiplier to its progress. Every full
+ *    unit mints one bead, remainder kept; one tick can mint many beads.
+ *  - After production, every newly reached threshold on the accumulated bead
+ *    count upgrades the multiplier, effective from the next tick.
+ *  - All quantities are exact BigInts; decimal strings are accepted.
+ *  - firstTotal is searched only within [0, horizon].
+ *
+ * Instead of settling every tick, each pool's history is split into constant
+ * segments. Within a segment production is periodic, so any span costs
+ * O(period length) and threshold crossings are computed directly. A horizon of
+ * 10^12 costs the same as a horizon of 10.
+ */
+
+const LIMITS = Object.freeze({
+  pools: 64,
+  periodLen: 64,
+  upgrades: 1024,
+  settings: 2048,
+  queries: 512,
+});
+
+class InputError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InputError";
+  }
+}
+
+const ZERO = 0n;
+const ONE = 1n;
+const SAFE_MAX = BigInt(Number.MAX_SAFE_INTEGER);
+const SAFE_MIN = -SAFE_MAX;
+const NUMBER_RE = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+/* ------------------------------------------------------------------ */
+/* Exact JSON parsing (preserves integer literals beyond 2^53)         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Parse JSON without losing low digits of integer literals. Integer tokens
+ * that fit in a safe Number become Numbers; larger ones become BigInt.
+ */
+function parseExactJson(text) {
+  let i = 0;
+  const n = text.length;
+
+  function fail(msg) {
+    throw new InputError(`JSON 解析失败（位置 ${i}）：${msg}`);
+  }
+  function skipWs() {
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+      else break;
+    }
+  }
+  function parseValue() {
+    skipWs();
+    if (i >= n) fail("意外的结尾");
+    const c = text[i];
+    if (c === "{") return parseObject();
+    if (c === "[") return parseArray();
+    if (c === '"') return parseString();
+    if (c === "t") return literal("true", true);
+    if (c === "f") return literal("false", false);
+    if (c === "n") return literal("null", null);
+    return parseNumber();
+  }
+  function literal(word, value) {
+    if (text.slice(i, i + word.length) !== word) fail(`期望 ${word}`);
+    i += word.length;
+    return value;
+  }
+  function parseObject() {
+    i++; // {
+    const out = {};
+    skipWs();
+    if (text[i] === "}") {
+      i++;
+      return out;
+    }
+    for (;;) {
+      skipWs();
+      if (text[i] !== '"') fail("期望对象键");
+      const key = parseString();
+      skipWs();
+      if (text[i] !== ":") fail("期望 ':'");
+      i++;
+      out[key] = parseValue();
+      skipWs();
+      if (text[i] === ",") {
+        i++;
+        continue;
+      }
+      if (text[i] === "}") {
+        i++;
+        return out;
+      }
+      fail("期望 ',' 或 '}'");
+    }
+  }
+  function parseArray() {
+    i++; // [
+    const out = [];
+    skipWs();
+    if (text[i] === "]") {
+      i++;
+      return out;
+    }
+    for (;;) {
+      out.push(parseValue());
+      skipWs();
+      if (text[i] === ",") {
+        i++;
+        continue;
+      }
+      if (text[i] === "]") {
+        i++;
+        return out;
+      }
+      fail("期望 ',' 或 ']'");
+    }
+  }
+  function parseString() {
+    i++; // opening quote
+    let out = "";
+    while (i < n) {
+      const c = text[i++];
+      if (c === '"') return out;
+      if (c === "\\") {
+        const esc = text[i++];
+        switch (esc) {
+          case '"': out += '"'; break;
+          case "\\": out += "\\"; break;
+          case "/": out += "/"; break;
+          case "b": out += "\b"; break;
+          case "f": out += "\f"; break;
+          case "n": out += "\n"; break;
+          case "r": out += "\r"; break;
+          case "t": out += "\t"; break;
+          case "u": {
+            const hex = text.slice(i, i + 4);
+            if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail("无效的 \\u 转义");
+            out += String.fromCharCode(parseInt(hex, 16));
+            i += 4;
+            break;
+          }
+          default:
+            fail("无效的转义");
+        }
+      } else {
+        out += c;
+      }
+    }
+    fail("字符串未闭合");
+  }
+  function parseNumber() {
+    // Sticky regex anchored at i avoids slicing the whole remaining text for
+    // every number, which made large documents quadratic.
+    NUMBER_RE.lastIndex = i;
+    const m = NUMBER_RE.exec(text);
+    if (!m) fail("无效的数字");
+    const token = m[0];
+    i += token.length;
+    if (token.indexOf(".") >= 0 || token.indexOf("e") >= 0 || token.indexOf("E") >= 0) {
+      const v = Number(token);
+      if (!Number.isFinite(v)) fail("数字超出范围");
+      return v;
+    }
+    const big = BigInt(token);
+    if (big <= SAFE_MAX && big >= SAFE_MIN) return Number(token);
+    return big;
+  }
+
+  const value = parseValue();
+  skipWs();
+  if (i !== n) fail("多余的内容");
+  return value;
+}
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+function parseBig(value, field) {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") {
+    if (!Number.isInteger(value)) throw new InputError(`${field}: 需要整数`);
+    return BigInt(value);
+  }
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (!/^[+-]?\d+$/.test(s)) {
+      throw new InputError(`${field}: 不是十进制整数：${JSON.stringify(value)}`);
+    }
+    return BigInt(s);
+  }
+  throw new InputError(`${field}: 需要整数或十进制字符串`);
+}
+
+function parseTick(value, field) {
+  const big = parseBig(value, field);
+  if (big < ZERO) throw new InputError(`${field}: 不能为负`);
+  if (big > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new InputError(`${field}: 超出可精确表示的拍号上限`);
+  }
+  return Number(big);
+}
+
+function requireNonNegative(big, field) {
+  if (big < ZERO) throw new InputError(`${field}: 不能为负`);
+  return big;
+}
+
+function requirePositive(big, field) {
+  if (big <= ZERO) throw new InputError(`${field}: 必须为正`);
+  return big;
+}
+
+/* ------------------------------------------------------------------ */
+/* Model                                                               */
+/* ------------------------------------------------------------------ */
+
+class Pool {
+  constructor(raw, index) {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new InputError(`pools[${index}]: 需要对象`);
+    }
+    this.index = index;
+    this.id = raw.id;
+    if (typeof this.id !== "string" || !this.id) {
+      throw new InputError(`pools[${index}].id: 需要非空字符串`);
+    }
+    this.unit = requirePositive(
+      parseBig(raw.unit, `pools[${index}].unit`),
+      `pools[${index}].unit`
+    );
+    const period = raw.period;
+    if (!Array.isArray(period) || period.length === 0) {
+      throw new InputError(`pools[${index}].period: 需要非空数组`);
+    }
+    if (period.length > LIMITS.periodLen) {
+      throw new InputError(
+        `pools[${index}].period: 最多 ${LIMITS.periodLen} 项`
+      );
+    }
+    this.period = period.map((v, j) =>
+      requireNonNegative(
+        parseBig(v, `pools[${index}].period[${j}]`),
+        `pools[${index}].period[${j}]`
+      )
+    );
+    this.periodLen = this.period.length;
+    this.periodSum = this.period.reduce((a, b) => a + b, ZERO);
+    const on = raw.on === undefined ? true : raw.on;
+    if (typeof on !== "boolean") {
+      throw new InputError(`pools[${index}].on: 需要布尔值`);
+    }
+    this.enabled0 = on;
+    this.phase0 = requireNonNegative(
+      parseBig(raw.phase === undefined ? 0 : raw.phase, `pools[${index}].phase`),
+      `pools[${index}].phase`
+    );
+    const upgrades = raw.upgrades === undefined ? [] : raw.upgrades;
+    if (!Array.isArray(upgrades)) {
+      throw new InputError(`pools[${index}].upgrades: 需要数组`);
+    }
+    const parsed = [];
+    let last = ZERO;
+    upgrades.forEach((pair, j) => {
+      if (!Array.isArray(pair) || pair.length !== 2) {
+        throw new InputError(
+          `pools[${index}].upgrades[${j}]: 需要 [门槛, 倍率]`
+        );
+      }
+      const threshold = requirePositive(
+        parseBig(pair[0], `pools[${index}].upgrades[${j}][0]`),
+        `pools[${index}].upgrades[${j}][0]`
+      );
+      const mult = requirePositive(
+        parseBig(pair[1], `pools[${index}].upgrades[${j}][1]`),
+        `pools[${index}].upgrades[${j}][1]`
+      );
+      if (threshold <= last) {
+        throw new InputError(
+          `pools[${index}].upgrades: 门槛必须严格递增`
+        );
+      }
+      last = threshold;
+      parsed.push([threshold, mult]);
+    });
+    this.upgrades = parsed;
+    this.settings = []; // { tick, order, field, value }
+
+    const doubled = this.period.concat(this.period);
+    const pref = [ZERO];
+    let acc = ZERO;
+    for (const v of doubled) {
+      acc += v;
+      pref.push(acc);
+    }
+    this.pref2 = pref;
+  }
+
+  /** Sum of period[(offset + k) % L] for k in [0, count). */
+  rotatedSum(offsetBig, count) {
+    const L = this.periodLen;
+    const off = Number(((offsetBig % BigInt(L)) + BigInt(L)) % BigInt(L));
+    const q = Math.floor(count / L);
+    const r = count - q * L;
+    return BigInt(q) * this.periodSum + (this.pref2[off + r] - this.pref2[off]);
+  }
+}
+
+class Segment {
+  constructor(start, enabled, phase, mult, beads, rem, upg, snapEnabled, snapPhase) {
+    this.start = start;
+    this.enabled = enabled;
+    this.phase = phase;
+    this.mult = mult;
+    this.beads = beads;
+    this.rem = rem;
+    this.upg = upg;
+    this.snapEnabled = snapEnabled;
+    this.snapPhase = snapPhase;
+  }
+}
+
+class PoolTimeline {
+  constructor(pool) {
+    this.pool = pool;
+    this.segments = [];
+    this.starts = [];
+    this.events = []; // { threshold, multiplier, effectiveTick }
+  }
+
+  segmentAt(tick) {
+    let lo = 0;
+    let hi = this.starts.length; // bisect_right
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.starts[mid] <= tick) lo = mid + 1;
+      else hi = mid;
+    }
+    const idx = lo - 1;
+    if (idx < 0) throw new Error("tick before first segment");
+    return this.segments[idx];
+  }
+
+  stateAt(tick) {
+    const seg = this.segmentAt(tick);
+    const pool = this.pool;
+    let beads;
+    let rem;
+    if (seg.enabled) {
+      const count = tick - seg.start;
+      const base = pool.rotatedSum(BigInt(seg.start) + seg.phase, count);
+      const total = seg.rem + base * seg.mult;
+      beads = seg.beads + total / pool.unit;
+      rem = total % pool.unit;
+    } else {
+      beads = seg.beads;
+      rem = seg.rem;
+    }
+    const atStart = tick === seg.start;
+    return {
+      beads,
+      remainder: rem,
+      multiplier: seg.mult,
+      enabled: atStart ? seg.snapEnabled : seg.enabled,
+      phase: atStart ? seg.snapPhase : seg.phase,
+      upgradesApplied: seg.upg,
+    };
+  }
+
+  beadsAt(tick) {
+    const seg = this.segmentAt(tick);
+    if (!seg.enabled) return seg.beads;
+    const pool = this.pool;
+    const count = tick - seg.start;
+    const base = pool.rotatedSum(BigInt(seg.start) + seg.phase, count);
+    return seg.beads + (seg.rem + base * seg.mult) / pool.unit;
+  }
+}
+
+/**
+ * Earliest tick c >= start at which constant production reaches ``threshold``.
+ * Returns a safe Number tick, or null when it cannot happen before buildMax
+ * (or never, when the period is all zeros).
+ */
+function crossingTick(pool, start, phase, beads, rem, mult, threshold, buildMax) {
+  if (pool.periodSum === ZERO) return null;
+  const need = threshold - beads;
+  if (need <= ZERO) return start;
+  const needProgress = need * pool.unit - rem; // > 0 because rem < unit
+  const needBase = (needProgress + mult - ONE) / mult; // ceil
+  const full = pool.periodSum;
+  const L = pool.periodLen;
+  const k = (needBase - ONE) / full; // whole periods needed
+  const baseTickBig = BigInt(start) + k * BigInt(L);
+  if (baseTickBig > BigInt(buildMax)) return null;
+  const baseTick = Number(baseTickBig);
+  const remaining = needBase - k * full; // 1..full
+  const off = Number(((baseTickBig + phase) % BigInt(L) + BigInt(L)) % BigInt(L));
+  const period = pool.period;
+  let acc = ZERO;
+  for (let step = 0; step < L; step++) {
+    acc += period[(off + step) % L];
+    if (acc >= remaining) {
+      const tick = baseTick + step;
+      return tick <= buildMax ? tick : null;
+    }
+  }
+  return null;
+}
+
+function buildTimeline(pool, buildMax) {
+  const tl = new PoolTimeline(pool);
+  const settings = pool.settings;
+  let si = 0;
+
+  let snapEnabled = pool.enabled0;
+  let snapPhase = pool.phase0;
+  let enabled = pool.enabled0;
+  let phase = pool.phase0;
+  let mult = ONE;
+  let beads = ZERO;
+  let rem = ZERO;
+  let upg = 0;
+  let t = 0;
+
+  function applySettingsAt(tick) {
+    while (si < settings.length && settings[si].tick === tick) {
+      const s = settings[si];
+      if (s.field === "on") enabled = s.value;
+      else if (s.field === "phase") phase = s.value;
+      si++;
+    }
+  }
+
+  applySettingsAt(0);
+
+  for (;;) {
+    tl.segments.push(
+      new Segment(t, enabled, phase, mult, beads, rem, upg, snapEnabled, snapPhase)
+    );
+    tl.starts.push(t);
+    if (t > buildMax) break;
+
+    const nextSet = si < settings.length ? settings[si].tick : null;
+    let crossStart = null;
+    if (enabled && upg < pool.upgrades.length) {
+      const c = crossingTick(
+        pool, t, phase, beads, rem, mult, pool.upgrades[upg][0], buildMax
+      );
+      if (c !== null) crossStart = c + 1;
+    }
+    if (nextSet === null && crossStart === null) break;
+
+    let boundary;
+    if (nextSet === null) boundary = crossStart;
+    else if (crossStart === null) boundary = nextSet;
+    else boundary = Math.min(nextSet, crossStart);
+    if (boundary > buildMax) break;
+
+    if (enabled) {
+      const base = pool.rotatedSum(BigInt(t) + phase, boundary - t);
+      const total = rem + base * mult;
+      beads += total / pool.unit;
+      rem = total % pool.unit;
+    }
+
+    if (boundary === crossStart) {
+      while (upg < pool.upgrades.length && beads >= pool.upgrades[upg][0]) {
+        const [threshold, newMult] = pool.upgrades[upg];
+        mult = newMult;
+        upg++;
+        tl.events.push({ threshold, multiplier: newMult, effectiveTick: boundary });
+      }
+    }
+
+    snapEnabled = enabled;
+    snapPhase = phase;
+
+    if (boundary === nextSet) applySettingsAt(boundary);
+
+    t = boundary;
+  }
+
+  return tl;
+}
+
+/* ------------------------------------------------------------------ */
+/* Aquarium document                                                   */
+/* ------------------------------------------------------------------ */
+
+class Aquarium {
+  constructor(document) {
+    if (document === null || typeof document !== "object" || Array.isArray(document)) {
+      throw new InputError("root: 需要对象");
+    }
+    const rawPools = document.pools;
+    if (!Array.isArray(rawPools)) throw new InputError("pools: 需要数组");
+    if (rawPools.length > LIMITS.pools) {
+      throw new InputError(`pools: 最多 ${LIMITS.pools} 个`);
+    }
+    this.pools = rawPools.map((raw, i) => new Pool(raw, i));
+    this.poolIndex = new Map();
+    this.pools.forEach((p, i) => {
+      if (this.poolIndex.has(p.id)) {
+        throw new InputError(`pools[${i}].id: 重复的 id ${JSON.stringify(p.id)}`);
+      }
+      this.poolIndex.set(p.id, i);
+    });
+    const totalUpgrades = this.pools.reduce((a, p) => a + p.upgrades.length, 0);
+    if (totalUpgrades > LIMITS.upgrades) {
+      throw new InputError(`upgrades: 合计最多 ${LIMITS.upgrades} 个门槛`);
+    }
+
+    this.horizon = requireNonNegative(
+      parseBig(document.horizon === undefined ? 0 : document.horizon, "horizon"),
+      "horizon"
+    );
+    if (this.horizon > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new InputError("horizon: 超出可精确表示的拍号上限");
+    }
+    this.horizonNumber = Number(this.horizon);
+
+    const rawSettings = document.settings === undefined ? [] : document.settings;
+    if (!Array.isArray(rawSettings)) throw new InputError("settings: 需要数组");
+    if (rawSettings.length > LIMITS.settings) {
+      throw new InputError(`settings: 最多 ${LIMITS.settings} 条`);
+    }
+    this.settings = [];
+    rawSettings.forEach((raw, i) => {
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new InputError(`settings[${i}]: 需要对象`);
+      }
+      const tick = parseTick(raw.tick, `settings[${i}].tick`);
+      const poolId = raw.pool;
+      if (typeof poolId !== "string" || !this.poolIndex.has(poolId)) {
+        throw new InputError(
+          `settings[${i}].pool: 未知池 ${JSON.stringify(poolId)}`
+        );
+      }
+      const fields = [];
+      if (Object.prototype.hasOwnProperty.call(raw, "on")) {
+        if (typeof raw.on !== "boolean") {
+          throw new InputError(`settings[${i}].on: 需要布尔值`);
+        }
+        fields.push(["on", raw.on]);
+      }
+      if (Object.prototype.hasOwnProperty.call(raw, "phase")) {
+        const phase = requireNonNegative(
+          parseBig(raw.phase, `settings[${i}].phase`),
+          `settings[${i}].phase`
+        );
+        fields.push(["phase", phase]);
+      }
+      if (fields.length === 0) {
+        throw new InputError(`settings[${i}]: 需要 on 和/或 phase`);
+      }
+      const pi = this.poolIndex.get(poolId);
+      fields.forEach(([field, value], sub) => {
+        this.pools[pi].settings.push({ tick, order: i * 2 + sub, field, value });
+        this.settings.push({ tick, pool: poolId, field, value });
+      });
+    });
+    for (const pool of this.pools) {
+      pool.settings.sort((a, b) => a.tick - b.tick || a.order - b.order);
+    }
+
+    const rawQueries = document.queries === undefined ? [] : document.queries;
+    if (!Array.isArray(rawQueries)) throw new InputError("queries: 需要数组");
+    if (rawQueries.length > LIMITS.queries) {
+      throw new InputError(`queries: 最多 ${LIMITS.queries} 条`);
+    }
+    this.queries = [];
+    rawQueries.forEach((raw, i) => {
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new InputError(`queries[${i}]: 需要对象`);
+      }
+      const hasAt = Object.prototype.hasOwnProperty.call(raw, "at");
+      const hasFirst = Object.prototype.hasOwnProperty.call(raw, "firstTotal");
+      if (hasAt === hasFirst) {
+        throw new InputError(`queries[${i}]: 需要且仅需要 at 或 firstTotal 之一`);
+      }
+      if (hasAt) {
+        this.queries.push({ kind: "at", value: parseTick(raw.at, `queries[${i}].at`) });
+      } else {
+        this.queries.push({
+          kind: "firstTotal",
+          value: requireNonNegative(
+            parseBig(raw.firstTotal, `queries[${i}].firstTotal`),
+            `queries[${i}].firstTotal`
+          ),
+        });
+      }
+    });
+
+    this.timelines = null;
+  }
+
+  solve(options = {}) {
+    const atTicks = this.queries.filter((q) => q.kind === "at").map((q) => q.value);
+    const buildExtra = [];
+    if (options.viewTick !== undefined && options.viewTick !== null && options.viewTick !== "") {
+      buildExtra.push(parseTick(options.viewTick, "viewTick"));
+    }
+    const buildMax = Math.max(this.horizonNumber, ...atTicks, ...buildExtra);
+
+    const t0 = nowMs();
+    this.timelines = this.pools.map((p) => buildTimeline(p, buildMax));
+    const buildMs = nowMs() - t0;
+
+    const totalAt = (tick) => {
+      let total = ZERO;
+      for (const tl of this.timelines) total += tl.beadsAt(tick);
+      return total;
+    };
+
+    const firstCache = new Map();
+    const firstTotal = (target) => {
+      if (target <= ZERO) return 0;
+      const key = target.toString();
+      if (firstCache.has(key)) return firstCache.get(key);
+      let answer = null;
+      if (totalAt(this.horizonNumber) >= target) {
+        let lo = 0;
+        let hi = this.horizonNumber;
+        while (lo + 1 < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (totalAt(mid) >= target) hi = mid;
+          else lo = mid;
+        }
+        answer = hi;
+      }
+      firstCache.set(key, answer);
+      return answer;
+    };
+
+    const results = this.queries.map((q, qi) => {
+      if (q.kind === "at") {
+        return { index: qi, type: "at", tick: q.value, ...this.snapshot(q.value) };
+      }
+      const reached = firstTotal(q.value);
+      return {
+        index: qi,
+        type: "firstTotal",
+        target: q.value,
+        tick: reached === null ? null : BigInt(reached),
+        reached: reached !== null,
+      };
+    });
+
+    const schedule = {};
+    for (const tl of this.timelines) {
+      schedule[tl.pool.id] = tl.events.map((e) => ({
+        threshold: e.threshold,
+        multiplier: e.multiplier,
+        effectiveTick: e.effectiveTick,
+      }));
+    }
+
+    const totalSegments = this.timelines.reduce((a, tl) => a + tl.segments.length, 0);
+    const totalEvents = this.timelines.reduce((a, tl) => a + tl.events.length, 0);
+
+    const viewTick =
+      options.viewTick !== undefined && options.viewTick !== null && options.viewTick !== ""
+        ? parseTick(options.viewTick, "viewTick")
+        : null;
+
+    return {
+      results,
+      upgradeSchedule: schedule,
+      endState: this.snapshot(this.horizonNumber),
+      viewState: viewTick === null ? null : this.snapshot(viewTick),
+      stats: {
+        solveMs: nowMs() - t0,
+        buildMs,
+        segments: totalSegments,
+        upgradeEvents: totalEvents,
+        horizon: this.horizon,
+      },
+    };
+  }
+
+  snapshot(tick) {
+    const pools = [];
+    let total = ZERO;
+    for (const tl of this.timelines) {
+      const st = tl.stateAt(tick);
+      total += st.beads;
+      pools.push({ id: tl.pool.id, ...st });
+    }
+    return { totalBeads: total, pools };
+  }
+}
+
+function nowMs() {
+  if (typeof performance !== "undefined" && performance.now) return performance.now();
+  return Date.now();
+}
+
+/** Recursively convert BigInt to decimal strings for JSON output. */
+function stringifyBig(obj) {
+  if (typeof obj === "bigint") return obj.toString();
+  if (Array.isArray(obj)) return obj.map(stringifyBig);
+  if (obj !== null && typeof obj === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) out[k] = stringifyBig(v);
+    return out;
+  }
+  return obj;
+}
+
+function solveDocument(document) {
+  const aquarium = new Aquarium(document);
+  const solved = aquarium.solve();
+  return {
+    horizon: aquarium.horizon,
+    ...solved,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Editable model + export formats                                     */
+/* ------------------------------------------------------------------ */
+
+const sval = (v) => (typeof v === "bigint" ? v.toString() : String(v));
+
+/**
+ * Turn a parsed document into a plain editable model where every number is a
+ * decimal string, so editing fields never rounds anything.
+ */
+function toEditableModel(document) {
+  const rawPools = Array.isArray(document.pools) ? document.pools : [];
+  const pools = rawPools.map((p, i) => ({
+    id: p && typeof p.id === "string" ? p.id : `pool${i + 1}`,
+    unit: sval(p && p.unit !== undefined ? p.unit : "1"),
+    period: Array.isArray(p && p.period) ? p.period.map(sval) : ["0"],
+    on: p && typeof p.on === "boolean" ? p.on : true,
+    phase: sval(p && p.phase !== undefined ? p.phase : "0"),
+    upgrades: Array.isArray(p && p.upgrades)
+      ? p.upgrades.map((u) => [
+          sval(u && u[0] !== undefined ? u[0] : "0"),
+          sval(u && u[1] !== undefined ? u[1] : "1"),
+        ])
+      : [],
+  }));
+
+  const settings = [];
+  const rawSettings = Array.isArray(document.settings) ? document.settings : [];
+  for (const s of rawSettings) {
+    if (!s || typeof s !== "object") continue;
+    const tick = sval(s.tick !== undefined ? s.tick : "0");
+    const pool = typeof s.pool === "string" ? s.pool : "";
+    if (Object.prototype.hasOwnProperty.call(s, "on")) {
+      settings.push({ tick, pool, field: "on", value: Boolean(s.on) });
+    }
+    if (Object.prototype.hasOwnProperty.call(s, "phase")) {
+      settings.push({ tick, pool, field: "phase", value: sval(s.phase) });
+    }
+  }
+
+  const queries = [];
+  const rawQueries = Array.isArray(document.queries) ? document.queries : [];
+  for (const q of rawQueries) {
+    if (!q || typeof q !== "object") continue;
+    if (Object.prototype.hasOwnProperty.call(q, "at")) {
+      queries.push({ kind: "at", value: sval(q.at) });
+    } else if (Object.prototype.hasOwnProperty.call(q, "firstTotal")) {
+      queries.push({ kind: "firstTotal", value: sval(q.firstTotal) });
+    }
+  }
+
+  return { horizon: sval(document.horizon !== undefined ? document.horizon : "0"), pools, settings, queries };
+}
+
+/** Build an engine document (strings throughout) from an editable model. */
+function modelToDocument(model) {
+  return {
+    horizon: model.horizon,
+    pools: model.pools.map((p) => ({
+      id: p.id,
+      unit: p.unit,
+      period: p.period.slice(),
+      on: Boolean(p.on),
+      phase: p.phase,
+      upgrades: p.upgrades.map((u) => [u[0], u[1]]),
+    })),
+    settings: model.settings.map((s) =>
+      s.field === "on"
+        ? { tick: s.tick, pool: s.pool, on: Boolean(s.value) }
+        : { tick: s.tick, pool: s.pool, phase: s.value }
+    ),
+    queries: model.queries.map((q) =>
+      q.kind === "at" ? { at: q.value } : { firstTotal: q.value }
+    ),
+  };
+}
+
+/** Canonical settings document that re-imports to the same results. */
+function buildSettingsExport(model) {
+  return {
+    format: "aquarium-idle-settings/v1",
+    horizon: model.horizon,
+    pools: model.pools.map((p) => ({
+      id: p.id,
+      unit: p.unit,
+      period: p.period.slice(),
+      on: Boolean(p.on),
+      phase: p.phase,
+      upgrades: p.upgrades.map((u) => [u[0], u[1]]),
+    })),
+    settings: model.settings.map((s) =>
+      s.field === "on"
+        ? { tick: s.tick, pool: s.pool, on: Boolean(s.value) }
+        : { tick: s.tick, pool: s.pool, phase: s.value }
+    ),
+    queries: model.queries.map((q) =>
+      q.kind === "at" ? { at: q.value } : { firstTotal: q.value }
+    ),
+  };
+}
+
+/** Exact results document (all integers as decimal strings). */
+function buildResultsExport(horizon, results, upgradeSchedule, endState) {
+  const describeSnapshot = (snap) => ({
+    totalBeads: sval(snap.totalBeads),
+    pools: snap.pools.map((p) => ({
+      id: p.id,
+      beads: sval(p.beads),
+      remainder: sval(p.remainder),
+      multiplier: sval(p.multiplier),
+      enabled: Boolean(p.enabled),
+      phase: sval(p.phase),
+      upgradesApplied: sval(p.upgradesApplied),
+    })),
+  });
+  return {
+    format: "aquarium-idle-results/v1",
+    horizon: sval(horizon),
+    results: results.map((r) =>
+      r.type === "at"
+        ? { type: "at", tick: sval(r.tick), ...describeSnapshot(r) }
+        : {
+            type: "firstTotal",
+            target: sval(r.target),
+            tick: r.tick === null ? null : sval(r.tick),
+            reached: Boolean(r.reached),
+          }
+    ),
+    upgradeSchedule: Object.fromEntries(
+      Object.entries(upgradeSchedule).map(([id, events]) => [
+        id,
+        events.map((e) => ({
+          threshold: sval(e.threshold),
+          multiplier: sval(e.multiplier),
+          effectiveTick: sval(e.effectiveTick),
+        })),
+      ])
+    ),
+    endState: describeSnapshot(endState),
+  };
+}
+
+/* ==================================================================
+   utes UI: editable model, live settlement, import/export.
+   Runs in the same module scope as the engine above.
+   ================================================================== */
+
+const SAMPLE_DOCUMENT_TEXT = JSON.stringify(
+  {
+    horizon: "1000000000000",
+    pools: [
+      { id: "a", unit: 10, period: [3, 0, 6], on: true, phase: 0, upgrades: [[2, 2], [5, 3]] },
+      { id: "b", unit: 7, period: [4, 1], on: false, phase: 0, upgrades: [[8, 2]] },
+    ],
+    settings: [
+      { tick: "4", pool: "b", on: true },
+      { tick: "8", pool: "a", phase: 1 },
+    ],
+    queries: [{ at: "10" }, { firstTotal: "30" }],
+  },
+  null,
+  2
+);
+
+const MAX = { pools: 64, period: 64, upgrades: 1024, settings: 2048, queries: 512 };
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, children = []) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k === "html") node.innerHTML = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+    else if (v === true) node.setAttribute(k, "");
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v);
+  }
+  for (const child of [].concat(children)) {
+    if (child === null || child === undefined) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+};
+
+/* ---------------------------------------------------------------- */
+/* State                                                             */
+/* ---------------------------------------------------------------- */
+
+let model = null;
+let lastSolve = null;
+let viewTick = "0";
+let statusMessage = null; // { kind: 'error'|'info', lines: [] }
+let runToken = 0;
+
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function loadModelFromDocument(document) {
+  model = toEditableModel(document);
+}
+
+function ensureDefaults() {
+  if (!model || model.pools.length === 0) {
+    loadModelFromDocument(parseExactJson(SAMPLE_DOCUMENT_TEXT));
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Numeric helpers (display only; never used for math)               */
+/* ---------------------------------------------------------------- */
+
+/** Format a non-negative decimal string with thousands separators. */
+function groupDigits(str) {
+  const s = String(str);
+  if (!/^-?\d+$/.test(s)) return s;
+  const neg = s.startsWith("-");
+  const digits = neg ? s.slice(1) : s;
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return neg ? "-" + grouped : grouped;
+}
+
+/** Short, human scale for very large bead/tick counts. */
+function abbrInt(str) {
+  const s = String(str);
+  if (!/^\d+$/.test(s)) return s;
+  if (s.length <= 12) return groupDigits(s);
+  const exp = s.length - 1;
+  const mantissa = (Number(s.slice(0, 4)) / 1000).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  return `${mantissa}×10^${exp}`;
+}
+
+function isAllDigits(str) {
+  return typeof str === "string" && /^\d+$/.test(str.trim());
+}
+
+/* ---------------------------------------------------------------- */
+/* Rendering: pools                                                  */
+/* ---------------------------------------------------------------- */
+
+function renderPools() {
+  const list = $("poolList");
+  list.replaceChildren();
+  const seen = new Map();
+  for (const p of model.pools) seen.set(p.id, (seen.get(p.id) || 0) + 1);
+
+  model.pools.forEach((pool, idx) => {
+    const card = el("div", { class: "pool-card" });
+
+    const top = el("div", { class: "pool-top" });
+    const idInput = el("input", {
+      class: "id",
+      value: pool.id,
+      "aria-label": "池 id",
+      spellcheck: "false",
+      oninput: (e) => {
+        const oldId = pool.id;
+        const newId = e.target.value;
+        pool.id = newId;
+        for (const s of model.settings) {
+          if (s.pool === oldId) s.pool = newId;
+        }
+        renderSettingRows();
+        renderPoolBadges();
+        scheduleSolve();
+      },
+    });
+    top.append(idInput);
+    if ((seen.get(pool.id) || 0) > 1) {
+      const badge = el("span", { class: "dup-badge", "data-dup": pool.id, text: "id 重复" });
+      top.append(badge);
+    }
+
+    const onSwitch = el("label", { class: "switch" }, [
+      el("input", {
+        type: "checkbox",
+        checked: pool.on,
+        onchange: (e) => {
+          pool.on = e.target.checked;
+          scheduleSolve();
+        },
+      }),
+      "初始启用",
+    ]);
+    top.append(onSwitch);
+
+    const del = el("button", {
+      class: "icon small",
+      type: "button",
+      title: "删除该池",
+      "aria-label": "删除池",
+      text: "✕",
+      onclick: () => {
+        model.pools.splice(idx, 1);
+        renderAll();
+      },
+    });
+    del.style.marginLeft = "auto";
+    top.append(del);
+    card.append(top);
+
+    const grid = el("div", { class: "pool-grid" });
+    grid.append(
+      labeledInput("unit", "单位 unit", pool.unit, (v) => {
+        pool.unit = v;
+        scheduleSolve();
+      }),
+      labeledInput("phase", "初始相位", pool.phase, (v) => {
+        pool.phase = v;
+        scheduleSolve();
+      }),
+      labeledInput("periodLen", "周期长度", String(pool.period.length), (v) => {
+        const n = Math.max(1, Math.min(MAX.period, parseInt(v, 10) || 1));
+        while (pool.period.length < n) pool.period.push("0");
+        while (pool.period.length > n) pool.period.pop();
+        renderPools();
+        scheduleSolve();
+      })
+    );
+    card.append(grid);
+
+    const periodWrap = el("div", {});
+    periodWrap.append(el("div", { class: "subhead", text: "周期基础量（每拍）" }));
+    const periodRow = el("div", { class: "period-row" });
+    pool.period.forEach((val, j) => {
+      periodRow.append(
+        el("input", {
+          class: "cell",
+          value: val,
+          "aria-label": `第 ${j} 拍基础量`,
+          inputmode: "numeric",
+          spellcheck: "false",
+          oninput: (e) => {
+            pool.period[j] = e.target.value;
+            scheduleSolve();
+          },
+        })
+      );
+    });
+    periodWrap.append(periodRow);
+    card.append(periodWrap);
+
+    const upWrap = el("div", {});
+    upWrap.append(el("div", { class: "subhead", text: "升级门槛 → 倍率" }));
+    const upList = el("div", { class: "upgrades-list" });
+    if (pool.upgrades.length === 0) {
+      upList.append(el("div", { class: "row-empty", text: "无升级门槛" }));
+    }
+    pool.upgrades.forEach((pair, j) => {
+      const row = el("div", { class: "upgrade-row" });
+      row.append(
+        el("input", {
+          value: pair[0],
+          "aria-label": "门槛",
+          inputmode: "numeric",
+          spellcheck: "false",
+          oninput: (e) => {
+            pool.upgrades[j][0] = e.target.value;
+            scheduleSolve();
+          },
+        }),
+        el("span", { class: "arrow", text: "→" }),
+        el("input", {
+          value: pair[1],
+          "aria-label": "倍率",
+          inputmode: "numeric",
+          spellcheck: "false",
+          oninput: (e) => {
+            pool.upgrades[j][1] = e.target.value;
+            scheduleSolve();
+          },
+        }),
+        el("button", {
+          class: "icon small",
+          type: "button",
+          text: "✕",
+          "aria-label": "删除门槛",
+          onclick: () => {
+            pool.upgrades.splice(j, 1);
+            renderPools();
+            scheduleSolve();
+          },
+        })
+      );
+      upList.append(row);
+    });
+    upWrap.append(upList);
+    const addUpg = el("button", {
+      class: "small ghost",
+      type: "button",
+      text: "＋ 门槛",
+      style: "margin-top:0.45rem;",
+      onclick: () => {
+        let last = 0n;
+        if (pool.upgrades.length) {
+          try {
+            last = BigInt(pool.upgrades[pool.upgrades.length - 1][0]);
+          } catch {
+            last = 0n;
+          }
+        }
+        pool.upgrades.push([(last + 10n).toString(), "2"]);
+        renderPools();
+        scheduleSolve();
+      },
+    });
+    upWrap.append(addUpg);
+    card.append(upWrap);
+
+    list.append(card);
+  });
+  updateCounts();
+}
+
+function renderPoolBadges() {
+  const seen = new Map();
+  for (const p of model.pools) seen.set(p.id, (seen.get(p.id) || 0) + 1);
+  $("poolList").querySelectorAll(".pool-card").forEach((card, idx) => {
+    const pool = model.pools[idx];
+    if (!pool) return;
+    let badge = card.querySelector(".dup-badge");
+    if ((seen.get(pool.id) || 0) > 1) {
+      if (!badge) {
+        badge = el("span", { class: "dup-badge", text: "id 重复" });
+        card.querySelector(".pool-top").insertBefore(badge, card.querySelector(".switch"));
+      }
+    } else if (badge) {
+      badge.remove();
+    }
+  });
+}
+
+function labeledInput(cls, label, value, oninput) {
+  return el("label", { class: "field" }, [
+    el("span", { text: label }),
+    el("input", {
+      class: cls,
+      value,
+      inputmode: "numeric",
+      spellcheck: "false",
+      oninput: (e) => oninput(e.target.value),
+    }),
+  ]);
+}
+
+/* ---------------------------------------------------------------- */
+/* Rendering: settings & queries                                     */
+/* ---------------------------------------------------------------- */
+
+function poolOptions(selected) {
+  return model.pools.map((p) =>
+    el("option", { value: p.id, selected: p.id === selected }, [p.id || "(未命名)"])
+  );
+}
+
+// Cap how many setting rows are mounted at once. Each row carries a pool
+// <select>, and thousands of native selects are slow to lay out. The list is
+// purely an editor for `model.settings`; the rest stay in the model.
+const SETTINGS_PAGE = 200;
+let settingsShown = SETTINGS_PAGE;
+
+function renderSettingRows() {
+  const wrap = $("settingRows");
+  wrap.replaceChildren();
+  const total = model.settings.length;
+  if (total === 0) {
+    wrap.append(el("div", { class: "row-empty", text: "尚未添加设置。" }));
+  }
+  const shown = Math.min(total, Math.max(settingsShown, SETTINGS_PAGE));
+  // Build the option set once per render and clone it into each select.
+  const optionTemplate = document.createElement("template");
+  const protoSelect = document.createElement("select");
+  for (const p of model.pools) {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.id || "(未命名)";
+    protoSelect.append(opt);
+  }
+  optionTemplate.content.append(protoSelect);
+
+  const frag = document.createDocumentFragment();
+  for (let idx = 0; idx < shown; idx++) {
+    const s = model.settings[idx];
+    const row = el("div", { class: "row-item setting-row" });
+    const poolSelect = protoSelect.cloneNode(true);
+    poolSelect.value = s.pool;
+    poolSelect.addEventListener("change", (e) => {
+      s.pool = e.target.value;
+      scheduleSolve();
+    });
+    row.append(
+      el("input", {
+        value: s.tick,
+        "aria-label": "设置拍",
+        inputmode: "numeric",
+        spellcheck: "false",
+        oninput: (e) => {
+          s.tick = e.target.value;
+          scheduleSolve();
+        },
+      }),
+      poolSelect,
+      selectEl(
+        [
+          el("option", { value: "on", selected: s.field === "on" }, ["开关"]),
+          el("option", { value: "phase", selected: s.field === "phase" }, ["相位"]),
+        ],
+        (v) => {
+          s.field = v;
+          if (v === "on") s.value = true;
+          else s.value = "0";
+          renderSettingRows();
+          scheduleSolve();
+        }
+      ),
+      s.field === "on"
+        ? selectEl(
+            [
+              el("option", { value: "1", selected: s.value === true }, ["启用"]),
+              el("option", { value: "0", selected: s.value !== true }, ["暂停"]),
+            ],
+            (v) => {
+              s.value = v === "1";
+              scheduleSolve();
+            }
+          )
+        : el("input", {
+            value: s.value,
+            "aria-label": "相位值",
+            inputmode: "numeric",
+            spellcheck: "false",
+            oninput: (e) => {
+              s.value = e.target.value;
+              scheduleSolve();
+            },
+          }),
+      el("button", {
+        class: "del icon small",
+        type: "button",
+        text: "✕",
+        "aria-label": "删除设置",
+        onclick: () => {
+          model.settings.splice(idx, 1);
+          renderAll();
+        },
+      })
+    );
+    frag.append(row);
+  }
+  wrap.append(frag);
+  if (shown < total) {
+    wrap.append(
+      el("button", {
+        class: "ghost small",
+        type: "button",
+        text: `显示更多（已显示 ${shown} / ${total}）`,
+        style: "margin-top:0.5rem;",
+        onclick: () => {
+          settingsShown = shown + SETTINGS_PAGE;
+          renderSettingRows();
+        },
+      })
+    );
+  }
+  updateCounts();
+}
+
+function selectEl(options, onchange) {
+  const sel = el("select", {
+    onchange: (e) => onchange(e.target.value),
+  });
+  for (const o of options) sel.append(o);
+  return sel;
+}
+
+function renderQueryRows() {
+  const wrap = $("queryRows");
+  wrap.replaceChildren();
+  if (model.queries.length === 0) {
+    wrap.append(el("div", { class: "row-empty", text: "尚未添加查询。" }));
+  }
+  model.queries.forEach((q, idx) => {
+    const row = el("div", { class: "row-item query-row" });
+    row.append(
+      selectEl(
+        [
+          el("option", { value: "at", selected: q.kind === "at" }, ["拍首状态"]),
+          el("option", { value: "firstTotal", selected: q.kind === "firstTotal" }, ["总珠首达"]),
+        ],
+        (v) => {
+          q.kind = v;
+          renderQueryRows();
+          scheduleSolve();
+        }
+      ),
+      el("input", {
+        value: q.value,
+        "aria-label": q.kind === "at" ? "查询拍" : "目标总珠",
+        inputmode: "numeric",
+        spellcheck: "false",
+        oninput: (e) => {
+          q.value = e.target.value;
+          scheduleSolve();
+        },
+      }),
+      el("button", {
+        class: "del icon small",
+        type: "button",
+        text: "✕",
+        "aria-label": "删除查询",
+        onclick: () => {
+          model.queries.splice(idx, 1);
+          renderAll();
+        },
+      })
+    );
+    wrap.append(row);
+  });
+  updateCounts();
+}
+
+function updateCounts() {
+  const poolChip = $("poolCount");
+  poolChip.textContent = `池 ${model.pools.length} / ${MAX.pools}`;
+  poolChip.classList.toggle("over", model.pools.length > MAX.pools);
+
+  const upgTotal = model.pools.reduce((a, p) => a + p.upgrades.length, 0);
+  const settingChip = $("settingCount");
+  settingChip.textContent = `设置 ${model.settings.length} / ${MAX.settings} · 门槛 ${upgTotal} / ${MAX.upgrades}`;
+  settingChip.classList.toggle("over", model.settings.length > MAX.settings || upgTotal > MAX.upgrades);
+
+  const queryChip = $("queryCount");
+  queryChip.textContent = `查询 ${model.queries.length} / ${MAX.queries}`;
+  queryChip.classList.toggle("over", model.queries.length > MAX.queries);
+}
+
+/* ---------------------------------------------------------------- */
+/* Solve + render results                                            */
+/* ---------------------------------------------------------------- */
+
+let solveTimer = null;
+function scheduleSolve() {
+  if (solveTimer) clearTimeout(solveTimer);
+  solveTimer = setTimeout(runSolve, 60);
+}
+
+function showNotices() {
+  const box = $("notices");
+  box.replaceChildren();
+  if (!statusMessage) return;
+  const cls = statusMessage.kind === "error" ? "notice error" : "notice info";
+  const node = el("div", { class: cls }, [el("strong", { text: statusMessage.title })]);
+  if (statusMessage.lines && statusMessage.lines.length) {
+    const ul = el("ul", {});
+    for (const line of statusMessage.lines) ul.append(el("li", {}, [line]));
+    node.append(ul);
+  }
+  box.append(node);
+}
+
+function toBigSafely(str) {
+  if (typeof str === "string" && /^\d+$/.test(str.trim())) return BigInt(str.trim());
+  return null;
+}
+
+function validateModel() {
+  const errors = [];
+  if (model.pools.length > MAX.pools) errors.push(`池子 ${model.pools.length} 个，超过上限 ${MAX.pools}。`);
+  if (model.settings.length > MAX.settings) errors.push(`设置 ${model.settings.length} 条，超过上限 ${MAX.settings}。`);
+  if (model.queries.length > MAX.queries) errors.push(`查询 ${model.queries.length} 条，超过上限 ${MAX.queries}。`);
+  const upgTotal = model.pools.reduce((a, p) => a + p.upgrades.length, 0);
+  if (upgTotal > MAX.upgrades) errors.push(`升级门槛合计 ${upgTotal} 个，超过上限 ${MAX.upgrades}。`);
+
+  const ids = new Set();
+  model.pools.forEach((p, i) => {
+    if (!p.id) errors.push(`第 ${i + 1} 个池子缺少 id。`);
+    else if (ids.has(p.id)) errors.push(`池 id「${p.id}」重复。`);
+    ids.add(p.id);
+    if (toBigSafely(p.unit) === null || BigInt(p.unit) <= 0n) errors.push(`池「${p.id || i + 1}」的 unit 必须是正整数。`);
+    if (p.period.length > MAX.period) errors.push(`池「${p.id}」周期长度超过 ${MAX.period}。`);
+    p.period.forEach((v, j) => {
+      if (toBigSafely(v) === null) errors.push(`池「${p.id}」第 ${j} 拍基础量「${v}」不是非负整数。`);
+    });
+    if (toBigSafely(p.phase) === null) errors.push(`池「${p.id}」初始相位「${p.phase}」不是非负整数。`);
+    let last = null;
+    p.upgrades.forEach((u, j) => {
+      const th = toBigSafely(u[0]);
+      const mul = toBigSafely(u[1]);
+      if (th === null || th <= 0n) errors.push(`池「${p.id}」第 ${j + 1} 个门槛必须是正整数。`);
+      if (mul === null || mul <= 0n) errors.push(`池「${p.id}」第 ${j + 1} 个倍率必须是正整数。`);
+      if (th !== null) {
+        if (last !== null && th <= last) errors.push(`池「${p.id}」门槛必须严格递增（第 ${j + 1} 个）。`);
+        last = th;
+      }
+    });
+  });
+  model.settings.forEach((s, i) => {
+    if (toBigSafely(s.tick) === null) errors.push(`第 ${i + 1} 条设置的拍「${s.tick}」不是非负整数。`);
+    if (!ids.has(s.pool)) errors.push(`第 ${i + 1} 条设置指向不存在的池「${s.pool}」。`);
+    if (s.field === "phase" && toBigSafely(s.value) === null) errors.push(`第 ${i + 1} 条设置的相位「${s.value}」不是非负整数。`);
+  });
+  model.queries.forEach((q, i) => {
+    if (toBigSafely(q.value) === null) errors.push(`第 ${i + 1} 条查询的值「${q.value}」不是非负整数。`);
+  });
+  if (toBigSafely(model.horizon) === null) errors.push(`horizon「${model.horizon}」不是非负整数。`);
+  return errors;
+}
+
+function runSolve() {
+  if (solveTimer) {
+    clearTimeout(solveTimer);
+    solveTimer = null;
+  }
+  ensureDefaults();
+  const errors = validateModel();
+  if (errors.length) {
+    statusMessage = { kind: "error", title: "还不能核算，请先修正：", lines: errors.slice(0, 12) };
+    showNotices();
+    $("results").replaceChildren(el("div", { class: "row-empty", text: "修正输入后自动重新核算。" }));
+    return;
+  }
+  statusMessage = null;
+  showNotices();
+
+  const doc = modelToDocument(model);
+  let solved;
+  const t0 = performance.now();
+  try {
+    const aquarium = new Aquarium(doc);
+    solved = aquarium.solve({ viewTick });
+  } catch (err) {
+    statusMessage = { kind: "error", title: "核算失败：", lines: [err.message] };
+    showNotices();
+    return;
+  }
+  const wall = performance.now() - t0;
+  lastSolve = { solved, wall, model: clone(model) };
+
+  // Mark the solve complete before the (sometimes heavy) DOM render, so the
+  // measured time reflects the computation and the status is immediate.
+  const status = $("statusLine");
+  const unreached = solved.results.filter((r) => r.type === "firstTotal" && !r.reached).length;
+  const parts = [
+    el("span", { class: "ok", text: "● 已核算" }),
+    ` · ${solved.stats.segments} 段 · ${solved.stats.upgradeEvents} 次升级 · ${solved.stats.solveMs.toFixed(1)} ms`,
+  ];
+  if (unreached) {
+    parts.push(el("span", { style: "color:var(--coral)", text: ` · ${unreached} 条反查未在 horizon 内达到` }));
+  }
+  status.replaceChildren(...parts);
+
+  renderResults(solved, wall);
+}
+
+function renderResults(solved, wall) {
+  const { results, stats, endState, upgradeSchedule } = solved;
+  const resWrap = $("results");
+  resWrap.replaceChildren();
+
+  const atCount = results.filter((r) => r.type === "at").length;
+  const firstCount = results.length - atCount;
+
+  const strip = el("div", { class: "stat-strip" });
+  strip.append(
+    statTile("终点总珠 · horizon", abbrInt(endState.totalBeads.toString()), true, "wide"),
+    statTile("查询", `${results.length}`, false),
+    statTile("升级事件", `${stats.upgradeEvents}`, false),
+    statTile("周期段", `${stats.segments}`, false)
+  );
+  resWrap.append(strip);
+
+  if (results.length === 0) {
+    resWrap.append(el("div", { class: "row-empty", text: "还没有查询。在上方添加「拍首状态」或「总珠首达」。" }));
+  }
+
+  // Build into a fragment and mount once; with 512 snapshot tables this keeps
+  // layout to a single pass instead of one per card.
+  const frag = document.createDocumentFragment();
+
+  // Compact table of unreached reverse lookups, shown before the detail cards.
+  const unreached = results.filter((r) => r.type === "firstTotal" && !r.reached);
+  if (unreached.length) {
+    const box = el("div", { class: "query-result" });
+    box.append(
+      el("div", { class: "qr-head" }, [
+        el("span", { class: "tag firstTotal", text: "未达到" }),
+        el("span", { text: `${unreached.length} 条总珠首达在 horizon 内未达到` }),
+      ])
+    );
+    const targets = unreached.map((r) => groupDigits(r.target.toString()));
+    box.append(
+      el("div", { class: "target-list", text: targets.join(" · ") })
+    );
+    frag.append(box);
+  }
+
+  for (const r of results) {
+    const card = el("div", { class: "query-result" });
+    if (r.type === "at") {
+      card.append(
+        el("div", { class: "qr-head" }, [
+          el("span", { class: "tag", text: "拍首状态" }),
+          el("span", { text: `T = ${groupDigits(r.tick)}` }),
+          el("span", { class: "answer", text: `总珠 ${groupDigits(r.totalBeads.toString())}` }),
+        ]),
+        renderSnapshotTable(r)
+      );
+    } else {
+      const missed = !r.reached;
+      card.append(
+        el("div", { class: "qr-head" }, [
+          el("span", { class: "tag firstTotal", text: "总珠首达" }),
+          el("span", { text: `目标 ${groupDigits(r.target.toString())}` }),
+          el(
+            "span",
+            { class: missed ? "answer unreached" : "answer" },
+            [missed ? "horizon 内未达到" : `首达于 T = ${groupDigits(r.tick.toString())}`]
+          ),
+        ])
+      );
+      if (!missed) {
+        card.append(
+          el("div", { class: "row-empty", style: "margin-top:0.3rem;" }, [
+            `已结算 ${groupDigits(r.tick.toString())} 拍，总珠恰达目标的那一拍。`,
+          ])
+        );
+      }
+    }
+    frag.append(card);
+  }
+  resWrap.append(frag);
+
+  renderUpgradeTimeline(upgradeSchedule);
+  renderPoolSummary(endState, upgradeSchedule, stats);
+
+  $("timing").textContent = `跳时 ${stats.solveMs.toFixed(1)} ms · 计时 ${wall.toFixed(1)} ms`;
+
+  const meta = $("meta");
+  meta.replaceChildren(
+    el("span", {}, [el("b", { text: "horizon " }), groupDigits(model.horizon)]),
+    el("span", {}, [el("b", { text: "池 " }), String(model.pools.length)]),
+    el("span", {}, [el("b", { text: "设置 " }), String(model.settings.length)]),
+    el("span", {}, [el("b", { text: "段 " }), String(stats.segments)]),
+    el("span", {}, [el("b", { text: "升级 " }), String(stats.upgradeEvents)])
+  );
+
+  renderViewState(solved.viewState);
+}
+
+function statTile(k, v, accent, extraClass) {
+  return el("div", { class: extraClass ? `stat ${extraClass}` : "stat" }, [
+    el("div", { class: "k", text: k }),
+    el("div", { class: accent ? "v accent" : "v", text: v }),
+  ]);
+}
+
+function renderSnapshotTable(snap) {
+  const wrap = el("div", { class: "table-wrap" });
+  const table = el("table", { class: "pools" });
+  const thead = el("thead", {}, [
+    el("tr", {}, [
+      el("th", { text: "池" }),
+      el("th", { text: "珠" }),
+      el("th", { text: "余量" }),
+      el("th", { text: "倍率" }),
+      el("th", { text: "状态" }),
+      el("th", { text: "相位" }),
+      el("th", { text: "已升级" }),
+    ]),
+  ]);
+  const tbody = el("tbody", {});
+  for (const p of snap.pools) {
+    tbody.append(
+      el("tr", {}, [
+        el("td", { text: p.id }),
+        el("td", { text: groupDigits(p.beads.toString()) }),
+        el("td", { text: groupDigits(p.remainder.toString()) }),
+        el("td", { class: "multi-chip", text: `×${groupDigits(p.multiplier.toString())}` }),
+        el(
+          "td",
+          {},
+          [el("span", { class: p.enabled ? "pill on" : "pill off", text: p.enabled ? "启用" : "暂停" })]
+        ),
+        el("td", { text: p.phase.toString() }),
+        el("td", { text: p.upgradesApplied.toString() }),
+      ])
+    );
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+function renderPoolSummary(endState, schedule, stats) {
+  const wrap = $("poolSummary");
+  wrap.replaceChildren();
+  const table = el("table", { class: "pools" });
+  table.append(
+    el("thead", {}, [
+      el("tr", {}, [
+        el("th", { text: "池" }),
+        el("th", { text: "珠" }),
+        el("th", { text: "余量" }),
+        el("th", { text: "倍率" }),
+        el("th", { text: "升级拍" }),
+      ]),
+    ])
+  );
+  const tbody = el("tbody", {});
+  for (const p of endState.pools) {
+    const events = schedule[p.id] || [];
+    const ticks = events.map((e) => groupDigits(e.effectiveTick.toString()));
+    const tickText = ticks.length ? ticks.join(" / ") : "—";
+    tbody.append(
+      el("tr", {}, [
+        el("td", { text: p.id }),
+        el("td", { text: abbrInt(p.beads.toString()) }),
+        el("td", { text: groupDigits(p.remainder.toString()) }),
+        el("td", { class: "multi-chip", text: `×${groupDigits(p.multiplier.toString())}` }),
+        el("td", {
+          class: "tick-cell",
+          text: tickText,
+          title: events.length ? events.map((e) => `门槛 ${e.threshold} → ×${e.multiplier} @ 第 ${e.effectiveTick} 拍`).join("\n") : "无升级",
+        }),
+      ])
+    );
+  }
+  table.append(tbody);
+  const scroll = el("div", { class: "table-wrap" });
+  scroll.append(table);
+  wrap.append(scroll);
+}
+
+function renderUpgradeTimeline(schedule) {  const wrap = $("upgradeTimeline");
+  wrap.replaceChildren();
+  const entries = Object.entries(schedule).filter(([, ev]) => ev.length > 0);
+  if (entries.length === 0) {
+    wrap.append(el("div", { class: "row-empty", text: "horizon 内没有触发任何升级。" }));
+    return;
+  }
+  const box = el("div", { class: "upg-timeline" });
+  for (const [id, events] of entries) {
+    const poolBox = el("div", { class: "upg-pool" }, [el("div", { class: "name", text: id })]);
+    const list = el("div", { class: "upg-events" });
+    for (const e of events) {
+      list.append(
+        el("div", { class: "upg-event" }, [
+          el("span", { text: `累计 ${groupDigits(e.threshold.toString())} → ×${groupDigits(e.multiplier.toString())}` }),
+          el("span", { class: "tick", text: `生效于 ${groupDigits(e.effectiveTick.toString())} 拍` }),
+        ])
+      );
+    }
+    poolBox.append(list);
+    box.append(poolBox);
+  }
+  wrap.append(box);
+}
+
+function renderViewState(snap) {
+  const box = $("viewState");
+  box.replaceChildren();
+  if (!snap) return;
+  box.append(
+    el("div", { class: "qr-head", style: "margin-bottom:0.6rem;" }, [
+      el("span", { class: "tag", text: "拍首" }),
+      el("span", { text: `T = ${groupDigits(viewTick)}` }),
+      el("span", { class: "answer", text: `总珠 ${groupDigits(snap.totalBeads.toString())}` }),
+    ]),
+    renderSnapshotTable(snap)
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/* Import / export                                                   */
+/* ---------------------------------------------------------------- */
+
+function parseJsonText(text) {
+  const trimmed = text.trim();
+  if (!trimmed) throw new InputError("文本框为空。");
+  return parseExactJson(trimmed);
+}
+
+function applyDocument(document, message) {
+  try {
+    loadModelFromDocument(document);
+  } catch (err) {
+    statusMessage = { kind: "error", title: "导入失败：", lines: [err.message] };
+    showNotices();
+    return;
+  }
+  // Validate by constructing the engine once.
+  try {
+    // eslint-disable-next-line no-new
+    new Aquarium(modelToDocument(model));
+  } catch (err) {
+    statusMessage = { kind: "error", title: "导入的文件不符合规则：", lines: [err.message] };
+    showNotices();
+    renderAll();
+    return;
+  }
+  statusMessage = { kind: "info", title: message, lines: [] };
+  showNotices();
+  renderAll();
+}
+
+function exportSettingsText() {
+  const doc = buildSettingsExport(model);
+  return JSON.stringify(doc, null, 2);
+}
+
+function exportResultsText() {
+  if (!lastSolve) return null;
+  const { solved } = lastSolve;
+  const doc = buildResultsExport(
+    solved.stats.horizon,
+    solved.results,
+    solved.upgradeSchedule,
+    solved.endState
+  );
+  return JSON.stringify(doc, null, 2);
+}
+
+function downloadOrCopy(text, filename) {
+  // Artifact viewers block <a download>; copying always works and is the
+  // primary path. We also try a download for local use, ignoring failure.
+  $("ioText").value = text;
+  copyText(text, `已放入文本框（${filename}）。可点「复制文本框」保存。`);
+  try {
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    /* ignore */
+  }
+}
+
+function copyText(text, okMessage) {
+  const done = () => toast(okMessage || "已复制。");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => {
+      selectIoText();
+      toast("无法直接复制，已选中文本，请按 Ctrl/⌘+C。");
+    });
+  } else {
+    selectIoText();
+    toast("已选中文本，请按 Ctrl/⌘+C。");
+  }
+}
+
+function selectIoText() {
+  const ta = $("ioText");
+  ta.focus();
+  ta.select();
+}
+
+let toastTimer = null;
+function toast(message) {
+  const node = $("toast");
+  node.textContent = message;
+  node.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
+}
+
+/* ---------------------------------------------------------------- */
+/* Wiring                                                            */
+/* ---------------------------------------------------------------- */
+
+function renderAll() {
+  ensureDefaults();
+  renderPools();
+  renderSettingRows();
+  renderQueryRows();
+  $("horizonInput").value = model.horizon;
+  runSolve();
+}
+
+function bind() {
+  $("runBtn").addEventListener("click", runSolve);
+  $("resetBtn").addEventListener("click", () => {
+    loadModelFromDocument(parseExactJson(SAMPLE_DOCUMENT_TEXT));
+    statusMessage = { kind: "info", title: "已载入示例。", lines: [] };
+    showNotices();
+    renderAll();
+  });
+  $("horizonInput").addEventListener("input", (e) => {
+    model.horizon = e.target.value;
+    scheduleSolve();
+  });
+
+  $("addPool").addEventListener("click", () => {
+    if (model.pools.length >= MAX.pools) {
+      toast(`最多 ${MAX.pools} 个池子。`);
+      return;
+    }
+    let n = model.pools.length + 1;
+    const ids = new Set(model.pools.map((p) => p.id));
+    while (ids.has(`pool${n}`)) n++;
+    model.pools.push({
+      id: `pool${n}`,
+      unit: "1",
+      period: ["1"],
+      on: true,
+      phase: "0",
+      upgrades: [],
+    });
+    renderPools();
+    scheduleSolve();
+  });
+
+  $("addSettingOn").addEventListener("click", () => {
+    model.settings.push({ tick: "0", pool: model.pools[0]?.id || "", field: "on", value: false });
+    renderSettingRows();
+    scheduleSolve();
+  });
+  $("addSettingPhase").addEventListener("click", () => {
+    model.settings.push({ tick: "0", pool: model.pools[0]?.id || "", field: "phase", value: "0" });
+    renderSettingRows();
+    scheduleSolve();
+  });
+  $("addQueryAt").addEventListener("click", () => {
+    model.queries.push({ kind: "at", value: "0" });
+    renderQueryRows();
+    scheduleSolve();
+  });
+  $("addQueryFirst").addEventListener("click", () => {
+    model.queries.push({ kind: "firstTotal", value: "1" });
+    renderQueryRows();
+    scheduleSolve();
+  });
+
+  $("importBtn").addEventListener("click", () => {
+    let document;
+    try {
+      document = parseJsonText($("ioText").value);
+    } catch (err) {
+      statusMessage = { kind: "error", title: "JSON 无法解析：", lines: [err.message] };
+      showNotices();
+      return;
+    }
+    applyDocument(document, "已导入。");
+  });
+
+  $("exportSettingsBtn").addEventListener("click", () => {
+    downloadOrCopy(exportSettingsText(), "aquarium-settings.json");
+  });
+  $("exportResultsBtn").addEventListener("click", () => {
+    const text = exportResultsText();
+    if (!text) {
+      toast("还没有可导出的核算结果。");
+      return;
+    }
+    downloadOrCopy(text, "aquarium-results.json");
+  });
+  $("copyBtn").addEventListener("click", () => {
+    copyText($("ioText").value || "");
+  });
+
+  $("fileBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      $("ioText").value = String(reader.result || "");
+      try {
+        const document = parseExactJson(String(reader.result || ""));
+        applyDocument(document, `已导入 ${file.name}。`);
+      } catch (err) {
+        statusMessage = { kind: "error", title: "文件无法解析：", lines: [err.message] };
+        showNotices();
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  });
+
+  $("viewBtn").addEventListener("click", () => {
+    viewTick = $("viewTick").value;
+    runSolve();
+  });
+  $("viewTick").addEventListener("input", (e) => {
+    viewTick = e.target.value;
+    scheduleSolve();
+  });
+}
+
+/* ---------------------------------------------------------------- */
+/* Boot                                                              */
+/* ---------------------------------------------------------------- */
+
+function boot() {
+  bind();
+  loadModelFromDocument(parseExactJson(SAMPLE_DOCUMENT_TEXT));
+  renderAll();
+}
+
+if (typeof window !== "undefined") {
+  window.__aquariumReady = true;
+  boot();
+}
+
+</script>
