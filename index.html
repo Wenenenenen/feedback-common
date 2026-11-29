@@ -1,0 +1,841 @@
+<title>漏印加桥工作台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* 布局：左网格编辑画布 + 右控制面板，窄屏堆叠为单列 */
+  :root {
+    --bg: #f4f1ea;
+    --surface: #fbf9f4;
+    --surface-2: #efe9dd;
+    --fg: #23201a;
+    --muted: #6f675b;
+    --line: #d8d0c1;
+    --accent: #b4532a;       /* 朱砂：新增桥格 */
+    --accent-soft: #e8c3ad;
+    --paper: #2e2a23;        /* 保留纸：深墨 */
+    --hole: #ffffff;         /* 孔：留白 */
+    --blocked: #c9c0b0;      /* 禁填孔 */
+    --ok: #3f7a4f;
+    --warn: #b4832a;
+    --bad: #a33327;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(35, 32, 26, .06), 0 6px 18px rgba(35, 32, 26, .07);
+    --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17150f;
+      --surface: #211e17;
+      --surface-2: #2a261e;
+      --fg: #ece5d8;
+      --muted: #a49a89;
+      --line: #3a352b;
+      --accent: #e07a4a;
+      --accent-soft: #5e3522;
+      --paper: #ece5d8;
+      --hole: #17150f;
+      --blocked: #322d24;
+      --ok: #7bb98b;
+      --warn: #d9b25e;
+      --bad: #e07a6a;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17150f; --surface: #211e17; --surface-2: #2a261e;
+    --fg: #ece5d8; --muted: #a49a89; --line: #3a352b;
+    --accent: #e07a4a; --accent-soft: #5e3522;
+    --paper: #ece5d8; --hole: #17150f; --blocked: #322d24;
+    --ok: #7bb98b; --warn: #d9b25e; --bad: #e07a6a;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.55;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+  code, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  .app {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding-block: 20px 32px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 20px;
+  }
+  .app > header.top { grid-column: 1 / -1; }
+  .panel-grid { grid-column: 1; min-width: 0; }
+  .panel-side { grid-column: 2; }
+  @media (max-width: 920px) {
+    .app { grid-template-columns: minmax(0, 1fr); }
+    .panel-grid, .panel-side { grid-column: 1; }
+  }
+
+  header.top {
+    grid-column: 1 / -1;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header.top h1 { font-size: 22px; letter-spacing: -.01em; }
+  header.top .sub { color: var(--muted); font-size: 13px; }
+  header.top .spacer { flex: 1; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 16px;
+    min-width: 0;
+  }
+  .panel h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin-bottom: 12px;
+  }
+
+  /* 网格画布 */
+  .canvas-wrap {
+    overflow: auto; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface-2); display: flex; justify-content: center;
+    max-height: min(72vh, 720px);
+  }
+  canvas.grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; }
+
+  /* 控件 */
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row + .row { margin-top: 10px; }
+  label.field { font-size: 12.5px; color: var(--muted); display: grid; gap: 4px; }
+  input[type="number"], select, input[type="text"] {
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--fg);
+    border-radius: 7px; padding: 7px 9px; font: inherit; font-family: var(--font-mono);
+    width: 100%; min-width: 0;
+  }
+  input[type="range"] { accent-color: var(--accent); width: 100%; }
+  button {
+    font: inherit; font-family: var(--font-display); font-weight: 500;
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--fg);
+    border-radius: 7px; padding: 8px 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.06); }
+  button.danger { color: var(--bad); }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 7px 11px; background: var(--surface-2); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .stat .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .stat .v { font-family: var(--font-mono); font-size: 20px; margin-top: 2px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+  .banner {
+    border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px;
+    border: 1px solid var(--line); background: var(--surface-2);
+  }
+  .banner.warn { border-color: var(--warn); color: var(--warn); }
+  .banner.bad { border-color: var(--bad); color: var(--bad); }
+  .banner.ok { border-color: var(--ok); color: var(--ok); }
+
+  .log {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; max-height: 130px; overflow: auto; white-space: pre-wrap;
+  }
+  .progress { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+  .progress > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+
+  .cell-info { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); min-height: 1.4em; }
+  .path-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; margin-top: 8px; }
+  .path-item { font-size: 12px; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; background: var(--surface-2); cursor: pointer; }
+  .path-item:hover { border-color: var(--accent); }
+  .path-item .pi-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .path-item .pi-cells { color: var(--muted); font-family: var(--font-mono); font-size: 11px; margin-top: 3px; word-break: break-all; }
+
+  .file-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type="file"] { font-size: 12px; color: var(--muted); max-width: 100%; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .theme-toggle { font-size: 12px; padding: 5px 10px; }
+  .stack { display: grid; gap: 16px; align-content: start; }
+  .divider { height: 1px; background: var(--line); margin: 4px 0; }
+  .checkbox { display: inline-flex; gap: 7px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .checkbox input { accent-color: var(--accent); }
+</style>
+
+<div class="app">
+  <header class="top">
+    <h1>漏印加桥工作台</h1>
+    <span class="sub">节点加权 Steiner 树 · 自写 Dreyfus-Wagner 精确求解 · 四邻接</span>
+    <span class="spacer"></span>
+    <button class="theme-toggle" id="themeToggle" type="button">切换深浅色</button>
+  </header>
+
+  <!-- 左：网格 -->
+  <section class="panel panel-grid">
+    <h2>模板网格（点击格编辑）</h2>
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas class="grid" id="grid"></canvas>
+    </div>
+    <div class="legend">
+      <span class="item"><span class="swatch" style="background:var(--paper)"></span>保留纸 #</span>
+      <span class="item"><span class="swatch" style="background:var(--hole)"></span>孔（留空）</span>
+      <span class="item"><span class="swatch" style="background:var(--blocked)"></span>禁填孔 .</span>
+      <span class="item"><span class="swatch" style="background:var(--accent)"></span>新增桥格</span>
+      <span class="item"><span class="swatch" style="background:var(--accent-soft);outline:2px dashed var(--accent)"></span>禁用的可填格</span>
+      <span class="item"><span class="swatch" style="background:var(--bad)"></span>不可达岛</span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div class="seg" role="group" aria-label="画笔工具">
+        <button type="button" data-tool="select" aria-pressed="true">选择/改价</button>
+        <button type="button" data-tool="paper" aria-pressed="false">画纸 #</button>
+        <button type="button" data-tool="hole" aria-pressed="false">孔</button>
+        <button type="button" data-tool="blocked" aria-pressed="false">禁填 .</button>
+        <button type="button" data-tool="fill" aria-pressed="false">可填</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="field" style="flex:1;min-width:120px">新建可填格代价 (1–255)
+        <input type="number" id="newCost" min="1" max="255" value="1">
+      </label>
+      <label class="checkbox"><input type="checkbox" id="showPaths" checked>显示各岛连通路径</label>
+      <label class="checkbox"><input type="checkbox" id="showGridLines" checked>网格线</label>
+    </div>
+    <div class="cell-info" id="cellInfo">未选中格</div>
+    <div id="editBar" class="row" hidden style="margin-top:10px">
+      <label class="field" style="width:110px">代价
+        <input type="number" id="editCost" min="1" max="255">
+      </label>
+      <button type="button" id="btnDisable">禁用此格</button>
+      <button type="button" id="btnEnable">恢复可填</button>
+      <span class="hint" id="editHint"></span>
+    </div>
+  </section>
+
+  <!-- 右：控制与结果 -->
+  <aside class="stack panel-side">
+    <section class="panel">
+      <h2>输入</h2>
+      <div class="file-row">
+        <input type="file" id="fileInput" accept=".json,application/json">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" id="btnLoadSample">载入样例</button>
+        <button type="button" id="btnReset">重置到已导入</button>
+      </div>
+      <p class="hint" style="margin:10px 0 0">字符：<code>#</code> 保留纸，<code>.</code> 禁填孔，数字 0–9 为可填格代价；超过 9 用改价记录（坐标从 0 起）。</p>
+    </section>
+
+    <section class="panel">
+      <h2>求解</h2>
+      <div class="stat-grid">
+        <div class="stat"><div class="k">网格</div><div class="v" id="stSize">—</div></div>
+        <div class="stat"><div class="k">离框纸岛</div><div class="v" id="stIslands">—</div></div>
+        <div class="stat"><div class="k">可填格</div><div class="v" id="stFills">—</div></div>
+        <div class="stat"><div class="k">最小增补代价</div><div class="v" id="stCost">—</div></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" type="button" id="btnSolve" style="flex:1">求全局最小增补</button>
+      </div>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="row" style="margin-top:10px">
+        <span id="solveStatus" class="pill warn"><span class="dot"></span>尚未求解</span>
+      </div>
+      <div class="banner" id="dirtyBanner" hidden>输入已在上次求解后被修改，旧解已失效，请重新求解后再导出。</div>
+      <div class="banner bad" id="unsolvBanner" hidden></div>
+      <div class="log" id="log" style="margin-top:10px">就绪。</div>
+    </section>
+
+    <section class="panel">
+      <h2>各岛连通路径</h2>
+      <div class="path-list" id="pathList"><span class="hint">求解后在此列出每个纸岛接入外框的路径。</span></div>
+    </section>
+
+    <section class="panel">
+      <h2>导出</h2>
+      <p class="hint" style="margin-top:0">P4 以 1 表示保留纸（含新增格）、0 表示孔，MSB 优先、末字节补 0。</p>
+      <div class="row">
+        <button type="button" id="btnP4" disabled>导出成品 P4</button>
+        <button type="button" id="btnJson" disabled>导出增补 JSON</button>
+      </div>
+      <p class="hint" id="exportHint" style="margin-top:8px">编辑导致旧解失效时，导出按钮锁定，避免把旧解当成新解。</p>
+    </section>
+  </aside>
+</div>
+
+<script src="solver.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const Solver = window.StencilSolver;
+
+  // ---------- 应用状态 ----------
+  const state = {
+    H: 0, W: 0,
+    cellType: null,      // Uint8Array
+    fillCost: null,      // Int32Array
+    fillIndex: null,     // Int32Array
+    fills: [],           // [{r,c,cost}]
+    disabled: new Set(), // 被禁用的格索引
+    model: null,
+    result: null,
+    dirty: false,
+    tool: 'select',
+    selected: -1,
+    hoverPath: -1,       // 高亮的岛路径
+    baseSnapshot: null,  // 导入时的原始数据，用于重置
+  };
+
+  const log = (msg) => {
+    const el = $('log');
+    const t = new Date().toLocaleTimeString();
+    el.textContent += `\n[${t}] ${msg}`;
+    el.scrollTop = el.scrollHeight;
+  };
+
+  // ---------- 主题 ----------
+  $('themeToggle').addEventListener('click', () => {
+    const root = document.documentElement;
+    const dark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+    try { localStorage.setItem('stencil-theme', dark ? 'light' : 'dark'); } catch (e) {}
+    draw();
+  });
+  try {
+    const saved = localStorage.getItem('stencil-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  } catch (e) {}
+
+  // ---------- 从解析结果装载 ----------
+  function loadParsed(model, snapshot) {
+    state.H = model.H; state.W = model.W;
+    state.cellType = model.cellType;
+    state.fillCost = model.fillCost;
+    state.fillIndex = model.fillIndex;
+    state.fills = model.fills.map((f) => ({ ...f }));
+    state.disabled = new Set();
+    state.model = model;
+    state.result = null;
+    state.dirty = false;
+    state.selected = -1;
+    state.hoverPath = -1;
+    state.baseSnapshot = snapshot !== undefined ? snapshot : null;
+    $('editBar').hidden = true;
+    invalidateResult('已载入新输入。');
+    resizeCanvas();
+    updateStats();
+    draw();
+  }
+
+  // 由当前编辑状态重建模型（代价/禁用变化后调用）
+  function rebuildModel() {
+    state.model = Solver.makeModel(state.H, state.W, state.cellType, state.fillCost, state.fillIndex, state.fills);
+  }
+
+  function markDirty(msg) {
+    state.dirty = true;
+    state.result = null;
+    $('dirtyBanner').hidden = false;
+    $('btnP4').disabled = true; $('btnJson').disabled = true;
+    setStatus('warn', '输入已变更');
+    if (msg) log(msg);
+    updateStats();
+    draw();
+  }
+  function invalidateResult(msg) {
+    state.dirty = false;
+    state.result = null;
+    $('dirtyBanner').hidden = true;
+    $('btnP4').disabled = true; $('btnJson').disabled = true;
+    setStatus('warn', '尚未求解');
+    $('progressBar').style.width = '0';
+    $('unsolvBanner').hidden = true;
+    $('pathList').innerHTML = '<span class="hint">求解后在此列出每个纸岛接入外框的路径。</span>';
+    if (msg) log(msg);
+    updateStats();
+  }
+
+  function setStatus(kind, text) {
+    const el = $('solveStatus');
+    el.className = 'pill ' + kind;
+    el.innerHTML = `<span class="dot"></span>${text}`;
+  }
+
+  function updateStats() {
+    $('stSize').textContent = state.H ? `${state.H}×${state.W}` : '—';
+    $('stFills').textContent = state.fills.length ? `${state.fills.length}` : '—';
+    if (state.model) {
+      try {
+        const g = Solver.buildGraph(state.model, state.disabled);
+        $('stIslands').textContent = g.islandCompIds.length;
+      } catch (e) { $('stIslands').textContent = '—'; }
+    } else $('stIslands').textContent = '—';
+    $('stCost').textContent = state.result ? state.result.totalCost : '—';
+  }
+
+  // ---------- 画布渲染 ----------
+  const canvas = $('grid'), ctx = canvas.getContext('2d');
+  let cellPx = 24;
+
+  function resizeCanvas() {
+    const wrap = $('canvasWrap');
+    const maxW = Math.max(200, wrap.clientWidth - 2);
+    const maxH = Math.min(window.innerHeight * 0.72, 720);
+    // 同时受宽度与可视高度约束，保证整张网格尽量一屏可见；大网格仍可滚动
+    cellPx = Math.max(6, Math.min(40, Math.floor(maxW / state.W), Math.floor(maxH / state.H)));
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = state.W * cellPx * dpr;
+    canvas.height = state.H * cellPx * dpr;
+    canvas.style.width = state.W * cellPx + 'px';
+    canvas.style.height = state.H * cellPx + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', () => { if (state.H) { resizeCanvas(); draw(); } });
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function draw() {
+    if (!state.H) return;
+    const { H, W, cellType } = state;
+    const added = state.result ? new Set(state.result.addedCells) : new Set();
+    const impossible = state.result ? new Set(state.result.impossibleIslands.map((x) => x.cell)) : new Set();
+    // 路径高亮格
+    const pathCells = new Set();
+    if (state.result && $('showPaths').checked) {
+      state.result.islandPaths.forEach((p) => p.cells.forEach((c) => pathCells.add(c)));
+    }
+    const paper = css('--paper'), hole = css('--hole'), blocked = css('--blocked');
+    const accent = css('--accent'), accentSoft = css('--accent-soft'), line = css('--line');
+    const bad = css('--bad'), muted = css('--muted');
+
+    ctx.clearRect(0, 0, W * cellPx, H * cellPx);
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        const i = r * W + c, t = cellType[i];
+        const x = c * cellPx, y = r * cellPx;
+        let fill = hole;
+        if (t === Solver.PAPER) fill = paper;
+        else if (t === Solver.BLOCKED) fill = blocked;
+        else if (t === Solver.FILL) fill = state.disabled.has(i) ? accentSoft : hole;
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, cellPx, cellPx);
+
+        if (added.has(i)) {
+          ctx.fillStyle = accent;
+          ctx.fillRect(x + cellPx * .12, y + cellPx * .12, cellPx * .76, cellPx * .76);
+        }
+        if (impossible.has(i)) {
+          ctx.fillStyle = bad;
+          ctx.beginPath();
+          ctx.arc(x + cellPx / 2, y + cellPx / 2, cellPx * .28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (pathCells.has(i) && !added.has(i)) {
+          ctx.strokeStyle = accent; ctx.lineWidth = 2;
+          ctx.strokeRect(x + 2, y + 2, cellPx - 4, cellPx - 4);
+        }
+        if (t === Solver.FILL && !state.disabled.has(i) && cellPx >= 14) {
+          ctx.fillStyle = state.cellTextColor(i);
+          ctx.font = `${Math.floor(cellPx * .42)}px ui-monospace, monospace`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(state.fillCost[i]), x + cellPx / 2, y + cellPx / 2 + .5);
+        }
+        if (state.disabled.has(i) && cellPx >= 12) {
+          ctx.strokeStyle = accent; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + cellPx * .25, y + cellPx * .25);
+          ctx.lineTo(x + cellPx * .75, y + cellPx * .75);
+          ctx.stroke();
+        }
+        if (i === state.selected) {
+          ctx.strokeStyle = accent; ctx.lineWidth = 2.5;
+          ctx.strokeRect(x + 1.5, y + 1.5, cellPx - 3, cellPx - 3);
+        }
+      }
+    }
+    if ($('showGridLines').checked && cellPx >= 8) {
+      ctx.strokeStyle = line; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let c = 0; c <= W; c++) { ctx.moveTo(c * cellPx + .5, 0); ctx.lineTo(c * cellPx + .5, H * cellPx); }
+      for (let r = 0; r <= H; r++) { ctx.moveTo(0, r * cellPx + .5); ctx.lineTo(W * cellPx, r * cellPx + .5); }
+      ctx.stroke();
+    }
+  }
+  // 可填格数字颜色：深底用浅字、浅底用深字
+  state.cellTextColor = (i) => {
+    const t = state.cellType[i];
+    if (t === Solver.PAPER) return css('--hole');
+    return css('--muted');
+  };
+
+  function eventCell(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const c = Math.floor((ev.clientX - rect.left) / cellPx);
+    const r = Math.floor((ev.clientY - rect.top) / cellPx);
+    if (r < 0 || c < 0 || r >= state.H || c >= state.W) return -1;
+    return r * state.W + c;
+  }
+
+  // ---------- 编辑交互 ----------
+  document.querySelectorAll('.seg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.tool = btn.dataset.tool;
+      document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+    });
+  });
+
+  let painting = false;
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!state.H) return;
+    const i = eventCell(ev);
+    if (i < 0) return;
+    canvas.setPointerCapture(ev.pointerId);
+    if (state.tool === 'select') { selectCell(i); return; }
+    painting = true;
+    paintCell(i);
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    const i = eventCell(ev);
+    if (painting && i >= 0) paintCell(i);
+    if (i >= 0 && state.tool === 'select') showHoverInfo(i);
+  });
+  window.addEventListener('pointerup', () => { painting = false; });
+
+  function showHoverInfo(i) {
+    if (i === state.selected) return;
+    describeCell(i, false);
+  }
+
+  function paintCell(i) {
+    const t = state.cellType[i];
+    const r = (i / state.W) | 0, c = i % state.W;
+    const apply = (newType) => {
+      if (state.cellType[i] === newType) return;
+      // 移除旧可填登记
+      if (state.cellType[i] === Solver.FILL) removeFill(i);
+      state.cellType[i] = newType;
+      if (newType === Solver.FILL) {
+        const cost = clampCost(parseInt($('newCost').value, 10) || 1);
+        state.fillCost[i] = cost;
+        state.fillIndex[i] = state.fills.length;
+        state.fills.push({ r, c, cost });
+      }
+      markDirty(`绘制 (${r},${c}) → ${typeName(newType)}`);
+    };
+    if (state.tool === 'paper') apply(Solver.PAPER);
+    else if (state.tool === 'hole') apply(Solver.BLOCKED);
+    else if (state.tool === 'blocked') apply(Solver.BLOCKED);
+    else if (state.tool === 'fill') apply(Solver.FILL);
+  }
+
+  function removeFill(i) {
+    const fi = state.fillIndex[i];
+    if (fi >= 0) {
+      state.fills.splice(fi, 1);
+      // 重建 fillIndex
+      state.fillIndex.fill(-1);
+      state.fills.forEach((f, k) => { state.fillIndex[f.r * state.W + f.c] = k; });
+    }
+    state.disabled.delete(i);
+  }
+  const typeName = (t) => t === Solver.PAPER ? '保留纸' : t === Solver.FILL ? '可填孔' : '禁填/孔';
+  const clampCost = (v) => Math.max(1, Math.min(255, v | 0));
+
+  function selectCell(i) {
+    state.selected = i;
+    describeCell(i, true);
+    draw();
+  }
+
+  function describeCell(i, selected) {
+    const r = (i / state.W) | 0, c = i % state.W, t = state.cellType[i];
+    const info = $('cellInfo'), bar = $('editBar');
+    let txt = `(${r},${c}) `;
+    if (t === Solver.PAPER) { txt += '保留纸 #'; bar.hidden = true; }
+    else if (t === Solver.BLOCKED) { txt += '禁填孔 .（不可填回）'; bar.hidden = true; }
+    else if (t === Solver.FILL) {
+      const dis = state.disabled.has(i);
+      txt += `可填格，代价 ${state.fillCost[i]}${dis ? '，当前已禁用' : ''}`;
+      bar.hidden = false;
+      $('editCost').value = state.fillCost[i];
+      $('btnDisable').hidden = dis;
+      $('btnEnable').hidden = !dis;
+      $('editHint').textContent = dis ? '该格不会参与求解。' : '改价或禁用后需重新求解。';
+    }
+    info.textContent = txt;
+  }
+
+  $('editCost').addEventListener('change', () => {
+    if (state.selected < 0 || state.cellType[state.selected] !== Solver.FILL) return;
+    const cost = clampCost(parseInt($('editCost').value, 10) || 1);
+    state.fillCost[state.selected] = cost;
+    const fi = state.fillIndex[state.selected];
+    if (fi >= 0) state.fills[fi].cost = cost;
+    $('editCost').value = cost;
+    markDirty(`改价 (${(state.selected / state.W) | 0},${state.selected % state.W}) → ${cost}`);
+    describeCell(state.selected, true);
+  });
+  $('btnDisable').addEventListener('click', () => {
+    if (state.selected < 0) return;
+    state.disabled.add(state.selected);
+    markDirty(`禁用可填格 (${(state.selected / state.W) | 0},${state.selected % state.W})`);
+    describeCell(state.selected, true);
+  });
+  $('btnEnable').addEventListener('click', () => {
+    if (state.selected < 0) return;
+    state.disabled.delete(state.selected);
+    markDirty(`恢复可填格 (${(state.selected / state.W) | 0},${state.selected % state.W})`);
+    describeCell(state.selected, true);
+  });
+
+  // ---------- 文件导入 ----------
+  $('fileInput').addEventListener('change', (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        const model = Solver.parseInput(data);
+        loadParsed(model, { data, fileName: file.name });
+        log(`已导入 ${file.name}：${model.H}×${model.W}，可填格 ${model.fills.length}。`);
+      } catch (e) {
+        log('导入失败：' + e.message);
+        setStatus('bad', '导入失败');
+      }
+    };
+    reader.readAsText(file);
+    ev.target.value = '';
+  });
+
+  $('btnLoadSample').addEventListener('click', async () => {
+    try {
+      const resp = await fetch('samples/stencil-bridges.json');
+      const data = await resp.json();
+      const model = Solver.parseInput(data);
+      loadParsed(model, { data, fileName: 'stencil-bridges.json' });
+      log('已载入内置样例。');
+    } catch (e) {
+      log('样例载入失败：' + e.message);
+    }
+  });
+
+  $('btnReset').addEventListener('click', () => {
+    if (!state.baseSnapshot) { log('没有可重置的已导入数据。'); return; }
+    try {
+      const model = Solver.parseInput(state.baseSnapshot.data);
+      loadParsed(model, state.baseSnapshot);
+      log('已重置到导入时的状态。');
+    } catch (e) { log('重置失败：' + e.message); }
+  });
+
+  // ---------- 求解（Web Worker，失败回退主线程） ----------
+  let solverSource = null;   // 启动时 fetch 缓存
+  let workerSupported = typeof Worker !== 'undefined';
+  fetch('solver.js').then((r) => r.text()).then((txt) => { solverSource = txt; })
+    .catch(() => { workerSupported = false; });
+
+  function makeWorker() {
+    const src = `
+      self.onmessage = function(ev){
+        const { model, disabled, id } = ev.data;
+        try {
+          const res = self.StencilSolver.solve(model, {
+            disabled: new Set(disabled),
+            onProgress: (p) => self.postMessage({ id, progress: p }),
+          });
+          self.postMessage({ id, result: clean(res) });
+        } catch (e) {
+          self.postMessage({ id, error: String(e && e.message || e) });
+        }
+      };
+      function clean(r){
+        return {
+          modelSignature: r.modelSignature, solvable: r.solvable, totalCost: r.totalCost,
+          added: r.added, addedCells: r.addedCells, islandPaths: r.islandPaths,
+          impossibleIslands: r.impossibleIslands,
+        };
+      }
+    `;
+    // 求解器 UMD 会在 Worker 全局 self 上挂 StencilSolver，再拼 worker 脚本
+    const blob = new Blob([solverSource + '\n' + src], { type: 'application/javascript' });
+    return new Worker(URL.createObjectURL(blob));
+  }
+
+  let reqId = 0;
+  $('btnSolve').addEventListener('click', runSolve);
+
+  function runSolve() {
+    if (!state.model) { log('请先导入或编辑网格。'); return; }
+    rebuildModel();
+    const model = state.model;
+    setStatus('warn', '求解中…');
+    $('btnSolve').disabled = true;
+    $('progressBar').style.width = '4%';
+    const id = ++reqId;
+    const t0 = performance.now();
+
+    const finish = (result) => {
+      state.result = result;
+      state.dirty = false;
+      $('dirtyBanner').hidden = true;
+      $('btnSolve').disabled = false;
+      $('progressBar').style.width = '100%';
+      const ms = Math.round(performance.now() - t0);
+      handleResult(result, ms);
+    };
+    const fail = (msg) => {
+      $('btnSolve').disabled = false;
+      setStatus('bad', '求解出错');
+      log('求解失败：' + msg);
+    };
+
+    let worker = null;
+    try {
+      if (!workerSupported || !solverSource) throw new Error('worker unavailable');
+      worker = makeWorker();
+      worker.onmessage = (ev) => {
+        if (ev.data.id !== id) return;
+        if (ev.data.progress) {
+          const p = ev.data.progress;
+          const pct = 4 + Math.round(92 * (p.mask / p.masks));
+          $('progressBar').style.width = pct + '%';
+          return;
+        }
+        worker.terminate();
+        if (ev.data.error) fail(ev.data.error); else finish(ev.data.result);
+      };
+      worker.onerror = (e) => { worker.terminate(); fallbackSync(); };
+      worker.postMessage({ id, model, disabled: [...state.disabled] });
+    } catch (e) {
+      fallbackSync();
+    }
+
+    function fallbackSync() {
+      // 主线程同步回退（分片让出 UI，避免长时间无响应）
+      try {
+        $('progressBar').style.width = '55%';
+        setTimeout(() => {
+          try {
+            const result = Solver.solve(model, { disabled: new Set(state.disabled) });
+            finish(result);
+          } catch (err) { fail(err.message); }
+        }, 30);
+      } catch (err) { fail(err.message); }
+    }
+  }
+
+  function handleResult(result, ms) {
+    updateStats();
+    renderPaths(result);
+    draw();
+    if (!result.solvable) {
+      setStatus('bad', '存在无法接框的岛');
+      const names = result.impossibleIslands.map((x) => `岛${x.island}@(${x.r},${x.c})`).join('、');
+      const b = $('unsolvBanner');
+      b.hidden = false;
+      b.textContent = `即使把所有可填格全部填回，以下纸岛仍无法经四邻接连到外框：${names}。请改画纸张或打通禁填孔。`;
+      $('btnP4').disabled = true; $('btnJson').disabled = true;
+      log(`无解（${ms}ms）：${names}`);
+      return;
+    }
+    setStatus('ok', `已得精确最优解 · ${ms}ms`);
+    $('btnP4').disabled = false; $('btnJson').disabled = false;
+    log(`求解完成（${ms}ms）：最小增补代价 ${result.totalCost}，新增 ${result.addedCells.length} 格，${result.islandPaths.length} 条岛路径。`);
+  }
+
+  function renderPaths(result) {
+    const list = $('pathList');
+    if (!result.islandPaths.length) { list.innerHTML = '<span class="hint">无离框纸岛，纸张已全部接框。</span>'; return; }
+    list.innerHTML = '';
+    result.islandPaths.forEach((p) => {
+      const div = document.createElement('div');
+      div.className = 'path-item';
+      const coord = p.cells.map((cell) => `(${(cell / state.W) | 0},${cell % state.W})`).join(' ');
+      div.innerHTML = `<div class="pi-head"><span>岛 ${p.island}</span><span class="hint">${p.cells.length} 桥格</span></div>
+        <div class="pi-cells">${coord || '（直接相邻，无需可填格）'}</div>`;
+      div.addEventListener('mouseenter', () => { state.hoverPath = p.island; draw(); });
+      div.addEventListener('mouseleave', () => { state.hoverPath = -1; draw(); });
+      list.appendChild(div);
+    });
+  }
+
+  // ---------- 导出 ----------
+  function guardExport() {
+    if (!state.result || state.dirty) {
+      log('当前解已失效或尚未求解，无法导出。');
+      return false;
+    }
+    return true;
+  }
+  function download(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  $('btnP4').addEventListener('click', () => {
+    if (!guardExport()) return;
+    const bytes = Solver.encodeP4(state.model, state.result.addedCells);
+    download('stencil-finished.pbm', new Blob([bytes], { type: 'image/x-portable-bitmap' }));
+    log('已导出 P4（保留纸=1）。');
+  });
+  $('btnJson').addEventListener('click', () => {
+    if (!guardExport()) return;
+    const aug = Solver.buildAugmentJson(state.model, state.result);
+    download('stencil-augment.json', new Blob([JSON.stringify(aug, null, 2)], { type: 'application/json' }));
+    log('已导出增补 JSON（含输入签名、代价、位图与岛路径）。');
+  });
+
+  // ---------- 启动：尝试自动载入样例 ----------
+  (function boot() {
+    // 内置最小样例，保证离线/无 fetch 时也有可用初始状态
+    const fallback = {
+      rows: [
+        '#########', '#.......#', '#..#....#', '#..12...#',
+        '#...##..#', '#...3...#', '#...2...#', '#########',
+      ],
+    };
+    fetch('samples/stencil-bridges.json')
+      .then((r) => r.json())
+      .catch(() => fallback)
+      .then((data) => {
+        try {
+          const model = Solver.parseInput(data);
+          loadParsed(model, { data, fileName: 'stencil-bridges.json' });
+          log('已自动载入样例，可直接求解或导入自己的 JSON。');
+        } catch (e) {
+          const model = Solver.parseInput(fallback);
+          loadParsed(model, { data: fallback, fileName: 'fallback' });
+          log('已载入内置样例。');
+        }
+      });
+  })();
+})();
+</script>
