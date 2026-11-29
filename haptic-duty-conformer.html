@@ -1,0 +1,2505 @@
+<title>马达挡位整定台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+SC:wght@400;500;600;700&display=swap">
+<style>
+  /* ---- design tokens ----------------------------------------------------
+     Palette: cool slate paper + hot/cold motor pair (blue=L, orange=R).
+     Type: IBM Plex Sans SC (UI) / IBM Plex Mono (numbers, data).
+     Layout: one ruler of ticks across the run, inspector rail on the right. */
+  :root {
+    --bg: #fbf9f2;
+    --surface: #ffffff;
+    --surface-sunken: #f2efe5;
+    --surface-raised: #ffffff;
+    --line: #ddd8ca;
+    --line-strong: #b9b3a2;
+    --ink: #1a1d20;
+    --ink-2: #55514a;
+    --ink-3: #6e6a60;
+    --inverse-bg: #1a1d20;
+    --inverse-ink: #f4f1e9;
+    --left: #257de0;
+    --right: #d95f1f;
+    --left-soft: #e3eefb;
+    --right-soft: #fbe8dd;
+    --good: #0a7a24;
+    --warn: #8a5a00;
+    --bad: #b3261e;
+    --good-soft: #e4f2e6;
+    --warn-soft: #f8eed6;
+    --bad-soft: #f9e3e1;
+    --grid: #ebe7da;
+    --focus: #257de0;
+    --shadow: 0 1px 2px rgba(26, 29, 32, .06), 0 6px 24px rgba(26, 29, 32, .06);
+    color-scheme: light;
+    --sans: "IBM Plex Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171a;
+      --surface: #191c20;
+      --surface-sunken: #111417;
+      --surface-raised: #21252a;
+      --line: #30353b;
+      --line-strong: #474d54;
+      --ink: #ebe8e0;
+      --ink-2: #c4c1b8;
+      --ink-3: #a9a59b;
+      --inverse-bg: #ebe8e0;
+      --inverse-ink: #14171a;
+      --left: #338ced;
+      --right: #e76624;
+      --left-soft: #1a2a3d;
+      --right-soft: #37241a;
+      --good: #3ecf62;
+      --warn: #fbb315;
+      --bad: #ff7b72;
+      --good-soft: #16281b;
+      --warn-soft: #332911;
+      --bad-soft: #3a1c1c;
+      --grid: #262b30;
+      --focus: #82b6f4;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171a;
+    --surface: #191c20;
+    --surface-sunken: #111417;
+    --surface-raised: #21252a;
+    --line: #30353b;
+    --line-strong: #474d54;
+    --ink: #ebe8e0;
+    --ink-2: #c4c1b8;
+    --ink-3: #a9a59b;
+    --inverse-bg: #ebe8e0;
+    --inverse-ink: #14171a;
+    --left: #338ced;
+    --right: #e76624;
+    --left-soft: #1a2a3d;
+    --right-soft: #37241a;
+    --good: #3ecf62;
+    --warn: #fbb315;
+    --bad: #ff7b72;
+    --good-soft: #16281b;
+    --warn-soft: #332911;
+    --bad-soft: #3a1c1c;
+    --grid: #262b30;
+    --focus: #82b6f4;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-bottom: 48px;
+  }
+  h1, h2, h3 { text-wrap: balance; margin: 0; font-weight: 600; }
+  p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1380px; margin: 0 auto; }
+
+  /* ---- header ---- */
+  header.top {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px;
+    padding-block: 26px 16px;
+  }
+  header.top h1 { font-size: 22px; letter-spacing: -.01em; }
+  header.top .sub { color: var(--ink-2); font-size: 13px; max-width: 62ch; }
+  .spacer { flex: 1 1 24px; }
+  .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ---- buttons ---- */
+  .btn {
+    border: 1px solid var(--line-strong); background: var(--surface);
+    border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 7px; min-height: 34px;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: var(--surface-sunken); }
+  .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .btn.primary:hover { opacity: .9; background: var(--ink); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+  .btn.ghost:hover { background: var(--surface-sunken); color: var(--ink); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.sm { padding: 4px 9px; min-height: 28px; font-size: 12px; }
+  .btn .k { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+
+  /* ---- rule strip ---- */
+  .rules {
+    display: flex; flex-wrap: wrap; gap: 6px 18px;
+    font-size: 12px; color: var(--ink-2);
+    border-block: 1px solid var(--line);
+    padding-block: 9px;
+    margin-bottom: 18px;
+  }
+  .rules b { color: var(--ink); font-weight: 600; }
+  .rules-note {
+    margin: -8px 0 16px; font-size: 11.5px; color: var(--ink-3); max-width: 100ch;
+  }
+  .rules .chip {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+    background: var(--surface-sunken); border-radius: 5px; padding: 1px 7px;
+  }
+
+  /* ---- layout ---- */
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 348px;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+  }
+  .card-h {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 13px 16px 0;
+  }
+  .card-h h2 { font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .card-h .hint { color: var(--ink-3); font-size: 12px; font-family: var(--mono); }
+  .card-b { padding: 12px 16px 16px; }
+
+  /* ---- status banner ---- */
+  .status {
+    display: flex; align-items: flex-start; gap: 11px;
+    padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .status .dot {
+    width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto;
+    background: var(--ink-3);
+  }
+  .status.ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 28%, transparent); }
+  .status.ok .dot { background: var(--good); }
+  .status.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); }
+  .status.warn .dot { background: var(--warn); }
+  .status.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+  .status.bad .dot { background: var(--bad); }
+  .status .txt { min-width: 0; }
+  .status .txt strong { display: block; font-size: 13.5px; font-weight: 600; }
+  .status .txt span { color: var(--ink-2); font-size: 12.5px; }
+  .status .txt .fix { color: var(--ink-2); font-size: 12.5px; margin-top: 3px; }
+
+  /* ---- KPI tiles ---- */
+  .kpis {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    background: var(--surface); min-width: 0;
+  }
+  .kpi .lbl { font-size: 11px; color: var(--ink-3); letter-spacing: .04em; text-transform: none; }
+  .kpi .val { font-family: var(--mono); font-size: 22px; font-weight: 600; line-height: 1.15; margin-top: 2px; }
+  .kpi .val small { font-size: 12px; font-weight: 500; color: var(--ink-3); margin-left: 3px; }
+  .kpi .sub { font-size: 11.5px; color: var(--ink-2); margin-top: 2px; font-family: var(--mono); }
+  .kpi.accent-l { border-top: 2px solid var(--left); }
+  .kpi.accent-r { border-top: 2px solid var(--right); }
+
+  /* ---- tick ruler ---- */
+  .ruler-shell { position: relative; }
+  .ruler-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .ruler {
+    display: block; width: 100%; height: auto;
+    user-select: none; -webkit-user-select: none;
+  }
+  .ruler text { font-family: var(--mono); fill: var(--ink-3); font-size: 9.5px; }
+  .ruler .lane-bg { fill: var(--surface-sunken); }
+  .ruler .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .ruler .axis-line { stroke: var(--line-strong); stroke-width: 1; }
+  .ruler .band { cursor: pointer; }
+  .ruler .band:hover { opacity: .85; }
+  .ruler .sel { fill: none; stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
+  .ruler .ghost { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+  .ruler-caption { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 11.5px; color: var(--ink-3); padding-top: 7px; }
+  .legend { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .legend i.hollow { background: transparent !important; border: 1.5px solid var(--ink-3); }
+  .legend i.tline { width: 12px; height: 2px; border-radius: 1px; }
+  .legend i.tline.l { background: var(--left); opacity: .6; }
+  .legend i.tline.r { background: var(--right); opacity: .6; }
+  .legend i.temp { background: linear-gradient(to top, transparent 0 40%, var(--ink-3) 40% 44%, transparent 44%); }
+
+  /* ---- inspector ---- */
+  .inspector .tickno {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-2);
+  }
+  .insp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .insp-head .idx {
+    font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1;
+  }
+  .insp-head .ms { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+  .navpills { display: flex; gap: 6px; margin-left: auto; }
+
+  .side-block {
+    margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line);
+  }
+  .side-block:first-of-type { border-top: 0; padding-top: 4px; }
+  .side-h { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
+  .side-h .tag { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+  .side-h .tag::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+    margin-right: 6px; vertical-align: 1px; background: var(--tag, var(--ink-3));
+  }
+  .side-h .now { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+
+  /* gear selector (4 segments) */
+  .gears { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .gear {
+    position: relative; border: 1px solid var(--line); background: var(--surface);
+    border-radius: 6px; padding: 4px 0 3px; text-align: center; min-width: 0;
+    font-family: var(--mono); font-weight: 600; font-size: 14px; color: var(--ink-2);
+    transition: background .1s, color .1s, border-color .1s;
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+  }
+  .gear .sq { display: block; font-size: 9px; font-weight: 400; color: var(--ink-3); letter-spacing: .02em; }
+  .gear:hover { border-color: var(--line-strong); color: var(--ink); }
+  .gear.chosen {
+    background: var(--tag); border-color: var(--tag); color: #fff;
+  }
+  .gear.chosen .sq { color: rgba(255,255,255,.8); }
+  .gear.solver-mark::after {
+    content: ""; position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%; background: var(--ink-3);
+  }
+  .gear.chosen.solver-mark::after { background: rgba(255,255,255,.9); }
+  .gear.locked { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .gear:disabled { opacity: .28; cursor: not-allowed; }
+
+  .tempbar { margin-top: 7px; }
+  .temprow { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .temprow + .temprow { margin-top: 5px; }
+  .temprow .tl { width: 30px; color: var(--ink-3); font-size: 11.5px; }
+  .temprow .track {
+    position: relative; flex: 1; height: 12px; border-radius: 3px;
+    background: var(--surface-sunken); overflow: hidden;
+  }
+  .temprow .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--tag); }
+  .temprow .fill.over { background: var(--bad); }
+  .temprow .mark {
+    position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--ink);
+  }
+  .temprow .mark.tail { background: var(--ink-3); width: 1.5px; }
+  .temprow .tv { width: 62px; text-align: right; font-family: var(--mono); font-size: 11.5px; }
+  .temprow .tv .d { color: var(--ink-3); }
+  .temprow .tv .over { color: var(--bad); font-weight: 600; }
+
+  /* target editor */
+  .field { display: flex; align-items: center; gap: 8px; }
+  .field + .field { margin-top: 6px; }
+  .field .fl { width: 30px; font-size: 11.5px; color: var(--ink-3); }
+  .segs { display: flex; gap: 3px; flex: 1; min-width: 0; }
+  .seg {
+    flex: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 5px;
+    padding: 3px 0; font-family: var(--mono); font-size: 12px; color: var(--ink-3); text-align: center;
+  }
+  .seg:hover { border-color: var(--line-strong); color: var(--ink); }
+  .seg.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .seg.solved { box-shadow: inset 0 -2px 0 var(--tag); }
+  .num {
+    width: 62px; border: 1px solid var(--line); background: var(--surface); border-radius: 5px;
+    padding: 3px 6px; font-family: var(--mono); font-size: 12px; text-align: right;
+  }
+  .num:focus { border-color: var(--line-strong); }
+
+  .lockrow { display: flex; align-items: center; gap: 8px; }
+  .lockrow + .lockrow { margin-top: 6px; }
+  .lockrow .fl { width: 30px; font-size: 11.5px; color: var(--ink-3); }
+  .lockrow select {
+    flex: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 5px;
+    padding: 3px 6px; font-family: var(--mono); font-size: 12px;
+  }
+  .lock-note { font-size: 11px; color: var(--ink-3); margin-top: 6px; }
+
+  .insp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+
+  /* tick table (detail list) */
+  .table-shell { overflow-x: auto; }
+  table.ticks { border-collapse: collapse; width: 100%; min-width: 540px; font-size: 12px; }
+  table.ticks th {
+    text-align: right; font-weight: 500; color: var(--ink-3); font-size: 11px;
+    padding: 7px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0;
+    background: var(--surface); white-space: nowrap;
+  }
+  table.ticks th:first-child, table.ticks td:first-child { text-align: left; }
+  table.ticks td {
+    padding: 5px 8px; border-bottom: 1px solid var(--grid);
+    font-family: var(--mono); text-align: right; white-space: nowrap;
+  }
+  table.ticks tr { cursor: pointer; }
+  table.ticks tbody tr:hover { background: var(--surface-sunken); }
+  table.ticks tr.sel { background: var(--surface-sunken); box-shadow: inset 2px 0 0 var(--ink); }
+  table.ticks td.l { color: var(--left); }
+  table.ticks td.r { color: var(--right); }
+  table.ticks td.over { color: var(--bad); font-weight: 600; }
+  table.ticks .lockdot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-2); margin-left: 3px; vertical-align: 2px; }
+  .table-scroll { max-height: 340px; overflow-y: auto; }
+  .table-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 9px; font-size: 11.5px; color: var(--ink-3); }
+
+  /* settings */
+  .params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .param { display: flex; align-items: center; gap: 7px; }
+  .param label { font-size: 11.5px; color: var(--ink-3); min-width: 0; flex: 1; }
+  .param .num { width: 54px; flex: 0 0 auto; }
+
+  /* import */
+  .dropzone {
+    border: 1.5px dashed var(--line-strong); border-radius: 9px;
+    padding: 12px; text-align: center; color: var(--ink-3); font-size: 12.5px;
+    transition: border-color .12s, background .12s;
+  }
+  .dropzone.hot { border-color: var(--ink-2); background: var(--surface-sunken); }
+  .dropzone .mono { font-size: 11px; }
+  textarea.json {
+    width: 100%; min-height: 74px; resize: vertical; border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 8px; background: var(--surface);
+    font-family: var(--mono); font-size: 11px; line-height: 1.45;
+  }
+  .row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .row + .row { margin-top: 8px; }
+  .errlist { color: var(--bad); font-size: 12px; margin-top: 8px; }
+  .errlist ul { margin: 4px 0 0; padding-left: 18px; }
+  .muted { color: var(--ink-3); font-size: 12px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* compact per-tick editor strip */
+  .ed-strip {
+    display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+  }
+  .ed-strip .who { font-size: 11.5px; color: var(--ink-3); }
+  .ed-strip .who::before {
+    content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px;
+    margin-right: 5px; background: var(--tag); vertical-align: 1px;
+  }
+  .mini-lock {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--line); background: var(--surface); border-radius: 5px;
+    padding: 2px 6px 2px 7px; font-size: 11px; color: var(--ink-3);
+  }
+  .mini-lock.on { border-color: var(--ink); color: var(--ink); }
+  .mini-lock select {
+    border: 0; background: transparent; font-family: var(--mono); font-size: 11.5px;
+    padding: 0 2px; color: var(--ink); min-height: 22px;
+  }
+  .mini-lock { min-height: 26px; }
+  .actual-chip {
+    display: inline-flex; align-items: baseline; gap: 4px;
+    font-family: var(--mono); font-size: 12px; color: var(--ink);
+    background: var(--surface-sunken); border-radius: 5px; padding: 1px 7px;
+  }
+  .actual-chip b { font-size: 14px; }
+  .actual-chip.shift { background: var(--warn-soft); }
+  .target-line { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .target-line .fl { font-size: 11px; color: var(--ink-3); flex: 0 0 auto; }
+  .target-line .segs { flex: 1; }
+  .target-line .mini-lock { flex: 0 0 auto; }
+  .insp-kv { display: flex; width: 100%; gap: 8px; align-items: baseline; font-size: 11.5px; }
+  .insp-kv + .insp-kv { margin-top: 4px; }
+  .insp-kv .k { color: var(--ink-3); width: 46px; flex: 0 0 auto; }
+  .insp-kv .v { font-family: var(--mono); }
+  .insp-kv .v .delta { color: var(--ink-3); }
+
+  /* preview */
+  .pad-stage {
+    display: flex; justify-content: center; padding: 4px 0 0;
+  }
+  .pad {
+    position: relative; width: 230px; height: 150px;
+    border-radius: 70px 70px 54px 54px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line);
+    overflow: visible;
+  }
+  .motor {
+    position: absolute; top: 26px; width: 78px; height: 78px; border-radius: 50%;
+    background: var(--surface); border: 1px solid var(--line-strong);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .motor.l { left: 22px; }
+  .motor.r { right: 22px; }
+  .motor .arc { position: absolute; inset: -3px; border-radius: 50%; }
+  .motor .core {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: color-mix(in srgb, var(--tag) 16%, var(--surface));
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-weight: 600; font-size: 19px; color: var(--tag);
+    transition: background .08s, transform .08s;
+  }
+  .motor .tlabel {
+    position: absolute; bottom: -19px; left: 50%; transform: translateX(-50%);
+    font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); white-space: nowrap;
+  }
+  .motor .glabel {
+    position: absolute; top: -17px; left: 50%; transform: translateX(-50%);
+    font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); white-space: nowrap;
+  }
+  .pad-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 22px; font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+  }
+  .prev-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .prev-controls .speed { display: flex; gap: 3px; }
+  .speed button { font-size: 11px; padding: 3px 7px; min-height: 24px; }
+  .speed button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .progress { height: 3px; background: var(--surface-sunken); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+  .progress i { display: block; height: 100%; background: var(--ink); }
+
+  .footer-note { color: var(--ink-3); font-size: 11.5px; padding-top: 18px; max-width: 80ch; }
+  .footer-note .mono { font-size: 11px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(8px);
+    background: var(--inverse-bg); color: var(--inverse-ink);
+    padding: 8px 15px; border-radius: 8px; font-size: 12.5px;
+    opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s;
+    z-index: 50; max-width: calc(100vw - 32px);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .main > .full { grid-column: 1 / -1; }
+  .editor-grid {
+    display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start;
+  }
+  @media (max-width: 900px) { .editor-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+  .rail { gap: 18px; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 60; background: rgba(12, 14, 16, .45);
+    display: flex; align-items: center; justify-content: center;
+    padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+             max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+  .overlay[hidden] { display: none !important; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    width: min(760px, 100%); max-height: 88vh; overflow-y: auto; box-shadow: var(--shadow);
+  }
+  .modal .card-b { padding-top: 10px; }
+
+  .chart-shell { position: relative; }
+  .chart-shell .hoverline {
+    position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-3);
+    pointer-events: none; opacity: 0;
+  }
+  .chart-shell .hoverdot {
+    position: absolute; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--ink); pointer-events: none; opacity: 0;
+    transform: translate(-50%, -50%); border: 1.5px solid var(--surface);
+  }
+  .chart-tip {
+    position: absolute; pointer-events: none; opacity: 0; z-index: 5;
+    background: var(--inverse-bg); color: var(--inverse-ink);
+    border-radius: 6px; padding: 5px 8px; font-family: var(--mono); font-size: 10.5px;
+    line-height: 1.45; white-space: nowrap; transform: translate(-50%, -100%);
+    transition: opacity .1s;
+  }
+  .chart-tip.show { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: .001ms !important; animation-duration: .001ms !important; }
+  }
+  .spin {
+    display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid var(--line-strong); border-top-color: var(--ink);
+    animation: spin .7s linear infinite; vertical-align: -2px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  body.busy #btnExport { pointer-events: none; }
+  .full-note { grid-column: 1 / -1; }
+
+  @media (max-width: 520px) {
+    header.top h1 { font-size: 19px; }
+    .params { grid-template-columns: minmax(0, 1fr); }
+    .card-h { padding-inline: 13px; }
+    .card-b { padding-inline: 13px; }
+  }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>马达挡位整定台</h1>
+      <p class="sub">两侧马达共用一个供电上限。逐拍选挡，兼顾目标、温度、换挡和末拍归零；精确最优，不用通用求解器。</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="top-actions">
+      <button class="btn" id="btnImportOpen" type="button">导入 JSON</button>
+      <button class="btn" id="btnSampleSmall" type="button">5 拍样例</button>
+      <button class="btn" id="btnSamplePractice" type="button">练习片段</button>
+      <button class="btn primary" id="btnExport" type="button">导出数据</button>
+    </div>
+  </header>
+
+  <div class="rules" id="rulesStrip"></div>
+  <p class="rules-note" id="rulesNote" hidden></p>
+
+  <div class="main">
+    <div class="full" id="statusBanner"></div>
+    <div class="full kpis" id="kpis"></div>
+
+    <section class="card full" aria-labelledby="ovTitle">
+      <div class="card-h">
+        <h2 id="ovTitle">全片概览</h2>
+        <span class="hint" id="ovHint"></span>
+        <span class="spacer"></span>
+        <div class="ruler-caption">
+          <span class="legend"><i style="background: var(--left)"></i>左实际</span>
+          <span class="legend"><i style="background: var(--right)"></i>右实际</span>
+          <span class="legend"><i class="tline l"></i><i class="tline r"></i>目标</span>
+          <span class="legend"><i class="temp"></i>温度</span>
+        </div>
+      </div>
+      <div class="card-b">
+        <div id="overview" class="ruler-shell"></div>
+        <div class="ruler-caption" id="ovCaption"></div>
+        <button class="btn ghost sm" id="btnOvTable" type="button" aria-expanded="false" style="margin-top:6px">查看表格 <span class="k" aria-hidden="true">▾</span></button>
+        <div id="ovTableWrap" hidden><div class="table-scroll"><div class="table-shell" id="ovTable"></div></div></div>
+      </div>
+    </section>
+
+    <section class="card full" aria-labelledby="edTitle">
+      <div class="card-h">
+        <h2 id="edTitle">逐拍校对</h2>
+        <span class="hint" id="detailHint"></span>
+        <span class="spacer"></span>
+        <div class="row" style="margin:0">
+          <button class="btn sm" id="btnJumpBreak" type="button" hidden>跳到断点</button>
+          <button class="btn sm" id="btnPrev" type="button" aria-label="上一拍">←</button>
+          <button class="btn sm" id="btnNext" type="button" aria-label="下一拍">→</button>
+        </div>
+      </div>
+      <div class="card-b">
+        <div class="editor-grid">
+          <div style="min-width:0">
+            <div id="detailHover" class="muted mono" style="font-size:11.5px;min-height:18px"></div>
+            <div id="detail" class="ruler-shell"></div>
+            <div class="ruler-caption" id="detailCaption"></div>
+          </div>
+          <div id="inspector" class="inspector" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="tblTitle">
+      <div class="card-h">
+        <h2 id="tblTitle">逐拍明细</h2>
+        <span class="hint" id="tableHint"></span>
+      </div>
+      <div class="card-b">
+        <div class="table-scroll"><div class="table-shell" id="tableWrap"></div></div>
+        <div class="table-foot" id="tableFoot"></div>
+      </div>
+    </section>
+
+    <div class="col rail">
+      <section class="card" aria-labelledby="prevTitle">
+        <div class="card-h"><h2 id="prevTitle">虚拟马达</h2><span class="hint" id="prevHint"></span></div>
+        <div class="card-b">
+          <div class="pad-stage">
+            <div class="pad">
+              <div class="motor l" style="--tag: var(--left)">
+                <div class="arc" id="prevArcL"></div>
+                <div class="core" id="prevCoreL">0</div>
+                <div class="glabel" id="prevGearL">实际 0 挡</div>
+                <div class="tlabel" id="prevTempL">0° / 12°</div>
+              </div>
+              <div class="motor r" style="--tag: var(--right)">
+                <div class="arc" id="prevArcR"></div>
+                <div class="core" id="prevCoreR">0</div>
+                <div class="glabel" id="prevGearR">实际 0 挡</div>
+                <div class="tlabel" id="prevTempR">0° / 12°</div>
+              </div>
+            </div>
+          </div>
+          <div class="pad-foot">
+            <span id="prevTickLabel">第 1 拍 · 0 ms</span>
+            <span id="prevTargetLabel">目标 0 / 0</span>
+          </div>
+          <div class="progress" aria-hidden="true"><i id="prevProgress" style="width:0%"></i></div>
+        <div class="row" id="playControls" style="margin-top:10px;gap:6px">
+          <span class="mono" id="playTick" style="font-size:11px;color:var(--ink-3);min-width:4.5em">第 1 拍</span>
+          <input id="playScrub" type="range" min="0" max="0" value="0" step="1" style="flex:1;min-width:90px;accent-color:var(--ink)" aria-label="拖动查看某一拍">
+        </div>
+          <div class="prev-controls" style="margin-top:10px">
+            <button class="btn sm" id="btnPlay" type="button">播放</button>
+            <button class="btn sm" id="btnStep" type="button">单步</button>
+            <button class="btn sm" id="btnResetPrev" type="button">归零</button>
+            <span class="spacer"></span>
+            <span class="speed" id="speedBtns" role="group" aria-label="播放速度">
+              <button class="btn sm" data-speed="0.25" type="button">0.25×</button>
+              <button class="btn sm on" data-speed="1" type="button">1×</button>
+              <button class="btn sm" data-speed="4" type="button">4×</button>
+            </span>
+          </div>
+          <p class="muted" style="margin-top:8px;font-size:11.5px" id="prevNote"></p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="setTitle">
+        <div class="card-h"><h2 id="setTitle">硬件参数</h2><span class="hint">改完立即重算</span></div>
+        <div class="card-b">
+          <div class="params">
+            <div class="param"><label for="pPower">供电上限</label><input class="num" id="pPower" type="number" min="0" max="6" step="1"></div>
+            <div class="param"></div>
+            <div class="param"><label for="pCoolL">冷却 · 左</label><input class="num" id="pCoolL" type="number" min="0" max="24" step="1"></div>
+            <div class="param"><label for="pCoolR">冷却 · 右</label><input class="num" id="pCoolR" type="number" min="0" max="24" step="1"></div>
+            <div class="param"><label for="pCapL">热限 · 左</label><input class="num" id="pCapL" type="number" min="0" max="24" step="1"></div>
+            <div class="param"><label for="pCapR">热限 · 右</label><input class="num" id="pCapR" type="number" min="0" max="24" step="1"></div>
+            <div class="param"><label for="pTailL">尾热限 · 左</label><input class="num" id="pTailL" type="number" min="0" max="24" step="1"></div>
+            <div class="param"><label for="pTailR">尾热限 · 右</label><input class="num" id="pTailR" type="number" min="0" max="24" step="1"></div>
+          </div>
+          <div class="errlist" id="settingsErr" hidden></div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn sm" id="btnRestore" type="button">还原导入数据</button>
+            <span class="muted" id="editCount" style="font-size:11.5px"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="impTitle">
+        <div class="card-h"><h2 id="impTitle">导入</h2><span class="hint">最多 1800 拍</span></div>
+        <div class="card-b">
+          <div class="dropzone" id="dropzone">
+            拖入 JSON 文件，或 <button class="btn sm ghost" id="btnPickFile" type="button" style="padding:2px 6px;min-height:0">选择文件</button>
+            <input type="file" id="fileInput" accept="application/json,.json" hidden aria-label="选择 JSON 文件">
+          </div>
+          <div class="row" style="margin-top:8px">
+            <textarea class="json" id="importText" aria-label="粘贴 JSON 数据" spellcheck="false" placeholder='粘贴 "power/cool/heatCap/tailCap/ticks" JSON，或直接点上方选择文件'></textarea>
+          </div>
+          <div class="row">
+            <button class="btn sm" id="btnApplyImport" type="button">应用粘贴内容</button>
+          </div>
+          <div class="errlist" id="importErr" hidden></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <p class="footer-note">
+    自写精确动态规划，按拍倒推，状态为（左挡, 右挡, 左温, 右温）；未使用现成调度求解器。断点检测只做前向可达、不施加尾条件，因此能区分前缀断点和仅尾条件无解。<span class="mono" id="footStats"></span>
+  </p>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="overlay" id="exportOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="expTitle">
+    <div class="card-h">
+      <h2 id="expTitle">导出逐拍数据</h2>
+      <span class="spacer"></span>
+      <button class="btn sm ghost" id="btnCloseExport" type="button">关闭</button>
+    </div>
+    <div class="card-b">
+      <div class="row" style="margin-top:0">
+        <span class="segs" id="expTabs" style="flex:0 0 auto">
+          <button class="seg on" data-fmt="csv" type="button" style="padding:4px 10px">逐拍 CSV</button>
+          <button class="seg" data-fmt="json" type="button" style="padding:4px 10px">完整 JSON</button>
+        </span>
+        <span class="spacer"></span>
+        <button class="btn sm" id="btnCopyExport" type="button">复制</button>
+      </div>
+      <textarea class="json" id="expText" aria-label="导出内容" readonly style="min-height:260px;margin-top:8px"></textarea>
+      <p class="muted" style="margin-top:6px;font-size:11.5px" id="expNote"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Haptic duty conformer solver.
+ *
+ * Model (see samples/haptic-duty.json):
+ *   power   : shared supply cap on gearL + gearR (0..6)
+ *   cool    : per-side cooling per tick (0..24), applied first, floored at 0
+ *   heatCap : per-side temperature ceiling (0..24)
+ *   tailCap : per-side end-of-run temperature ceiling (<= heatCap)
+ *   ticks[] : { target:[L,R] 0..3, weight:[L,R] 0..255, lock:[L|null,R|null] }
+ *
+ * Per tick: gear 0..3; |gear - previous tick gear| <= 1 per side;
+ * gearL + gearR <= power; temp' = max(0, temp - cool) + gear^2 <= heatCap.
+ * Start gears and temps are 0. The last tick ends at gear 0 on both sides and
+ * within tailCap. No extra ticks are appended.
+ *
+ * Objective, lexicographic:
+ *   1) total weighted absolute deviation  sum weight * |gear - target|
+ *   2) total gear shifts (both sides; the first tick compares against 0)
+ *   3) tick-by-tick smallest (gearL, gearR), in that order
+ *
+ * Exact solution: backward DP over (gearL, gearR, tempL, tempR), restricted to
+ * the states a forward pass proves reachable at each tick. No external
+ * scheduling solver.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HapticSolver = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const MAX_TICKS = 1800;
+
+  function isInt(v, lo, hi) {
+    return Number.isInteger(v) && v >= lo && v <= hi;
+  }
+
+  function validate(model) {
+    const errors = [];
+    if (!model || typeof model !== 'object' || Array.isArray(model)) return ['数据必须是 JSON 对象'];
+    const power = model.power, cool = model.cool, heatCap = model.heatCap, tailCap = model.tailCap;
+    if (!isInt(power, 0, 6)) errors.push('power 必须是 0..6 的整数');
+    if (!Array.isArray(cool) || cool.length !== 2 || !isInt(cool[0], 0, 24) || !isInt(cool[1], 0, 24)) errors.push('cool 必须是两个 0..24 的整数');
+    if (!Array.isArray(heatCap) || heatCap.length !== 2 || !isInt(heatCap[0], 0, 24) || !isInt(heatCap[1], 0, 24)) errors.push('heatCap 必须是两个 0..24 的整数');
+    if (!Array.isArray(tailCap) || tailCap.length !== 2 || !isInt(tailCap[0], 0, 24) || !isInt(tailCap[1], 0, 24)) errors.push('tailCap 必须是两个 0..24 的整数');
+    if (Array.isArray(heatCap) && Array.isArray(tailCap)) {
+      if (tailCap[0] > heatCap[0] || tailCap[1] > heatCap[1]) errors.push('tailCap 不得大于 heatCap');
+    }
+    if (!Array.isArray(model.ticks)) errors.push('ticks 必须是数组');
+    else if (model.ticks.length < 1) errors.push('至少需要 1 拍');
+    else if (model.ticks.length > MAX_TICKS) errors.push(`最多 ${MAX_TICKS} 拍，当前 ${model.ticks.length} 拍`);
+    else {
+      for (let i = 0; i < model.ticks.length; i++) {
+        const tk = model.ticks[i];
+        const at = `第 ${i + 1} 拍`;
+        if (!tk || typeof tk !== 'object') { errors.push(`${at} 不是对象`); continue; }
+        for (const key of ['target', 'weight', 'lock']) {
+          if (!Array.isArray(tk[key]) || tk[key].length !== 2) errors.push(`${at} ${key} 必须是长度 2 的数组`);
+        }
+        if (Array.isArray(tk.target)) {
+          if (!isInt(tk.target[0], 0, 3) || !isInt(tk.target[1], 0, 3)) errors.push(`${at} target 必须是两个 0..3 的整数`);
+        }
+        if (Array.isArray(tk.weight)) {
+          if (!isInt(tk.weight[0], 0, 255) || !isInt(tk.weight[1], 0, 255)) errors.push(`${at} weight 必须是两个 0..255 的整数`);
+        }
+        if (Array.isArray(tk.lock)) {
+          for (let s = 0; s < 2; s++) {
+            if (tk.lock[s] !== null && !isInt(tk.lock[s], 0, 3)) errors.push(`${at} lock 必须是 null 或 0..3 的整数`);
+          }
+        }
+      }
+    }
+    return errors;
+  }
+
+  function solve(model) {
+    const errors = validate(model);
+    if (errors.length) {
+      return { ok: false, status: 'invalid', errors, message: errors.join('；') };
+    }
+    const ticks = model.ticks;
+    const N = ticks.length;
+    const power = model.power;
+    const coolL = model.cool[0], coolR = model.cool[1];
+    const capL = model.heatCap[0], capR = model.heatCap[1];
+    const tailL = model.tailCap[0], tailR = model.tailCap[1];
+    const TL = capL + 1, TR = capR + 1;
+    const S = 16 * TL * TR;
+    const BIG = 2 * N + 4; // primary (deviation) dominates any secondary difference
+
+    // ---------- state tables ----------
+    const stGL = new Uint8Array(S), stGR = new Uint8Array(S);
+    const stTL = new Uint8Array(S), stTR = new Uint8Array(S);
+    const validArr = [];
+    const codeValid = new Uint8Array(16);
+    for (let code = 0; code < 16; code++) {
+      const gL = code >> 2, gR = code & 3;
+      if (gL + gR > power) continue;
+      codeValid[code] = 1;
+      for (let tL = 0; tL <= capL; tL++) {
+        for (let tR = 0; tR <= capR; tR++) {
+          const s = (code * TL + tL) * TR + tR;
+          stGL[s] = gL; stGR[s] = gR; stTL[s] = tL; stTR[s] = tR;
+          validArr.push(s);
+        }
+      }
+    }
+    const V = validArr.length;
+    const posOf = new Int32Array(S).fill(-1);
+    for (let vi = 0; vi < V; vi++) posOf[validArr[vi]] = vi;
+
+    // ---------- transitions (state -> next states) ----------
+    const tmpChoice = [], tmpSucc = [], tmpSec = [], tmpStart = [0];
+    for (let vi = 0; vi < V; vi++) {
+      const s = validArr[vi];
+      const gL = stGL[s], gR = stGR[s], tL = stTL[s], tR = stTR[s];
+      for (let nL = Math.max(0, gL - 1); nL <= Math.min(3, gL + 1); nL++) {
+        for (let nR = Math.max(0, gR - 1); nR <= Math.min(3, gR + 1); nR++) {
+          const code = (nL << 2) | nR;
+          if (!codeValid[code]) continue;
+          const ntL = Math.max(0, tL - coolL) + nL * nL;
+          if (ntL > capL) continue;
+          const ntR = Math.max(0, tR - coolR) + nR * nR;
+          if (ntR > capR) continue;
+          tmpChoice.push(code);
+          tmpSucc.push(((code * TL + ntL) * TR) + ntR);
+          tmpSec.push((nL !== gL ? 1 : 0) + (nR !== gR ? 1 : 0));
+        }
+      }
+      tmpStart.push(tmpChoice.length);
+    }
+    const transStart = Int32Array.from(tmpStart);
+    const transChoice = Uint8Array.from(tmpChoice);
+    const transSucc = Uint16Array.from(tmpSucc);
+    const transSec = Uint8Array.from(tmpSec);
+
+    // ---------- forward reachability (tick constraints only, no tail rule) ----------
+    // reachBits[t] = set of states reachable after ticks 0..t.
+    const B = (S + 7) >> 3;
+    const reachBits = new Array(N);
+    let reach = new Uint8Array(S);
+    let nextReach = new Uint8Array(S);
+    let list = [0];
+    let prefixBreak = -1;
+    let reachableBefore = 1;
+
+    for (let t = 0; t < N; t++) {
+      const tk = ticks[t];
+      const lockL = tk.lock[0], lockR = tk.lock[1];
+      const nextList = [];
+      for (let li = 0; li < list.length; li++) {
+        const vi = posOf[list[li]];
+        for (let k = transStart[vi], ke = transStart[vi + 1]; k < ke; k++) {
+          const c = transChoice[k];
+          const nL = c >> 2, nR = c & 3;
+          if (lockL !== null && nL !== lockL) continue;
+          if (lockR !== null && nR !== lockR) continue;
+          const su = transSucc[k];
+          if (!nextReach[su]) { nextReach[su] = 1; nextList.push(su); }
+        }
+      }
+      if (nextList.length === 0) {
+        prefixBreak = t;
+        reachableBefore = list.length;
+        break;
+      }
+      const bits = new Uint8Array(B);
+      for (let i = 0; i < nextList.length; i++) bits[nextList[i] >> 3] |= 1 << (nextList[i] & 7);
+      reachBits[t] = bits;
+      for (let li = 0; li < list.length; li++) reach[list[li]] = 0;
+      const tmp = reach; reach = nextReach; nextReach = tmp;
+      list = nextList;
+    }
+
+    if (prefixBreak >= 0) {
+      const prefixSchedule = reconstructPrefix(reachBits, prefixBreak, stGL, stGR, stTL, stTR,
+        transStart, transChoice, transSucc, posOf, ticks, coolL, coolR);
+      if (prefixBreak === 0) {
+        // Nothing could ever move: the reference boundary is the start state.
+        prefixSchedule.length = 0;
+      }
+      const hint = diagnoseBreak(prefixBreak, ticks, power, reachBits, stGL, stGR);
+      return {
+        ok: false, status: 'prefix-infeasible', breakTick: prefixBreak,
+        reachableBefore, breakHint: hint,
+        schedule: prefixSchedule, totals: summarize(prefixSchedule), reference: true,
+        message: `第 ${prefixBreak + 1} 拍（索引 ${prefixBreak}）起没有任何可延续的前缀。`,
+        N, power, stateCount: S
+      };
+    }
+
+    // ---------- backward DP ----------
+    const arg = new Uint8Array(N * S).fill(255);
+    const primEnc = new Float64Array(16);
+    const layerStates = new Int32Array(V);
+    let fNext = new Float64Array(S).fill(Infinity);
+    let fCur = new Float64Array(S).fill(Infinity);
+    for (let vi = 0; vi < V; vi++) {
+      const s = validArr[vi];
+      if (stGL[s] === 0 && stGR[s] === 0 && stTL[s] <= tailL && stTR[s] <= tailR) fNext[s] = 0;
+    }
+
+    for (let t = N - 1; t >= 0; t--) {
+      const tk = ticks[t];
+      const tgtL = tk.target[0], tgtR = tk.target[1];
+      const wL = tk.weight[0], wR = tk.weight[1];
+      const lockL = tk.lock[0], lockR = tk.lock[1];
+      for (let code = 0; code < 16; code++) {
+        const nL = code >> 2, nR = code & 3;
+        if (!codeValid[code] ||
+            (lockL !== null && nL !== lockL) ||
+            (lockR !== null && nR !== lockR)) {
+          primEnc[code] = Infinity;
+          continue;
+        }
+        primEnc[code] = (wL * Math.abs(nL - tgtL) + wR * Math.abs(nR - tgtR)) * BIG;
+      }
+      const base = t * S;
+      // layer(t) = states reachable after t ticks; layer(0) = {0}
+      const n = t === 0 ? 1 : readBits(reachBits[t - 1], layerStates);
+      if (t === 0) layerStates[0] = 0;
+      for (let li = 0; li < n; li++) {
+        const s = layerStates[li];
+        const vi = posOf[s];
+        let best = Infinity, bestC = 255;
+        for (let k = transStart[vi], ke = transStart[vi + 1]; k < ke; k++) {
+          const c = transChoice[k];
+          const pc = primEnc[c];
+          if (pc === Infinity) continue;
+          const v = pc + fNext[transSucc[k]] + transSec[k];
+          if (v < best || (v === best && c < bestC)) { best = v; bestC = c; }
+        }
+        fCur[s] = best;
+        arg[base + s] = bestC;
+      }
+      const fTmp = fNext; fNext = fCur; fCur = fTmp;
+    }
+
+    const rootCost = fNext[0];
+    if (!(rootCost < Infinity)) {
+      return tailFailure(N, power, S, ticks, coolL, coolR, tailL, tailR, TL, TR, V, validArr,
+        stGL, stGR, stTL, stTR, transStart, transChoice, transSucc, reachBits, posOf,
+        codeValid, arg);
+    }
+
+    // ---------- reconstruct (smallest code among optimal continuations) ----------
+    const schedule = [];
+    let state = 0;
+    let prevL = 0, prevR = 0;
+    let sumDev = 0, sumShift = 0, maxTL = 0, maxTR = 0;
+    for (let t = 0; t < N; t++) {
+      const c = arg[t * S + state];
+      if (c === 255) throw new Error('internal: no transition at tick ' + t);
+      const nL = c >> 2, nR = c & 3;
+      const ntL = Math.max(0, stTL[state] - coolL) + nL * nL;
+      const ntR = Math.max(0, stTR[state] - coolR) + nR * nR;
+      const row = rowFrom(t, c, prevL, prevR, ticks[t], ntL, ntR);
+      sumDev += row.devL + row.devR;
+      sumShift += row.shiftL + row.shiftR;
+      if (ntL > maxTL) maxTL = ntL;
+      if (ntR > maxTR) maxTR = ntR;
+      schedule.push(row);
+      prevL = nL; prevR = nR;
+      state = c * TL * TR + ntL * TR + ntR;
+    }
+
+    return {
+      ok: true, status: 'optimal',
+      message: '已找到精确最优方案。',
+      N, power, stateCount: S,
+      totals: {
+        deviation: sumDev,
+        shifts: sumShift,
+        maxTempL: maxTL, maxTempR: maxTR,
+        endTempL: schedule[N - 1].tempL,
+        endTempR: schedule[N - 1].tempR,
+        endGearL: schedule[N - 1].gearL,
+        endGearR: schedule[N - 1].gearR
+      },
+      schedule,
+      costEncoded: rootCost
+    };
+  }
+
+  /* ---------- helpers ---------- */
+
+  function readBits(bits, out) {
+    let n = 0;
+    for (let b = 0, len = bits.length; b < len; b++) {
+      let m = bits[b];
+      while (m) {
+        const low = m & -m;
+        out[n++] = (b << 3) + (31 - Math.clz32(low));
+        m ^= low;
+      }
+    }
+    return n;
+  }
+
+  function rowFrom(t, code, prevL, prevR, tk, ntL, ntR) {
+    const nL = code >> 2, nR = code & 3;
+    return {
+      t,
+      targetL: tk.target[0], targetR: tk.target[1],
+      weightL: tk.weight[0], weightR: tk.weight[1],
+      lockL: tk.lock[0], lockR: tk.lock[1],
+      gearL: nL, gearR: nR,
+      tempL: ntL, tempR: ntR,
+      shiftL: nL !== prevL ? 1 : 0,
+      shiftR: nR !== prevR ? 1 : 0,
+      devL: tk.weight[0] * Math.abs(nL - tk.target[0]),
+      devR: tk.weight[1] * Math.abs(nR - tk.target[1])
+    };
+  }
+
+  /* Prefix path: greedy forward, smallest code whose successor is reachable
+   * at the next tick. reachBits[k] holds the reachable set after k+1 ticks. */
+  function reconstructPrefix(reachBits, last, stGL, stGR, stTL, stTR,
+    transStart, transChoice, transSucc, posOf, ticks, coolL, coolR) {
+    const out = [];
+    let state = 0, prevL = 0, prevR = 0;
+    for (let t = 0; t < last; t++) {
+      const tk = ticks[t];
+      let chosen = -1, nextState = state, ntL = stTL[state], ntR = stTR[state];
+      const vi = posOf[state];
+      for (let k = transStart[vi], ke = transStart[vi + 1]; k < ke; k++) {
+        const c = transChoice[k];
+        const nL = c >> 2, nR = c & 3;
+        if (tk.lock[0] !== null && nL !== tk.lock[0]) continue;
+        if (tk.lock[1] !== null && nR !== tk.lock[1]) continue;
+        const su = transSucc[k];
+        if (!((reachBits[t][su >> 3] >> (su & 7)) & 1)) continue;
+        chosen = c; nextState = su;
+        ntL = Math.max(0, stTL[state] - coolL) + nL * nL;
+        ntR = Math.max(0, stTR[state] - coolR) + nR * nR;
+        break;
+      }
+      if (chosen < 0) break; // defensive; should not happen
+      out.push(rowFrom(t, chosen, prevL, prevR, tk, ntL, ntR));
+      prevL = chosen >> 2; prevR = chosen & 3;
+      state = nextState;
+    }
+    return out;
+  }
+
+  /* Why did tick t have no continuation? */
+  function diagnoseBreak(t, ticks, power, reachBits, stGL, stGR) {
+    const tk = ticks[t];
+    const lockL = tk.lock[0], lockR = tk.lock[1];
+    const detail = { lockL, lockR, power, tick: t };
+    if (lockL !== null && lockR !== null && lockL + lockR > power) return { reason: 'lock-power', detail };
+    if (lockL !== null && lockL > power) return { reason: 'lock-power', detail };
+    if (lockR !== null && lockR > power) return { reason: 'lock-power', detail };
+    const states = [];
+    if (t === 0) states.push(0);
+    else {
+      const bits = reachBits[t - 1];
+      for (let b = 0; b < bits.length; b++) {
+        let m = bits[b];
+        while (m) {
+          const low = m & -m;
+          states.push((b << 3) + (31 - Math.clz32(low)));
+          m ^= low;
+        }
+      }
+    }
+    const gearsL = new Set(), gearsR = new Set();
+    for (const s of states) { gearsL.add(stGL[s]); gearsR.add(stGR[s]); }
+    detail.reachableGearL = [...gearsL].sort();
+    detail.reachableGearR = [...gearsR].sort();
+    let anyStep = false;
+    for (const gL of gearsL) {
+      if (lockL !== null && Math.abs(gL - lockL) > 1) continue;
+      for (const gR of gearsR) {
+        if (lockR !== null && Math.abs(gR - lockR) > 1) continue;
+        if (gL + gR > power) continue;
+        anyStep = true;
+      }
+    }
+    if (!anyStep) {
+      if (lockL !== null || lockR !== null) return { reason: 'lock-step', detail };
+      return { reason: 'step', detail };
+    }
+    return { reason: 'heat', detail };
+  }
+
+  /* Tail-condition failure: prefix-wise feasible but no full plan ends at
+   * gear 0/0 within the tail caps. Report the closest reachable end
+   * temperatures (end gears still 0) and a reference schedule reaching them. */
+  function tailFailure(N, power, S, ticks, coolL, coolR, tailL, tailR, TL, TR, V, validArr,
+    stGL, stGR, stTL, stTR, transStart, transChoice, transSucc, reachBits, posOf,
+    codeValid, arg) {
+    const PEN = 1e6;
+    let fA = new Float64Array(S).fill(Infinity);
+    let fB = new Float64Array(S).fill(Infinity);
+    for (let vi = 0; vi < V; vi++) {
+      const s = validArr[vi];
+      if (stGL[s] !== 0 || stGR[s] !== 0) continue;
+      const overL = stTL[s] > tailL ? 1 : 0;
+      const overR = stTR[s] > tailR ? 1 : 0;
+      const excess = Math.max(0, stTL[s] - tailL) + Math.max(0, stTR[s] - tailR);
+      fA[s] = (overL + overR) * PEN + excess;
+    }
+    const allowedArr = new Uint8Array(16);
+    const layerStates = new Int32Array(V);
+    for (let t = N - 1; t >= 0; t--) {
+      const tk = ticks[t];
+      const lockL = tk.lock[0], lockR = tk.lock[1];
+      for (let code = 0; code < 16; code++) {
+        const nL = code >> 2, nR = code & 3;
+        allowedArr[code] = (!codeValid[code] ||
+          (lockL !== null && nL !== lockL) ||
+          (lockR !== null && nR !== lockR)) ? 0 : 1;
+      }
+      const base = t * S;
+      const n = t === 0 ? 1 : readBits(reachBits[t - 1], layerStates);
+      if (t === 0) layerStates[0] = 0;
+      for (let li = 0; li < n; li++) {
+        const s = layerStates[li];
+        const vi = posOf[s];
+        let best = Infinity, bestC = 255;
+        for (let k = transStart[vi], ke = transStart[vi + 1]; k < ke; k++) {
+          const c = transChoice[k];
+          if (!allowedArr[c]) continue;
+          const v = fA[transSucc[k]];
+          if (v < best || (v === best && c < bestC)) { best = v; bestC = c; }
+        }
+        fB[s] = best;
+        arg[base + s] = bestC;
+      }
+      const tmp = fA; fA = fB; fB = tmp;
+    }
+    if (!(fA[0] < Infinity)) {
+      return {
+        ok: false, status: 'tail-infeasible', tailReason: 'zero-unreachable',
+        message: '前缀逐拍可行，但末拍无法同时落到两侧 0 挡（锁挡或换挡步进限制）。',
+        N, power, stateCount: S
+      };
+    }
+
+    let state = 0, prevL = 0, prevR = 0;
+    const schedule = [];
+    for (let t = 0; t < N; t++) {
+      const c = arg[t * S + state];
+      const nL = c >> 2, nR = c & 3;
+      const ntL = Math.max(0, stTL[state] - coolL) + nL * nL;
+      const ntR = Math.max(0, stTR[state] - coolR) + nR * nR;
+      schedule.push(rowFrom(t, c, prevL, prevR, ticks[t], ntL, ntR));
+      prevL = nL; prevR = nR;
+      state = c * TL * TR + ntL * TR + ntR;
+    }
+    const endL = stTL[state], endR = stTR[state];
+    let firstOver = -1;
+    for (let i = 0; i < schedule.length; i++) {
+      if (schedule[i].tempL > tailL || schedule[i].tempR > tailR) { firstOver = i; break; }
+    }
+    return {
+      ok: false, status: 'tail-infeasible', tailReason: 'tail-cap',
+      tailHint: {
+        endL, endR, capL: tailL, capR: tailR,
+        overL: Math.max(0, endL - tailL), overR: Math.max(0, endR - tailR),
+        firstOver
+      },
+      schedule, totals: summarize(schedule), reference: true,
+      message: `前缀逐拍可行，末拍也能落到两侧 0 挡，但尾温仍为 左 ${endL}° / 右 ${endR}°，` +
+        `超过尾热上限 ${tailL}° / ${tailR}°。`,
+      N, power, stateCount: S
+    };
+  }
+
+  function summarize(schedule) {
+    if (!schedule || schedule.length === 0) {
+      return {
+        deviation: 0, shifts: 0, maxTempL: 0, maxTempR: 0,
+        endTempL: 0, endTempR: 0, endGearL: 0, endGearR: 0, empty: true
+      };
+    }
+    let dev = 0, shifts = 0, maxTL = 0, maxTR = 0;
+    for (const s of schedule) {
+      dev += s.devL + s.devR;
+      shifts += s.shiftL + s.shiftR;
+      if (s.tempL > maxTL) maxTL = s.tempL;
+      if (s.tempR > maxTR) maxTR = s.tempR;
+    }
+    const last = schedule[schedule.length - 1];
+    return {
+      deviation: dev, shifts, maxTempL: maxTL, maxTempR: maxTR,
+      endTempL: last.tempL, endTempR: last.tempR,
+      endGearL: last.gearL, endGearR: last.gearR
+    };
+  }
+
+  return { solve, validate, MAX_TICKS };
+});
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  const S = window.HapticSolver;
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clampInt = (v, lo, hi, dflt) => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && n >= lo && n <= hi ? n : dflt;
+  };
+  const SPEED_MS = { 0.25: 80, 1: 20, 4: 5 }; // one tick = 20ms of haptic time
+
+  // ---------------------------------------------------------------- sample data
+  // The 5-tick sample mirrors samples/haptic-duty.json in the repository.
+  const SAMPLE_SMALL = {
+    rules: '两侧按左、右顺序。热限、冷却、尾热限 0..24 整数，尾热限不大于热限；供电 0..6 整数。目标 0..3，权重 0..255，null 表示不锁。每侧与上拍挡位不同计一次换挡，首拍与初始 0 挡比较。',
+    power: 4, cool: [2, 2], heatCap: [12, 12], tailCap: [4, 4],
+    ticks: [
+      { target: [0, 1], weight: [1, 2], lock: [null, null] },
+      { target: [2, 1], weight: [5, 3], lock: [2, null] },
+      { target: [1, 2], weight: [2, 4], lock: [null, null] },
+      { target: [1, 0], weight: [2, 1], lock: [null, null] },
+      { target: [0, 0], weight: [1, 1], lock: [null, null] }
+    ]
+  };
+
+  function practiceModel(n) {
+    let s = 0x5eed1234 >>> 0;
+    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const patterns = [[3, 1], [2, 2], [3, 0], [2, 1], [1, 1], [0, 2], [2, 1], [3, 1], [2, 0], [1, 1], [1, 2], [2, 2]];
+    const ticks = [];
+    const seg = 20, activeLen = 12;
+    let k = 0;
+    while (ticks.length < n) {
+      const p = patterns[k % patterns.length];
+      for (let j = 0; j < seg && ticks.length < n; j++) {
+        const on = j < activeLen;
+        let tl = on ? p[0] : 0, tr = on ? p[1] : 0;
+        let wl = on ? 60 + Math.floor(r() * 80) : 10 + Math.floor(r() * 20);
+        let wr = on ? 60 + Math.floor(r() * 80) : 10 + Math.floor(r() * 20);
+        let lock = [null, null];
+        if (on && j === 0 && k % 3 === 2) lock[0] = 1;
+        if (ticks.length >= n - 8) { tl = 0; tr = 0; lock = [null, null]; wl = wr = 10; }
+        ticks.push({ target: [tl, tr], weight: [wl, wr], lock });
+      }
+      k++;
+    }
+    return {
+      rules: '练习片段：强震段与间歇交替，每 3 个强震段的第 1 拍锁左 1 挡，末 8 拍归零。',
+      power: 4, cool: [2, 2], heatCap: [12, 12], tailCap: [4, 4], ticks
+    };
+  }
+
+  // ---------------------------------------------------------------- app state
+  const state = {
+    base: null,          // imported/reset model
+    model: null,         // current model (edits applied)
+    result: null,        // solver result for model
+    sel: 0,              // selected tick
+    play: null,          // { raf, start, speed }
+    playPos: 0,
+    ovTableOpen: false,
+    exportFmt: 'csv',
+    exportText: '',
+    dirty: false
+  };
+
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Reference schedules for infeasible runs can cover fewer ticks than the
+  // model; never index past their end.
+  const rowAt = (res, t) => (res && res.schedule && t >= 0 && t < res.schedule.length ? res.schedule[t] : null);
+  const nTicks = () => (state.model ? state.model.ticks.length : 0);
+
+  // ---------------------------------------------------------------- persistence
+  const STORE_KEY = 'haptic-duty-conformer/v1';
+  function saveLocal() {
+    try {
+      if (!state.model) return;
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        model: state.model,
+        base: state.dirty ? state.base : null,
+        sel: state.sel
+      }));
+    } catch (e) { /* private mode / blocked storage */ }
+  }
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || !o.model || !Array.isArray(o.model.ticks)) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+  function clearLocal() {
+    try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
+  }
+
+  // ---------------------------------------------------------------- helpers
+  function gearSq(g) { return g * g; }
+
+  function describeBreak(res) {
+    const t = res.breakTick;
+    const h = res.breakHint || {};
+    const d = h.detail || {};
+    const tickNo = t + 1;
+    const side = (i) => (i === 0 ? '左' : '右');
+    if (h.reason === 'lock-power') {
+      return {
+        title: `从第 ${tickNo} 拍起没有可延续的前缀`,
+        body: `这一拍的锁挡本身超出供电：左 ${d.lockL === null ? '自由' : d.lockL} + 右 ${d.lockR === null ? '自由' : d.lockR}，供电上限只有 ${d.power}。`,
+        fix: '把这一拍某侧的锁挡调低或解除，或提高供电上限。'
+      };
+    }
+    if (h.reason === 'lock-step') {
+      const gl = (d.lockL === null ? '自由' : d.lockL);
+      const gr = (d.lockR === null ? '自由' : d.lockR);
+      return {
+        title: `从第 ${tickNo} 拍起没有可延续的前缀`,
+        body: `换挡步长限制：前几拍能到达的挡位为左 ${(d.reachableGearL || []).join('/')}、右 ${(d.reachableGearR || []).join('/')}，而这一拍锁到左 ${gl}、右 ${gr}，相差超过 1 挡。`,
+        fix: '把锁挡改成相邻挡位，或提前一两拍让挡位靠过去。'
+      };
+    }
+    if (h.reason === 'heat') {
+      return {
+        title: `从第 ${tickNo} 拍起没有可延续的前缀`,
+        body: `换挡与供电都能满足，但温度越限：无论前面怎么选，这一拍加挡后至少有一侧超过热限。`,
+        fix: '降低这一拍的目标/锁挡，或提高热限 / 冷却值。'
+      };
+    }
+    if (h.reason === 'step') {
+      return {
+        title: `从第 ${tickNo} 拍起没有可延续的前缀`,
+        body: '这一拍没有任何挡位能从前一拍靠一步换挡到达。',
+        fix: '检查这一拍的锁挡和前一拍的目标。'
+      };
+    }
+    return {
+      title: `从第 ${tickNo} 拍起没有可延续的前缀`,
+      body: '逐拍约束本身已经接不下去。',
+      fix: '检查这一拍的目标与锁挡。'
+    };
+  }
+
+  // ---------------------------------------------------------------- rules + params
+  function renderRulesNote() {
+    const note = $('rulesNote');
+    if (!note) return;
+    const rules = state.model && state.model.rules;
+    note.textContent = rules ? '数据说明：' + rules : '';
+    note.hidden = !rules;
+  }
+
+  function renderRules() {
+    if (!state.model) return;
+    const m = state.model;
+    const tickNo = nTicks();
+    $('rulesStrip').innerHTML =
+      `<span><b>供电</b> 左+右 ≤ <span class="chip">${m.power}</span></span>` +
+      `<span><b>冷却</b> L <span class="chip">${m.cool[0]}</span> R <span class="chip">${m.cool[1]}</span></span>` +
+      `<span><b>热限</b> L <span class="chip">${m.heatCap[0]}</span> R <span class="chip">${m.heatCap[1]}</span></span>` +
+      `<span><b>尾热限</b> L <span class="chip">${m.tailCap[0]}</span> R <span class="chip">${m.tailCap[1]}</span></span>` +
+      `<span><b>长度</b> <span class="chip">${tickNo}</span> 拍 · ${(tickNo * 20 / 1000).toFixed(2)} 秒</span>` +
+      `<span><b>权重目标</b> ① 偏差 ② 换挡 ③ 逐拍左→右</span>`;
+    renderRulesNote();
+  }
+
+  function writeSettingsInputs() {
+    const m = state.model;
+    if (!m) return;
+    $('pPower').value = m.power;
+    $('pCoolL').value = m.cool[0]; $('pCoolR').value = m.cool[1];
+    $('pCapL').value = m.heatCap[0]; $('pCapR').value = m.heatCap[1];
+    $('pTailL').value = m.tailCap[0]; $('pTailR').value = m.tailCap[1];
+  }
+
+  /* Validate a settings edit before applying it, so a half-typed or
+   * contradictory value can never leave the page without a solution. */
+  function applySettingsInputs() {
+    const m = state.model;
+    if (!m) return;
+    const next = {
+      power: clampInt($('pPower').value, 0, 6, m.power),
+      cool: [clampInt($('pCoolL').value, 0, 24, m.cool[0]), clampInt($('pCoolR').value, 0, 24, m.cool[1])],
+      heatCap: [clampInt($('pCapL').value, 0, 24, m.heatCap[0]), clampInt($('pCapR').value, 0, 24, m.heatCap[1])],
+      tailCap: [clampInt($('pTailL').value, 0, 24, m.tailCap[0]), clampInt($('pTailR').value, 0, 24, m.tailCap[1])]
+    };
+    const candidate = Object.assign({}, m, next);
+    const errs = S.validate(candidate);
+    const errBox = $('settingsErr');
+    if (errs.length) {
+      errBox.hidden = false;
+      errBox.innerHTML = '参数不生效：<ul>' + errs.map((e) => `<li>${esc(e)}</li>`).join('') + '</ul>';
+      writeSettingsInputs();
+      return;
+    }
+    errBox.hidden = true;
+    Object.assign(m, next);
+    writeSettingsInputs();
+    markDirty();
+    resolveAndRender();
+  }
+
+  // ---------------------------------------------------------------- geometry
+  // Charts are laid out in CSS pixels: the SVG viewBox width equals the
+  // container's measured width, so text and mark sizes stay literal.
+  function chartWidth(host) {
+    const w = host.clientWidth || host.getBoundingClientRect().width || 720;
+    return Math.max(280, Math.round(w));
+  }
+
+  function buildSeries(res, N) {
+    const sch = res.schedule || [];
+    const tgtL = new Array(N), tgtR = new Array(N);
+    const gL = new Array(N), gR = new Array(N);
+    const teL = new Array(N), teR = new Array(N);
+    const lockL = new Array(N), lockR = new Array(N);
+    for (let t = 0; t < N; t++) {
+      const tk = state.model.ticks[t];
+      tgtL[t] = tk.target[0]; tgtR[t] = tk.target[1];
+      lockL[t] = tk.lock[0]; lockR[t] = tk.lock[1];
+      const row = sch[t];
+      gL[t] = row ? row.gearL : 0;
+      gR[t] = row ? row.gearR : 0;
+      teL[t] = row ? row.tempL : 0;
+      teR[t] = row ? row.tempR : 0;
+    }
+    return { tgtL, tgtR, gL, gR, teL, teR, lockL, lockR };
+  }
+
+  function laneLabel(text, x, y) {
+    return `<text x="${x}" y="${y}" text-anchor="end" style="font-size:10px;fill:var(--ink-3)">${text}</text>`;
+  }
+
+  /* ---------- overview: whole run, one column per tick (or per bucket) ---------- */
+  function renderOverview() {
+    const host = $('overview');
+    const m = state.model, res = state.result;
+    if (!m || !res) { host.innerHTML = ''; return; }
+    const N = nTicks();
+    const ser = buildSeries(res, N);
+    const W = chartWidth(host);
+    const padL = 26, padR = 12, padTop = 8;
+    const laneH = 30, laneGap = 8, tempGap = 14, tempH = 62, axisH = 20;
+    const laneTop = (lane) => padTop + lane * (laneH + laneGap);
+    const tempTop = padTop + 2 * laneH + laneGap + tempGap;
+    const tempBase = tempTop + tempH;
+    const H = tempBase + axisH;
+    const x0 = padL, x1 = W - padR;
+    const plotW = x1 - x0;
+    const targetColPx = 4.5;
+    const bucket = Math.max(1, Math.ceil(N / Math.max(1, Math.floor(plotW / targetColPx))));
+    const cols = Math.ceil(N / bucket);
+    const step = plotW / cols;
+    const bw = Math.max(1.2, Math.min(28, step - (step > 6 ? 1.6 : 0.8)));
+    const xFor = (col) => x0 + (col + 0.5) * step;
+    const tempScale = Math.max(m.heatCap[0], m.heatCap[1], 1);
+    const tempY = (v) => tempBase - (Math.min(v, tempScale) / tempScale) * tempH;
+    const P = [];
+
+    P.push(`<svg class="ruler" viewBox="0 0 ${W} ${H}" role="img" aria-label="全片挡位与温度概览">`);
+    for (let lane = 0; lane < 2; lane++) {
+      const ly = laneTop(lane);
+      P.push(`<rect x="${x0}" y="${ly}" width="${plotW}" height="${laneH}" rx="4" fill="var(--surface-sunken)"/>`);
+      P.push(laneLabel(lane === 0 ? '左' : '右', x0 - 7, ly + laneH / 2 + 3.5));
+      for (let g = 1; g <= 3; g++) {
+        const gy = ly + laneH - 3 - (g / 3) * (laneH - 7);
+        P.push(`<line x1="${x0}" x2="${x1}" y1="${gy}" y2="${gy}" stroke="var(--grid)" stroke-width="1"/>`);
+      }
+    }
+    P.push(`<rect x="${x0}" y="${tempTop}" width="${plotW}" height="${tempH}" rx="4" fill="var(--surface-sunken)" opacity=".7"/>`);
+    P.push(laneLabel('温', x0 - 7, tempTop + 10));
+    P.push(`<text x="${x0 - 7}" y="${tempBase}" text-anchor="end" style="font-size:9px;fill:var(--ink-3)">0</text>`);
+    P.push(`<text x="${x0 - 7}" y="${tempTop + 2}" text-anchor="end" style="font-size:9px;fill:var(--ink-3)">${tempScale}</text>`);
+
+    // columns
+    for (let c = 0; c < cols; c++) {
+      const t0 = c * bucket, t1 = Math.min(N, t0 + bucket);
+      let maxGL = 0, maxGR = 0, maxTL = 0, maxTR = 0, maxTgtL = 0, maxTgtR = 0, anyLockL = false, anyLockR = false;
+      for (let t = t0; t < t1; t++) {
+        maxGL = Math.max(maxGL, ser.gL[t]); maxGR = Math.max(maxGR, ser.gR[t]);
+        maxTL = Math.max(maxTL, ser.teL[t]); maxTR = Math.max(maxTR, ser.teR[t]);
+        maxTgtL = Math.max(maxTgtL, ser.tgtL[t]); maxTgtR = Math.max(maxTgtR, ser.tgtR[t]);
+        if (ser.lockL[t] !== null) anyLockL = true;
+        if (ser.lockR[t] !== null) anyLockR = true;
+      }
+      const x = xFor(c) - bw / 2;
+      const laneX = (lane, g, target, color) => {
+        const ly = laneTop(lane), inner = laneH - 7, base = ly + laneH - 3;
+        if (g > 0) {
+          const h = Math.max(2, (g / 3) * inner);
+          P.push(`<rect x="${x}" y="${base - h}" width="${bw}" height="${h}" rx="${bw > 4 ? 1.5 : 0}" fill="${color}"/>`);
+        }
+        if (target > 0) {
+          const ty = base - (target / 3) * inner;
+          P.push(`<line x1="${x}" x2="${x + bw}" y1="${ty}" y2="${ty}" stroke="${color}" stroke-opacity=".55" stroke-width="${bw > 5 ? 2 : 1.2}"/>`);
+        }
+        if ((lane === 0 ? anyLockL : anyLockR) && bucket === 1) {
+          P.push(`<rect x="${xFor(c) - 2}" y="${ly + 1.5}" width="4" height="2.5" rx="1" fill="var(--ink)"/>`);
+        }
+      };
+      laneX(0, maxGL, maxTgtL, 'var(--left)');
+      laneX(1, maxGR, maxTgtR, 'var(--right)');
+    }
+
+    // temperature: max per column, step-ish area
+    const tempPts = (side) => {
+      const pts = [];
+      for (let c = 0; c < cols; c++) {
+        let v = 0;
+        const t0 = c * bucket, t1 = Math.min(N, t0 + bucket);
+        for (let t = t0; t < t1; t++) v = Math.max(v, side === 0 ? ser.teL[t] : ser.teR[t]);
+        pts.push([xFor(c), tempY(v)]);
+      }
+      return pts;
+    };
+    const pathOf = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const areaOf = (pts) => `${pathOf(pts)} L${xFor(cols - 1).toFixed(1)},${tempBase} L${xFor(0).toFixed(1)},${tempBase} Z`;
+    const pL = tempPts(0), pR = tempPts(1);
+    P.push(`<path d="${areaOf(pL)}" fill="var(--left)" fill-opacity=".12"/>`);
+    P.push(`<path d="${areaOf(pR)}" fill="var(--right)" fill-opacity=".1"/>`);
+    for (const side of [0, 1]) {
+      const cap = m.heatCap[side], tail = m.tailCap[side];
+      P.push(`<line x1="${x0}" x2="${x1}" y1="${tempY(cap)}" y2="${tempY(cap)}" stroke="${side === 0 ? 'var(--left)' : 'var(--right)'}" stroke-opacity=".55" stroke-dasharray="5 3" stroke-width="1"/>`);
+      if (tail !== cap) {
+        P.push(`<line x1="${x0}" x2="${x1}" y1="${tempY(tail)}" y2="${tempY(tail)}" stroke="var(--ink-3)" stroke-opacity=".6" stroke-dasharray="2 3" stroke-width="1"/>`);
+      }
+    }
+    P.push(`<path d="${pathOf(pL)}" fill="none" stroke="var(--left)" stroke-width="1.6" stroke-linejoin="round"/>`);
+    P.push(`<path d="${pathOf(pR)}" fill="none" stroke="var(--right)" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round"/>`);
+    P.push(`<line x1="${x0}" x2="${x1}" y1="${tempBase}" y2="${tempBase}" stroke="var(--line-strong)" stroke-width="1"/>`);
+
+    // x axis
+    const labelCount = Math.max(2, Math.min(10, Math.floor(plotW / 68)));
+    const labelCols = new Set();
+    for (let i = 0; i <= labelCount; i++) labelCols.add(Math.round((i / labelCount) * (cols - 1)));
+    const axisY = tempBase + 14;
+    for (const c of labelCols) {
+      const x = xFor(c);
+      const t = c * bucket;
+      P.push(`<line x1="${x}" x2="${x}" y1="${tempBase}" y2="${tempBase + 3}" stroke="var(--line-strong)" stroke-width="1"/>`);
+      P.push(`<text x="${x}" y="${axisY}" text-anchor="middle" style="font-size:9.5px">${t + 1}</text>`);
+    }
+    P.push(`<text x="${x1}" y="${axisY}" text-anchor="end" style="font-size:9px;fill:var(--ink-3)">拍</text>`);
+
+    // prefix break marker
+    if (res.status === 'prefix-infeasible' && res.breakTick < N) {
+      const bx = x0 + Math.floor(res.breakTick / bucket) * step;
+      P.push(`<line x1="${bx.toFixed(1)}" x2="${bx.toFixed(1)}" y1="${padTop - 2}" y2="${tempBase}" stroke="var(--bad)" stroke-width="1.4" stroke-dasharray="3 3"/>`);
+      P.push(`<text x="${(bx + 3).toFixed(1)}" y="${padTop + 8}" style="font-size:9.5px;fill:var(--bad)">断点 ${res.breakTick + 1}</text>`);
+    }
+    // selection + hit layer
+    P.push(`<rect id="ovSel" x="0" y="${padTop - 2}" width="${Math.max(2, bw + 2)}" height="${tempBase - padTop + 2}" rx="1" fill="var(--ink)" fill-opacity=".05" stroke="var(--ink)" stroke-width="1.1" visibility="hidden"/>`);
+    P.push(`<rect id="ovHit" x="${x0}" y="${padTop - 2}" width="${plotW}" height="${tempBase - padTop + 6}" fill="transparent" style="cursor:pointer"/>`);
+    P.push('</svg>');
+    host.innerHTML = `<div class="chart-shell">${P.join('')}<div class="chart-tip" id="ovTip"></div></div>`;
+    const tip = $('ovTip');
+    const selRect = $('ovSel');
+    const svg = host.querySelector('svg');
+    state.ovGeom = { bucket, cols, xFor, x0, x1, W, step, bw, padTop, tempBase };
+    const showSel = () => {
+      const c0 = Math.floor(state.sel / bucket);
+      selRect.setAttribute('x', (xFor(c0) - bw / 2 - 1).toFixed(1));
+      selRect.setAttribute('width', (bw + 2).toFixed(1));
+      selRect.setAttribute('visibility', 'visible');
+    };
+    showSel();
+    const tipFor = (t) => {
+      const tk = m.ticks[t];
+      const row = rowAt(res, t);
+      const range = bucket > 1 ? `第 ${t + 1}–${Math.min(N, t + bucket)} 拍` : `第 ${t + 1} 拍`;
+      const lines = [range];
+      if (row) {
+        lines.push(`实际 ${row.gearL}/${row.gearR} · 目标 ${tk.target[0]}/${tk.target[1]}`);
+        lines.push(`温度 ${row.tempL}°/${row.tempR}°`);
+      } else {
+        lines.push(`目标 ${tk.target[0]}/${tk.target[1]} · 无方案`);
+      }
+      return lines.map(esc).join('<br>');
+    };
+    let hovered = null;
+    const locate = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const px = (ev.clientX - rect.left) / rect.width * W;
+      const col = Math.max(0, Math.min(cols - 1, Math.floor((px - x0) / step)));
+      return Math.min(N - 1, col * bucket);
+    };
+    svg.addEventListener('pointermove', (ev) => {
+      hovered = locate(ev);
+      tip.innerHTML = tipFor(hovered);
+      const hostRect = host.getBoundingClientRect();
+      tip.style.left = Math.max(70, Math.min(hostRect.width - 70, ev.clientX - hostRect.left)) + 'px';
+      tip.style.top = Math.max(26, ev.clientY - hostRect.top - 10) + 'px';
+      tip.classList.add('show');
+    });
+    svg.addEventListener('pointerleave', () => { tip.classList.remove('show'); hovered = null; });
+    svg.addEventListener('click', () => { if (hovered != null) selectTick(hovered, true); });
+
+    $('ovHint').textContent = bucket > 1 ? `${N} 拍 · 每列 ${bucket} 拍` : `${N} 拍 · 每拍一列`;
+    $('ovCaption').innerHTML = bucket > 1
+      ? `窄列合并 ${bucket} 拍，挡位与温度取该列最大值，目标线取最大值。点击跳到该列首拍。`
+      : '每拍一列。细横线是目标挡位，实心块是实际挡位，顶部小方块表示该拍锁挡。';
+    if (state.ovTableOpen) renderOverviewTable(ser);
+  }
+
+  /* ---------- detail: zoomed window around the selected tick ---------- */
+  function detailWindow() {
+    const N = nTicks();
+    if (N <= 40) return { start: 0, end: N - 1 };
+    const w = 40;
+    let start = state.sel - Math.floor(w / 2);
+    start = Math.max(0, Math.min(N - w, start));
+    return { start, end: Math.min(N - 1, start + w - 1) };
+  }
+
+  function renderDetail() {
+    const host = $('detail');
+    const m = state.model, res = state.result;
+    if (!m || !res) { host.innerHTML = ''; return; }
+    const ser = buildSeries(res, nTicks());
+    const N = nTicks();
+    const win = detailWindow();
+    const from = win.start, to = win.end;
+    const n = to - from + 1;
+    const W = chartWidth(host);
+    const padL = 30, padR = 14, padTop = 10;
+    const laneH = 36, laneGap = 10, tempGap = 14, tempH = 64, axisH = 20;
+    const laneTop = (lane) => padTop + lane * (laneH + laneGap);
+    const tempTop = padTop + 2 * laneH + laneGap + tempGap;
+    const tempBase = tempTop + tempH;
+    const H = tempBase + axisH;
+    const x0 = padL, x1 = W - padR;
+    const plotW = x1 - x0;
+    const step = plotW / n;
+    const bw = Math.max(2, Math.min(26, step - 3));
+    const inner = laneH - 9;
+    const tempScale = Math.max(m.heatCap[0], m.heatCap[1], 1);
+    const tempY = (v) => tempBase - (Math.min(v, tempScale) / tempScale) * tempH;
+    const P = [];
+
+    P.push(`<svg class="ruler" viewBox="0 0 ${W} ${H}" role="img" aria-label="逐拍放大的挡位与温度">`);
+    for (let lane = 0; lane < 2; lane++) {
+      const ly = laneTop(lane);
+      P.push(`<rect x="${x0}" y="${ly}" width="${plotW}" height="${laneH}" rx="4" fill="var(--surface-sunken)"/>`);
+      P.push(laneLabel(lane === 0 ? '左' : '右', x0 - 7, ly + laneH / 2 + 3.5));
+      for (let g = 1; g <= 3; g++) {
+        const gy = ly + laneH - 3 - (g / 3) * inner;
+        P.push(`<line x1="${x0}" x2="${x1}" y1="${gy}" y2="${gy}" stroke="var(--grid)" stroke-width="1"/>`);
+      }
+    }
+    P.push(`<rect x="${x0}" y="${tempTop}" width="${plotW}" height="${tempH}" rx="4" fill="var(--surface-sunken)" opacity=".7"/>`);
+    P.push(laneLabel('温', x0 - 7, tempTop + 10));
+    P.push(`<text x="${x0 - 7}" y="${tempBase}" text-anchor="end" style="font-size:9px;fill:var(--ink-3)">0</text>`);
+    P.push(`<text x="${x0 - 7}" y="${tempTop + 2}" text-anchor="end" style="font-size:9px;fill:var(--ink-3)">${tempScale}</text>`);
+    if (state.sel >= from && state.sel <= to) {
+      const xsel = x0 + (state.sel - from + 0.5) * step;
+      P.push(`<rect x="${(xsel - step / 2).toFixed(1)}" y="${padTop - 4}" width="${step.toFixed(1)}" height="${tempBase - padTop + 6}" fill="var(--ink)" fill-opacity=".055"/>`);
+    }
+    for (let t = from; t <= to; t++) {
+      const i = t - from;
+      const cx = x0 + (i + 0.5) * step;
+      const x = cx - bw / 2;
+      const tk = m.ticks[t];
+      const prevL = t > 0 && rowAt(res, t - 1) ? rowAt(res, t - 1).gearL : 0;
+      const prevR = t > 0 && rowAt(res, t - 1) ? rowAt(res, t - 1).gearR : 0;
+      const laneDraw = (lane, actual, target, prev, lock, color) => {
+        const ly = laneTop(lane), base = ly + laneH - 3;
+        if (i > 0 && prev !== actual) {
+          const yPrev = base - (prev / 3) * inner;
+          const yNow = base - (actual / 3) * inner;
+          P.push(`<line x1="${(cx - step / 2).toFixed(1)}" x2="${(cx - step / 2).toFixed(1)}" y1="${yPrev.toFixed(1)}" y2="${yNow.toFixed(1)}" stroke="${color}" stroke-opacity=".4" stroke-width="1"/>`);
+        }
+        if (actual > 0) {
+          const h = Math.max(2, (actual / 3) * inner);
+          P.push(`<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${bw > 6 ? 1.5 : 0}" fill="${color}"/>`);
+        }
+        const ty = base - (target / 3) * inner;
+        P.push(`<line x1="${x.toFixed(1)}" x2="${(x + bw).toFixed(1)}" y1="${ty.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${color}" stroke-opacity=".5" stroke-width="${bw > 8 ? 2 : 1.4}"/>`);
+        if (lock !== null) {
+          const ly2 = base - (lock / 3) * inner;
+          P.push(`<circle cx="${cx.toFixed(1)}" cy="${(ly2).toFixed(1)}" r="${bw > 10 ? 2.6 : 2}" fill="none" stroke="var(--ink)" stroke-width="1"/>`);
+        }
+      };
+      laneDraw(0, ser.gL[t], ser.tgtL[t], prevL, tk.lock[0], 'var(--left)');
+      laneDraw(1, ser.gR[t], ser.tgtR[t], prevR, tk.lock[1], 'var(--right)');
+    }
+    // temperature
+    const pts = (side) => {
+      const arr = [[x0, tempBase]];
+      for (let t = from; t <= to; t++) {
+        const v = side === 0 ? ser.teL[t] : ser.teR[t];
+        arr.push([x0 + (t - from + 0.5) * step, tempY(v)]);
+      }
+      arr.push([x1, tempBase]);
+      return arr;
+    };
+    const linePts = (side) => {
+      const arr = [];
+      for (let t = from; t <= to; t++) {
+        const v = side === 0 ? ser.teL[t] : ser.teR[t];
+        arr.push([x0 + (t - from + 0.5) * step, tempY(v)]);
+      }
+      return arr;
+    };
+    const pathOf = (arr) => arr.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const pLa = pts(0), pRa = pts(1);
+    P.push(`<path d="${pathOf(pLa)} Z" fill="var(--left)" fill-opacity=".12"/>`);
+    P.push(`<path d="${pathOf(pRa)} Z" fill="var(--right)" fill-opacity=".1"/>`);
+    for (const side of [0, 1]) {
+      const cap = m.heatCap[side], tail = m.tailCap[side];
+      P.push(`<line x1="${x0}" x2="${x1}" y1="${tempY(cap)}" y2="${tempY(cap)}" stroke="${side === 0 ? 'var(--left)' : 'var(--right)'}" stroke-opacity=".55" stroke-dasharray="5 3" stroke-width="1"/>`);
+      P.push(`<line x1="${x0}" x2="${x1}" y1="${tempY(tail)}" y2="${tempY(tail)}" stroke="var(--ink-3)" stroke-opacity=".6" stroke-dasharray="2 3" stroke-width="1"/>`);
+    }
+    P.push(`<path d="${pathOf(linePts(0))}" fill="none" stroke="var(--left)" stroke-width="1.7" stroke-linejoin="round"/>`);
+    P.push(`<path d="${pathOf(linePts(1))}" fill="none" stroke="var(--right)" stroke-width="1.7" stroke-dasharray="3 2" stroke-linejoin="round"/>`);
+    P.push(`<line x1="${x0}" x2="${x1}" y1="${tempBase}" y2="${tempBase}" stroke="var(--line-strong)" stroke-width="1"/>`);
+    // end temp labels
+    P.push(`<text x="${x1}" y="${(tempY(ser.teL[to]) - 4).toFixed(1)}" text-anchor="end" style="font-size:9.5px;fill:var(--left)">${ser.teL[to]}°</text>`);
+    P.push(`<text x="${x1}" y="${(tempY(ser.teR[to]) + 11).toFixed(1)}" text-anchor="end" style="font-size:9.5px;fill:var(--right)">${ser.teR[to]}°</text>`);
+
+    // x labels
+    const every = Math.max(1, Math.ceil(46 / step));
+    const axisY = tempBase + 14;
+    for (let t = from; t <= to; t++) {
+      const show = (t - from) % every === 0 || t === state.sel;
+      if (!show) continue;
+      const x = x0 + (t - from + 0.5) * step;
+      P.push(`<text x="${x.toFixed(1)}" y="${axisY}" text-anchor="middle" style="font-size:9.5px${t === state.sel ? ';font-weight:600;fill:var(--ink)' : ''}">${t + 1}</text>`);
+    }
+    if (res.status === 'prefix-infeasible' && res.breakTick >= from && res.breakTick <= to) {
+      const bx = x0 + (res.breakTick - from + 0.5) * step;
+      P.push(`<line x1="${bx.toFixed(1)}" x2="${bx.toFixed(1)}" y1="${padTop - 4}" y2="${tempBase}" stroke="var(--bad)" stroke-width="1.4" stroke-dasharray="3 3"/>`);
+      P.push(`<text x="${(bx + 4).toFixed(1)}" y="${padTop + 5}" style="font-size:9.5px;fill:var(--bad)">断点</text>`);
+    }
+    if (state.sel >= from && state.sel <= to) {
+      const xs = x0 + (state.sel - from + 0.5) * step;
+      P.push(`<rect x="${(xs - Math.max(step, bw + 3) / 2).toFixed(1)}" y="${padTop - 4}" width="${Math.max(step, bw + 3).toFixed(1)}" height="${tempBase - padTop + 6}" fill="none" stroke="var(--ink)" stroke-width="1.2" opacity=".65" rx="1"/>`);
+    }
+    P.push(`<rect id="detHit" x="${x0}" y="0" width="${plotW}" height="${H}" fill="transparent" style="cursor:pointer"/>`);
+    P.push('</svg>');
+    host.innerHTML = `<div class="chart-shell">${P.join('')}<div class="chart-tip" id="detTip"></div></div>`;
+    const svg = host.querySelector('svg');
+    const tip = $('detTip');
+    const locate = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const px = (ev.clientX - rect.left) / rect.width * W;
+      const idx = Math.max(0, Math.min(n - 1, Math.floor((px - x0) / step)));
+      return from + idx;
+    };
+    let hovered = null;
+    svg.addEventListener('pointermove', (ev) => {
+      hovered = locate(ev);
+      const row = rowAt(res, hovered);
+      const tk = m.ticks[hovered];
+      const l1 = `第 ${hovered + 1} 拍 · 目标 ${tk.target[0]}/${tk.target[1]}`;
+      const l2 = row ? `实际 ${row.gearL}/${row.gearR} · 温 ${row.tempL}°/${row.tempR}°` : '无可延续方案';
+      tip.innerHTML = esc(l1) + '<br>' + esc(l2);
+      const hostRect = host.getBoundingClientRect();
+      tip.style.left = Math.max(70, Math.min(hostRect.width - 70, ev.clientX - hostRect.left)) + 'px';
+      tip.style.top = Math.max(28, ev.clientY - hostRect.top - 10) + 'px';
+      tip.classList.add('show');
+    });
+    svg.addEventListener('pointerleave', () => { tip.classList.remove('show'); hovered = null; });
+    svg.addEventListener('click', () => { if (hovered != null) selectTick(hovered, true); });
+    $('detailHint').textContent = (from === 0 && to === N - 1)
+      ? `${N} 拍全片`
+      : `第 ${from + 1}–${to + 1} 拍`;
+    $('detailCaption').innerHTML = '<span class="legend"><i style="background: var(--left)"></i>左挡位</span>' +
+      '<span class="legend"><i style="background: var(--right)"></i>右挡位</span>' +
+      '<span class="legend"><i class="tline l"></i><i class="tline r"></i>目标</span>' +
+      '<span class="legend"><i class="hollow"></i>锁挡</span>' +
+      '<span class="legend"><i class="temp"></i>温度（左实线 / 右虚线）</span>' +
+      '<span class="legend">细虚线 = 热限，点线 = 尾热限</span>';
+    const bk = res.status === 'prefix-infeasible' ? res.breakTick : null;
+    $('btnJumpBreak').hidden = bk == null;
+    if (bk != null) $('btnJumpBreak').textContent = `跳到断点 · 第 ${bk + 1} 拍`;
+  }
+
+  // ---------------------------------------------------------------- inspector
+  function renderInspector() {
+    const host = $('inspector');
+    const m = state.model, res = state.result;
+    if (!m || !res) { host.innerHTML = ''; return; }
+    const N = nTicks();
+    const t = Math.max(0, Math.min(N - 1, state.sel));
+    const tk = m.ticks[t];
+    const row = rowAt(res, t);
+    const prevRow = t > 0 ? rowAt(res, t - 1) : null;
+    const prevL = prevRow ? prevRow.gearL : 0;
+    const prevR = prevRow ? prevRow.gearR : 0;
+
+    const sideBlock = (side) => {
+      const tag = side === 0 ? 'var(--left)' : 'var(--right)';
+      const actual = row ? (side === 0 ? row.gearL : row.gearR) : null;
+      const target = tk.target[side];
+      const lock = tk.lock[side];
+      const prevG = side === 0 ? prevL : prevR;
+      const startTemp = row ? (t === 0 ? 0 : (prevRow ? (side === 0 ? prevRow.tempL : prevRow.tempR) : 0)) : 0;
+      const cool = m.cool[side], cap = m.heatCap[side], tail = m.tailCap[side];
+      const afterCool = Math.max(0, startTemp - cool);
+      const endTemp = row ? (side === 0 ? row.tempL : row.tempR) : afterCool;
+      const over = endTemp > cap;
+      const shifted = row && (side === 0 ? row.shiftL : row.shiftR);
+
+      const btns = [0, 1, 2, 3].map((g) => {
+        const isActual = actual === g;
+        const isTarget = target === g;
+        const stepOk = Math.abs(g - prevG) <= 1;
+        const tempOk = afterCool + g * g <= cap;
+        const disabled = row && actual === null ? true : false;
+        const cls = ['gear'];
+        if (isActual) cls.push('chosen');
+        if (isTarget) cls.push('solver-mark');
+        if (lock === g) cls.push('locked');
+        const title = `设为 ${g} 挡：冷却后 ${afterCool}° + ${g}² = ${afterCool + g * g}°` +
+          (stepOk ? '' : '，与上拍相差超过 1 挡') + (tempOk ? '' : '，超过热限');
+        return `<button type="button" class="${cls.join(' ')}" data-target-side="${side}" data-target-val="${g}"
+          style="--tag:${tag}" aria-pressed="${isTarget}" aria-label="${side === 0 ? '左' : '右'}目标 ${g} 挡"
+          title="${esc(title)}" ${disabled ? 'disabled' : ''}>
+          ${g}<span class="sq">${g * g}</span></button>`;
+      }).join('');
+
+      const lockOpts = ['<option value="">不锁</option>'].concat([0, 1, 2, 3].map((g) =>
+        `<option value="${g}" ${lock === g ? 'selected' : ''}>锁 ${g}</option>`)).join('');
+
+      const wPct = Math.max(0, Math.min(100, (endTemp / Math.max(cap, 1)) * 100));
+      const tailPct = cap > 0 ? (tail / cap) * 100 : 0;
+
+      return `<div class="side-block">
+        <div class="side-h">
+          <span class="tag" style="--tag:${tag}">${side === 0 ? '左马达' : '右马达'}</span>
+          <span class="now"><span class="actual-chip ${shifted ? 'shift' : ''}"><b>${actual == null ? '—' : actual}</b> 挡${shifted ? ' · 换挡' : ''}</span></span>
+        </div>
+        <div class="gears">${btns}</div>
+        <div class="tempbar">
+          <div class="temprow" style="--tag:${tag}">
+            <span class="tl">${side === 0 ? '左温' : '右温'}</span>
+            <span class="track">
+              <span class="fill ${over ? 'over' : ''}" style="width:${wPct}%"></span>
+              <span class="mark" style="left:calc(100% - 1px)" title="热限 ${cap}°"></span>
+              <span class="mark tail" style="left:calc(${tailPct}% - .75px)" title="尾热限 ${tail}°"></span>
+            </span>
+            <span class="tv"><span class="${over ? 'over' : ''}">${endTemp}°</span> <span class="d">/ ${cap}°</span></span>
+          </div>
+        </div>
+        <div class="target-line">
+          <span class="fl">目标</span>
+          <span class="segs">
+            ${[0, 1, 2, 3].map((g) => `<button type="button" class="seg ${target === g ? 'on' : ''}"
+              data-target-side="${side}" data-target-val="${g}" style="--tag:${tag}"
+              aria-pressed="${target === g}" aria-label="目标 ${g}">${g}</button>`).join('')}
+          </span>
+          <span class="mini-lock ${lock !== null ? 'on' : ''}">
+            <select data-lock-side="${side}" aria-label="${side === 0 ? '左' : '右'}锁挡">${lockOpts}</select>
+          </span>
+        </div>
+      </div>`;
+    };
+
+    const explain = () => {
+      if (!row) return '';
+      const startL = t === 0 ? 0 : (prevRow ? prevRow.tempL : 0);
+      const startR = t === 0 ? 0 : (prevRow ? prevRow.tempR : 0);
+      const sum = row.gearL + row.gearR;
+      return `<div class="side-block">
+        <div class="side-h"><span class="tag">本拍核算</span><span class="now">权重 ${tk.weight[0]} / ${tk.weight[1]}</span></div>
+        <div class="insp-kv"><span class="k">左温</span><span class="v">${Math.max(0, startL - m.cool[0])} + ${row.gearL}² = ${row.tempL}°</span></div>
+        <div class="insp-kv"><span class="k">右温</span><span class="v">${Math.max(0, startR - m.cool[1])} + ${row.gearR}² = ${row.tempR}°</span></div>
+        <div class="insp-kv"><span class="k">供电</span><span class="v">${row.gearL}+${row.gearR}=${sum} ≤ ${m.power}</span></div>
+        <div class="insp-kv"><span class="k">换挡</span><span class="v">${row.shiftL + row.shiftR} <span class="delta">(左 ${row.shiftL} 右 ${row.shiftR})</span></span></div>
+        <div class="insp-kv"><span class="k">偏差</span><span class="v">${row.devL + row.devR} <span class="delta">(左 ${row.devL} 右 ${row.devR})</span></span></div>
+        <div class="row" style="margin-top:8px;gap:6px">
+          <span class="fl" style="font-size:11.5px;color:var(--ink-3);width:30px">权重</span>
+          <input class="num" id="wL" type="number" min="0" max="255" step="1" value="${tk.weight[0]}" aria-label="左权重">
+          <input class="num" id="wR" type="number" min="0" max="255" step="1" value="${tk.weight[1]}" aria-label="右权重">
+        </div>
+      </div>`;
+    };
+
+    const breakInfo = () => {
+      if (res.status !== 'prefix-infeasible') return '';
+      const beyond = t > res.breakTick;
+      const reason = (res.breakHint && res.breakHint.reason) === 'heat' ? '温度越限'
+        : (res.breakHint && res.breakHint.reason) === 'lock-step' ? '锁挡跨度过大'
+        : (res.breakHint && res.breakHint.reason) === 'lock-power' ? '锁挡超出供电'
+        : (res.breakHint && res.breakHint.reason) === 'step' ? '换挡步进不够' : '逐拍约束';
+      return `<div class="side-block"><div class="side-h"><span class="tag">断点</span></div>
+        <p class="muted" style="font-size:11.5px">第 ${res.breakTick + 1} 拍（${esc(reason)}）起没有任何可延续的前缀。` +
+        (beyond ? '当前拍已越过断点，没有合法前缀可显示；改掉断点拍的目标或锁挡就会重新计算。'
+                : '当前显示的是断点前的前向参考路径。') + '</p></div>';
+    };
+
+    host.innerHTML = `
+      <div class="insp-head">
+        <div>
+          <span class="idx">${t + 1}</span><span class="ms"> / ${N} 拍 · ${t * 20} ms</span>
+        </div>
+      </div>
+      ${sideBlock(0)}
+      ${sideBlock(1)}
+      ${explain()}
+      ${breakInfo()}`;
+
+    host.querySelectorAll('[data-lock-side]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const side = Number(el.getAttribute('data-lock-side'));
+        editLock(side, el.value === '' ? null : Number(el.value));
+      });
+    });
+    host.querySelectorAll('[data-target-side]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const side = Number(el.getAttribute('data-target-side'));
+        const g = Number(el.getAttribute('data-target-val'));
+        editTarget(side, g);
+      });
+    });
+    ['wL', 'wR'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('change', () => {
+        const side = id === 'wL' ? 0 : 1;
+        editWeight(side, clampInt(el.value, 0, 255, tk.weight[side]));
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- edits
+  function markDirty() {
+    state.dirty = true;
+    $('editCount').textContent = '已改，可还原导入数据';
+  }
+
+  function editTarget(side, g) {
+    if (!state.model) return;
+    state.model.ticks[state.sel].target[side] = g;
+    markDirty();
+    resolveAndRender();
+  }
+  function editLock(side, v) {
+    if (!state.model) return;
+    state.model.ticks[state.sel].lock[side] = v;
+    markDirty();
+    resolveAndRender();
+  }
+  function editWeight(side, v) {
+    if (!state.model) return;
+    state.model.ticks[state.sel].weight[side] = v;
+    markDirty();
+    resolveAndRender();
+  }
+
+  // ---------------------------------------------------------------- table
+  function renderOverviewTable(ser) {
+    const m = state.model, res = state.result;
+    const N = nTicks();
+    const rows = [];
+    const maxRows = 200;
+    const stride = Math.max(1, Math.ceil(N / maxRows));
+    for (let t = 0; t < N; t += stride) {
+      const row = rowAt(res, t);
+      rows.push(`<tr data-t="${t}" class="${t === state.sel ? 'sel' : ''}">
+        <td>${t + 1}</td><td>${m.ticks[t].target[0]}/${m.ticks[t].target[1]}</td>
+        <td>${row ? `${row.gearL}/${row.gearR}` : '—'}</td>
+        <td class="l">${row ? row.tempL : '—'}</td><td class="r">${row ? row.tempR : '—'}</td>
+      </tr>`);
+    }
+    $('ovTable').innerHTML = `<table class="ticks">
+      <thead><tr><th>拍</th><th>目标</th><th>挡位</th><th>左温</th><th>右温</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table>`;
+    $('ovTable').querySelectorAll('tr[data-t]').forEach((tr) => {
+      tr.addEventListener('click', () => { selectTick(Number(tr.getAttribute('data-t')), true); closeOvTable(); });
+    });
+  }
+  function openOvTable() {
+    state.ovTableOpen = true;
+    $('ovTableWrap').hidden = false;
+    $('btnOvTable').setAttribute('aria-expanded', 'true');
+    $('btnOvTable').innerHTML = '收起表格 <span class="k" aria-hidden="true">▴</span>';
+    if (state.result) renderOverviewTable(buildSeries(state.result, nTicks()));
+  }
+  function closeOvTable() {
+    state.ovTableOpen = false;
+    $('ovTableWrap').hidden = true;
+    $('btnOvTable').setAttribute('aria-expanded', 'false');
+    $('btnOvTable').innerHTML = '查看表格 <span class="k" aria-hidden="true">▾</span>';
+  }
+
+  function renderTable() {
+    const m = state.model, res = state.result;
+    if (!m || !res) return;
+    const N = nTicks();
+    // only the rows near the selection, so 1800 ticks stay cheap
+    const blocked = res.schedule ? 0 : 1;
+    const anchor = Math.max(0, Math.min(N - 1, state.sel));
+    const range = 60;
+    const from = Math.max(0, anchor - Math.floor(range / 3));
+    const to = Math.min(N - 1, from + range);
+    const head = [`<table class="ticks"><thead><tr>
+      <th>拍</th><th>目标 L/R</th><th>权重 L/R</th><th>锁</th>
+      <th>挡位 L/R</th><th>温 L/R</th><th>换挡</th><th>偏差</th>
+    </tr></thead><tbody>`];
+    for (let t = from; t <= to; t++) {
+      const tk = m.ticks[t];
+      const row = rowAt(res, t);
+      const overL = row && row.tempL > m.heatCap[0];
+      const overR = row && row.tempR > m.heatCap[1];
+      const lockTxt = (tk.lock[0] !== null || tk.lock[1] !== null)
+        ? `${tk.lock[0] === null ? '·' : tk.lock[0]}/${tk.lock[1] === null ? '·' : tk.lock[1]}<span class="lockdot"></span>`
+        : '—';
+      head.push(`<tr data-t="${t}" class="${t === state.sel ? 'sel' : ''}">
+        <td>${t + 1}</td>
+        <td>${tk.target[0]}/${tk.target[1]}</td>
+        <td>${tk.weight[0]}/${tk.weight[1]}</td>
+        <td>${lockTxt}</td>
+        <td>${row ? `${row.gearL}/${row.gearR}` : '—'}</td>
+        <td class="${overL ? 'over' : ''}">${row ? row.tempL : '—'}</td>
+        <td class="${overR ? 'over' : ''}">${row ? row.tempR : '—'}</td>
+        <td>${row ? row.shiftL + row.shiftR : '—'}</td>
+        <td>${row ? row.devL + row.devR : '—'}</td>
+      </tr>`);
+    }
+    head.push('</tbody></table>');
+    $('tableWrap').innerHTML = head.join('');
+    $('tableWrap').querySelectorAll('tr[data-t]').forEach((tr) => {
+      tr.addEventListener('click', () => selectTick(Number(tr.getAttribute('data-t')), true));
+    });
+    $('tableHint').textContent = `第 ${from}–${to} 拍，共 ${N} 拍`;
+    $('tableFoot').innerHTML = res.status === 'optimal'
+      ? `<span>合计偏差 <b class="mono">${res.totals.deviation}</b> · 换挡 <b class="mono">${res.totals.shifts}</b></span>
+         <span>末温 ${res.totals.endTempL}° / ${res.totals.endTempR}°（尾热限 ${m.tailCap[0]}° / ${m.tailCap[1]}°）</span>`
+      : `<span>${esc(res.message)}</span>`;
+  }
+
+  // ---------------------------------------------------------------- status + KPIs
+  function renderStatus() {
+    const res = state.result;
+    const host = $('statusBanner');
+    if (!res) { host.innerHTML = ''; return; }
+    let cls = 'ok', title = '', body = '', fix = '';
+    if (res.status === 'optimal') {
+      title = '精确最优方案已找到';
+      body = `全片加权绝对偏差 ${res.totals.deviation}，合计换挡 ${res.totals.shifts} 次。末拍两侧 0 挡，尾温 ${res.totals.endTempL}° / ${res.totals.endTempR}° 在尾热限内。`;
+    } else if (res.status === 'prefix-infeasible') {
+      const d = describeBreak(res);
+      cls = 'bad';
+      title = d.title;
+      body = d.body;
+      fix = d.fix;
+    } else if (res.status === 'tail-infeasible') {
+      cls = 'warn';
+      if (res.tailReason === 'zero-unreachable') {
+        title = '前缀可行，末拍无法归零';
+        body = '逐拍约束一路能走完，但没有任何走法让末拍两侧同时回到 0 挡。';
+        fix = '检查末几拍的锁挡；末尾要留出降挡步进。';
+      } else {
+        const h = res.tailHint;
+        title = '前缀可行，只有尾热条件不满足';
+        body = `末拍两侧可以到 0 挡，但最后温度仍为左 ${h.endL}° / 右 ${h.endR}°，超过尾热限 ${h.capL}° / ${h.capR}°。`;
+        fix = `前段强震多震了几拍，末尾没有足够的冷却拍。降低前段目标/锁挡，或提高尾热限、冷却值。参考路径已标出。`;
+      }
+    } else {
+      cls = 'bad';
+      title = '数据无法求解';
+      body = res.message;
+    }
+    host.innerHTML = `<div class="status ${cls}" role="status">
+      <span class="dot" aria-hidden="true"></span>
+      <div class="txt"><strong>${esc(title)}</strong><span>${esc(body)}</span>${fix ? `<div class="fix">${esc(fix)}</div>` : ''}</div>
+    </div>`;
+  }
+
+  function renderKpis() {
+    const m = state.model, res = state.result;
+    if (!m || !res) { $('kpis').innerHTML = ''; return; }
+    const N = nTicks();
+    const t = Math.max(0, Math.min(N - 1, state.sel));
+    const row = rowAt(res, t);
+    const isOptimal = res.status === 'optimal';
+    let k = '';
+    if (isOptimal) {
+      k += `<div class="kpi"><div class="lbl">加权绝对偏差</div><div class="val">${res.totals.deviation}</div><div class="sub">全片合计</div></div>`;
+      k += `<div class="kpi"><div class="lbl">合计换挡</div><div class="val">${res.totals.shifts}</div><div class="sub">左 ${res.schedule.reduce((a, r) => a + r.shiftL, 0)} · 右 ${res.schedule.reduce((a, r) => a + r.shiftR, 0)}</div></div>`;
+      k += `<div class="kpi accent-l"><div class="lbl">峰值温度 · 左</div><div class="val">${res.totals.maxTempL}<small> / ${m.heatCap[0]}°</small></div><div class="sub">末温 ${res.totals.endTempL}° · 尾限 ${m.tailCap[0]}°</div></div>`;
+      k += `<div class="kpi accent-r"><div class="lbl">峰值温度 · 右</div><div class="val">${res.totals.maxTempR}<small> / ${m.heatCap[1]}°</small></div><div class="sub">末温 ${res.totals.endTempR}° · 尾限 ${m.tailCap[1]}°</div></div>`;
+    } else if (res.status === 'prefix-infeasible') {
+      k += `<div class="kpi"><div class="lbl">断点</div><div class="val">${res.breakTick + 1}<small>拍</small></div><div class="sub">之后无前缀</div></div>`;
+      k += `<div class="kpi"><div class="lbl">断点可达状态</div><div class="val">${res.reachableBefore}</div><div class="sub">前向状态数</div></div>`;
+      k += `<div class="kpi accent-l"><div class="lbl">参考 · 左峰值</div><div class="val">${res.totals.maxTempL}<small> / ${m.heatCap[0]}°</small></div><div class="sub">断点前</div></div>`;
+      k += `<div class="kpi accent-r"><div class="lbl">参考 · 右峰值</div><div class="val">${res.totals.maxTempR}<small> / ${m.heatCap[1]}°</small></div><div class="sub">断点前</div></div>`;
+    } else if (res.status === 'tail-infeasible' && res.tailHint) {
+      k += `<div class="kpi"><div class="lbl">末温 · 左</div><div class="val">${res.tailHint.endL}<small>/ 尾限 ${res.tailHint.capL}°</small></div><div class="sub">超 ${res.tailHint.overL}°</div></div>`;
+      k += `<div class="kpi"><div class="lbl">末温 · 右</div><div class="val">${res.tailHint.endR}<small>/ 尾限 ${res.tailHint.capR}°</small></div><div class="sub">超 ${res.tailHint.overR}°</div></div>`;
+      k += `<div class="kpi"><div class="lbl">参考偏差</div><div class="val">${res.totals.deviation}</div><div class="sub">仅尾条件未满足</div></div>`;
+      k += `<div class="kpi"><div class="lbl">参考换挡</div><div class="val">${res.totals.shifts}</div><div class="sub">两侧合计</div></div>`;
+    } else {
+      k += `<div class="kpi"><div class="lbl">状态</div><div class="val" style="font-size:15px">无法求解</div><div class="sub">见上方说明</div></div>`;
+    }
+    $('kpis').innerHTML = k;
+    $('footStats').textContent = ` · 状态数 ${res.stateCount} · ${N} 拍`;
+  }
+
+  // ---------------------------------------------------------------- virtual motors
+  function renderPreview() {
+    const m = state.model, res = state.result;
+    if (!m || !res) return;
+    const N = nTicks();
+    const t = Math.max(0, Math.min(N - 1, state.playPos));
+    const row = rowAt(res, t);
+    const tk = m.ticks[t];
+    const setMotor = (side) => {
+      const g = row ? (side === 0 ? row.gearL : row.gearR) : 0;
+      const temp = row ? (side === 0 ? row.tempL : row.tempR) : 0;
+      const cap = m.heatCap[side];
+      const core = $(side === 0 ? 'prevCoreL' : 'prevCoreR');
+      const arc = $(side === 0 ? 'prevArcL' : 'prevArcR');
+      const gl = $(side === 0 ? 'prevGearL' : 'prevGearR');
+      const tl = $(side === 0 ? 'prevTempL' : 'prevTempR');
+      core.textContent = g;
+      core.style.transform = `scale(${1 + g * 0.06})`;
+      core.style.background = g === 0 ? 'var(--surface)' : `color-mix(in srgb, var(--tag) ${18 + g * 19}%, var(--surface))`;
+      const pct = Math.min(1, temp / Math.max(cap, 1));
+      arc.style.background = `conic-gradient(var(--tag) ${pct * 360}deg, transparent 0deg)`;
+      arc.style.mask = 'radial-gradient(circle, transparent 0 36px, #000 36px)';
+      arc.style.webkitMask = arc.style.mask;
+      arc.style.opacity = pct > 0 ? '0.55' : '0';
+      gl.textContent = `实际 ${g} 挡`;
+      tl.textContent = `${temp}° / ${cap}°`;
+      tl.style.color = temp > cap ? 'var(--bad)' : 'var(--ink-3)';
+    };
+    setMotor(0); setMotor(1);
+    $('prevTickLabel').textContent = `第 ${t + 1} 拍 · ${t * 20} ms`;
+    $('prevTargetLabel').textContent = `目标 ${tk.target[0]} / ${tk.target[1]}`;
+    $('prevProgress').style.width = `${((t + 1) / N) * 100}%`;
+    const scrub = $('playScrub');
+    if (scrub) {
+      scrub.max = String(Math.max(0, N - 1));
+      if (Number(scrub.value) !== t) scrub.value = String(t);
+      $('playTick').textContent = `第 ${t + 1} 拍`;
+    }
+    $('prevHint').textContent = res.status === 'optimal' ? '跟随播放' : '参考路径';
+  }
+
+  function stopPlay() {
+    if (state.play && state.play.raf) cancelAnimationFrame(state.play.raf);
+    state.play = null;
+    $('btnPlay').textContent = '播放';
+  }
+  function togglePlay() {
+    const res = state.result;
+    if (!res || !res.schedule) { toast('当前没有可播放的方案'); return; }
+    if (state.play) { stopPlay(); return; }
+    const speed = Number(document.querySelector('#speedBtns .on').getAttribute('data-speed')) || 1;
+    const stepMs = SPEED_MS[speed];
+    state.play = { raf: 0, last: performance.now() };
+    $('btnPlay').textContent = '暂停';
+    const loop = (now) => {
+      if (!state.play) return;
+      const dt = now - state.play.last;
+      if (dt >= stepMs) {
+        state.play.last = now;
+        state.playPos += 1;
+        if (state.playPos >= nTicks()) { state.playPos = 0; }
+        renderPreview();
+      }
+      if (state.play) state.play.raf = requestAnimationFrame(loop);
+    };
+    state.play.raf = requestAnimationFrame(loop);
+  }
+
+  // ---------------------------------------------------------------- selection
+  function selectTick(t, scroll) {
+    const N = nTicks();
+    if (!N) return;
+    state.sel = Math.max(0, Math.min(N - 1, t));
+    state.playPos = state.sel;
+    // rerender detail + inspector + preview; overview only moves the marker
+    renderDetail();
+    renderInspector();
+    renderTable();
+    renderPreview();
+    const ov = $('overview');
+    const geom = state.ovGeom;
+    if (ov && geom) {
+      const svg = ov.querySelector('svg');
+      const selRect = svg && svg.querySelector('#ovSel');
+      if (selRect) {
+        const c0 = Math.floor(state.sel / geom.bucket);
+        selRect.setAttribute('x', (geom.xFor(c0) - geom.bw / 2 - 1).toFixed(1));
+        selRect.setAttribute('width', (geom.bw + 2).toFixed(1));
+        selRect.setAttribute('visibility', 'visible');
+      }
+    }
+    if (scroll) {
+      const tr = document.querySelector(`#tableWrap tr[data-t="${state.sel}"]`);
+      if (tr && tr.scrollIntoView) tr.scrollIntoView({ block: 'nearest' });
+    }
+    saveLocal();
+  }
+
+  // ---------------------------------------------------------------- solve + render
+  function resolveAndRender() {
+    if (!state.model) return;
+    if (nTicks() > 900) document.body.classList.add('busy');
+    const res = S.solve(state.model);
+    document.body.classList.remove('busy');
+    state.result = res;
+    if (res.status === 'prefix-infeasible') {
+      state.sel = Math.min(state.sel, Math.max(0, res.breakTick));
+      if (state.sel === res.breakTick) state.sel = Math.max(0, res.breakTick);
+    }
+    state.sel = Math.max(0, Math.min(nTicks() - 1, state.sel));
+    state.playPos = Math.min(state.playPos, nTicks() - 1);
+    renderRules();
+    renderStatus();
+    renderKpis();
+    renderOverview();
+    renderDetail();
+    renderInspector();
+    renderTable();
+    renderPreview();
+    $('editCount').textContent = state.dirty ? '已改，可还原导入数据' : '';
+    $('btnRestore').disabled = !state.dirty;
+    saveLocal();
+  }
+
+  // ---------------------------------------------------------------- import
+  function applyModel(model, opts) {
+    opts = opts || {};
+    const errs = S.validate(model);
+    if (errs.length) {
+      $('importErr').hidden = false;
+      $('importErr').innerHTML = '导入失败：<ul>' + errs.slice(0, 8).map((e) => `<li>${esc(e)}</li>`).join('') + '</ul>';
+      return false;
+    }
+    $('importErr').hidden = true;
+    state.model = clone(model);
+    state.base = opts.asBase === false ? state.base : clone(model);
+    state.dirty = false;
+    state.sel = 0;
+    state.playPos = 0;
+    stopPlay();
+    writeSettingsInputs();
+    resolveAndRender();
+    if (opts.toast) toast(opts.toast);
+    return true;
+  }
+
+  function parseFlexible(text) {
+    // Accept JSON, or JSON5-ish with trailing commas / comments stripped.
+    try { return JSON.parse(text); } catch (e) { /* fall through */ }
+    let t = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    t = t.replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(t);
+  }
+
+  function fromUserJson(text) {
+    let obj;
+    try { obj = parseFlexible(text); }
+    catch (e) {
+      $('importErr').hidden = false;
+      $('importErr').textContent = '不是有效 JSON：' + e.message;
+      return;
+    }
+    let model;
+    if (Array.isArray(obj)) {
+      model = { power: 4, cool: [2, 2], heatCap: [12, 12], tailCap: [4, 4], ticks: obj };
+    } else if (obj && typeof obj === 'object') {
+      model = {
+        rules: obj.rules,
+        power: obj.power, cool: obj.cool, heatCap: obj.heatCap, tailCap: obj.tailCap,
+        ticks: obj.ticks
+      };
+    } else {
+      $('importErr').hidden = false;
+      $('importErr').textContent = 'JSON 必须是对象（含 ticks）或直接是 ticks 数组。';
+      return;
+    }
+    applyModel(model, { toast: `已导入 ${model.ticks ? model.ticks.length : 0} 拍` });
+  }
+
+  function loadSample(small) {
+    const model = small ? clone(SAMPLE_SMALL) : practiceModel(600);
+    applyModel(model, { toast: small ? '已载入 5 拍样例' : '已载入 600 拍练习片段' });
+  }
+
+  // ---------------------------------------------------------------- export
+  function buildExport() {
+    const m = state.model, res = state.result;
+    if (!m || !res) return { text: '', note: '' };
+    const N = nTicks();
+    if (state.exportFmt === 'json') {
+      const out = {
+        solver: 'haptic-duty-conformer',
+        status: res.status,
+        message: res.message,
+        power: m.power, cool: m.cool, heatCap: m.heatCap, tailCap: m.tailCap,
+        totals: res.totals || null,
+        ticks: (res.schedule || []).map((r) => ({
+          tick: r.t + 1,
+          target: [r.targetL, r.targetR],
+          weight: [r.weightL, r.weightR],
+          lock: [r.lockL, r.lockR],
+          gear: [r.gearL, r.gearR],
+          temp: [r.tempL, r.tempR],
+          shifted: [r.shiftL === 1, r.shiftR === 1],
+          deviation: [r.devL, r.devR]
+        }))
+      };
+      return { text: JSON.stringify(out, null, 2), note: `${out.ticks.length} 拍，含实际挡位、温度、换挡与偏差。` };
+    }
+    const lines = ['tick,target_L,target_R,weight_L,weight_R,lock_L,lock_R,gear_L,gear_R,temp_L,temp_R,shift_L,shift_R,dev_L,dev_R'];
+    const sch = res.schedule || [];
+    for (let t = 0; t < N; t++) {
+      const tk = m.ticks[t];
+      const r = sch[t];
+      lines.push([
+        t + 1, tk.target[0], tk.target[1], tk.weight[0], tk.weight[1],
+        tk.lock[0] === null ? '' : tk.lock[0], tk.lock[1] === null ? '' : tk.lock[1],
+        r ? r.gearL : '', r ? r.gearR : '', r ? r.tempL : '', r ? r.tempR : '',
+        r ? r.shiftL : '', r ? r.shiftR : '', r ? r.devL : '', r ? r.devR : ''
+      ].join(','));
+    }
+    return { text: lines.join('\n'), note: `${N} 拍；tick 自 1 起，每拍 20 ms。` };
+  }
+
+  function openExport() {
+    const { text, note } = buildExport();
+    state.exportText = text;
+    $('expText').value = text;
+    $('expNote').textContent = note;
+    $('exportOverlay').hidden = false;
+    document.querySelectorAll('#expTabs .seg').forEach((b) => b.classList.toggle('on', b.getAttribute('data-fmt') === state.exportFmt));
+    $('btnCloseExport').focus();
+  }
+  function closeExport() { $('exportOverlay').hidden = true; }
+
+  function copyExport() {
+    const text = $('expText').value;
+    const fallback = () => {
+      try {
+        $('expText').focus();
+        $('expText').select();
+        toast('已全选，按 Ctrl/Cmd+C 复制');
+      } catch (e) { toast('复制失败，请手动选择文本'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('已复制到剪贴板'), fallback);
+    } else fallback();
+  }
+
+  // ---------------------------------------------------------------- toast
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  // ---------------------------------------------------------------- wiring
+  function bind() {
+    $('btnSampleSmall').addEventListener('click', () => loadSample(true));
+    $('btnSamplePractice').addEventListener('click', () => loadSample(false));
+    $('btnImportOpen').addEventListener('click', () => {
+      const card = $('impTitle').closest('.card');
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => $('importText').focus({ preventScroll: true }), 250);
+    });
+    $('btnPickFile').addEventListener('click', (e) => { e.stopPropagation(); $('fileInput').click(); });
+    $('fileInput').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('importText').value = String(reader.result); fromUserJson(String(reader.result)); };
+      reader.readAsText(f);
+      e.target.value = '';
+    });
+    const dz = $('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('hot'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('hot'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault(); dz.classList.remove('hot');
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('importText').value = String(reader.result); fromUserJson(String(reader.result)); };
+      reader.readAsText(f);
+    });
+    dz.addEventListener('click', () => $('fileInput').click());
+    $('btnApplyImport').addEventListener('click', () => {
+      const text = $('importText').value.trim();
+      if (!text) { toast('先粘贴 JSON 或选择文件'); return; }
+      fromUserJson(text);
+    });
+    $('btnExport').addEventListener('click', openExport);
+    $('btnCloseExport').addEventListener('click', closeExport);
+    $('btnCopyExport').addEventListener('click', copyExport);
+    $('exportOverlay').addEventListener('click', (e) => { if (e.target === $('exportOverlay')) closeExport(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('exportOverlay').hidden) { closeExport(); return; }
+      const tag = (e.target && e.target.tagName) || '';
+      const typing = /INPUT|TEXTAREA|SELECT/.test(tag);
+      if (typing) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); selectTick(state.sel - 1, true); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); selectTick(state.sel + 1, true); }
+      else if (e.key === 'r' || e.key === 'R') { state.playPos = state.sel; renderPreview(); }
+    });
+
+    document.querySelectorAll('#expTabs .seg').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.exportFmt = b.getAttribute('data-fmt');
+        const { text, note } = buildExport();
+        $('expText').value = text;
+        $('expNote').textContent = note;
+        document.querySelectorAll('#expTabs .seg').forEach((x) => x.classList.toggle('on', x === b));
+      });
+    });
+
+    ['pPower', 'pCoolL', 'pCoolR', 'pCapL', 'pCapR', 'pTailL', 'pTailR'].forEach((id) => {
+      $(id).addEventListener('change', applySettingsInputs);
+    });
+    $('btnRestore').addEventListener('click', () => {
+      if (!state.base) { toast('没有可还原的导入数据'); return; }
+      applyModel(clone(state.base), { asBase: true, toast: '已还原导入数据' });
+    });
+
+    $('btnPrev').addEventListener('click', () => selectTick(state.sel - 1, true));
+    $('btnNext').addEventListener('click', () => selectTick(state.sel + 1, true));
+    $('btnJumpBreak').addEventListener('click', () => {
+      if (state.result && state.result.breakTick != null) selectTick(state.result.breakTick, true);
+    });
+    $('btnPlay').addEventListener('click', togglePlay);
+    $('playScrub').addEventListener('input', (e) => {
+      stopPlay();
+      state.playPos = clampInt(e.target.value, 0, Math.max(0, nTicks() - 1), 0);
+      renderPreview();
+    });
+    $('btnResetPrev').addEventListener('click', () => { stopPlay(); state.playPos = 0; renderPreview(); });
+    $('btnStep').addEventListener('click', () => {
+      stopPlay();
+      state.playPos = (state.playPos + 1) % Math.max(1, nTicks());
+      renderPreview();
+    });
+    document.querySelectorAll('#speedBtns button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#speedBtns button').forEach((x) => x.classList.toggle('on', x === b));
+        if (state.play) { stopPlay(); togglePlay(); }
+      });
+    });
+    $('btnOvTable').addEventListener('click', () => {
+      if (state.ovTableOpen) closeOvTable(); else openOvTable();
+    });
+    window.addEventListener('resize', () => {
+      if (state.result) { renderOverview(); renderDetail(); }
+    });
+  }
+
+  // ---------------------------------------------------------------- boot
+  function boot() {
+    bind();
+    const stored = loadLocal();
+    if (stored && !S.validate(stored.model).length) {
+      state.base = stored.base || clone(stored.model);
+      state.model = clone(stored.model);
+      state.sel = stored.sel || 0;
+      state.playPos = state.sel;
+      state.dirty = !!stored.base;
+      writeSettingsInputs();
+      resolveAndRender();
+    } else {
+      const model = practiceModel(600);
+      applyModel(model, { asBase: true });
+    }
+    $('prevNote').innerHTML = '播放速度按真实 20 ms/拍折算：0.25× 慢放便于观察温度累积，4× 快速巡检。';
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
