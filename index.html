@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MKV 无损裁切核对台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">⊞</span>
+    <div>
+      <h1>MKV 无损裁切核对台</h1>
+      <p class="sub">自行读写 EBML/Matroska · lacing 展开 · 引用闭包 · 字节精确 SeekHead/Cues</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btn-undo" class="ghost" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+    <button id="btn-redo" class="ghost" title="重做 (Ctrl+Shift+Z)">↷ 重做</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel file-panel">
+    <section class="block">
+      <h2>1 · 输入文件</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file-input" type="file" accept=".mkv,.mka,.webm,application/octet-stream" hidden>
+        <span class="drop-icon">⇩</span>
+        <span class="drop-title">拖入或点击选择 MKV</span>
+        <span class="drop-hint">上限 128 MiB · 8 轨 · 200,000 帧</span>
+      </label>
+      <div id="file-meta" class="meta muted">尚未载入文件</div>
+    </section>
+
+    <section class="block">
+      <h2>2 · 轨道与区间</h2>
+      <div id="track-list" class="track-list">
+        <p class="muted small">载入文件后显示轨道</p>
+      </div>
+      <div class="range-grid">
+        <label>t0 (ns)
+          <input id="t0" type="number" min="0" step="1000000" value="0">
+        </label>
+        <label>t1 (ns)
+          <input id="t1" type="number" min="0" step="1000000" value="0">
+        </label>
+      </div>
+      <div class="quick-row">
+        <button class="chip" data-range="full">全片</button>
+        <button class="chip" data-range="first-half">前 50%</button>
+        <button class="chip" data-range="middle">中间 50%</button>
+      </div>
+      <p id="range-hint" class="muted small"></p>
+    </section>
+
+    <section class="block">
+      <h2>3 · 音频重打包</h2>
+      <div class="repack-row">
+        <label>模式
+          <select id="repack-mode">
+            <option value="none">无 lacing</option>
+            <option value="xiph">Xiph</option>
+            <option value="fixed">固定长度</option>
+            <option value="ebml">EBML 差值</option>
+          </select>
+        </label>
+        <label>每块帧数
+          <input id="repack-frames" type="number" min="1" max="8" value="1">
+        </label>
+      </div>
+      <p class="muted small">仅合并相邻、无引用/无 DiscardPadding 且间隔等于 DefaultDuration 的音频帧；载荷字节不变。</p>
+    </section>
+
+    <section class="block">
+      <h2>4 · 导出</h2>
+      <button id="btn-export" class="primary" disabled>生成裁切 MKV</button>
+      <div id="export-status" class="status muted small">等待载入</div>
+      <a id="download" class="download hidden" download="cut.mkv">下载导出的 MKV</a>
+    </section>
+  </aside>
+
+  <section class="panel viewer-panel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="tree" role="tab">元素树</button>
+      <button class="tab" data-tab="cues" role="tab">Cues 核对</button>
+      <button class="tab" data-tab="verify" role="tab">导出再导入</button>
+      <button class="tab" data-tab="timeline" role="tab">时间轴</button>
+    </nav>
+
+    <div id="tab-tree" class="tab-body active">
+      <div class="tree-toolbar">
+        <input id="tree-filter" type="search" placeholder="筛选元素名或偏移…">
+        <span id="tree-stats" class="muted small"></span>
+      </div>
+      <div id="tree" class="tree" role="tree">
+        <p class="muted" style="padding:16px">载入 MKV 后在此展示元素树（偏移 · 长度 · 值）。</p>
+      </div>
+    </div>
+
+    <div id="tab-cues" class="tab-body">
+      <div id="cues-body" class="cues-body"><p class="muted" style="padding:16px">载入后显示 CuePoint 与 Cluster/Block 的字节核对。</p></div>
+    </div>
+
+    <div id="tab-verify" class="tab-body">
+      <div id="verify-body" class="verify-body"><p class="muted" style="padding:16px">导出后自动再导入，比对时间戳、载荷哈希与 Cues。</p></div>
+    </div>
+
+    <div id="tab-timeline" class="tab-body">
+      <div id="timeline-body" class="timeline-body"><p class="muted" style="padding:16px">载入后显示轨道帧时间线。</p></div>
+    </div>
+  </section>
+</main>
+
+<section id="error-panel" class="error-panel hidden" aria-live="polite">
+  <header>
+    <strong>诊断</strong>
+    <span id="error-count" class="badge"></span>
+    <button id="error-close" class="ghost small-btn">收起</button>
+  </header>
+  <ul id="error-list"></ul>
+  <p class="muted small">出现错误时不会替换当前有效文件与编辑状态。</p>
+</section>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="src/ebml.js"></script>
+<script src="src/matroska.js"></script>
+<script src="src/export.js"></script>
+<script src="src/edit-state.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
