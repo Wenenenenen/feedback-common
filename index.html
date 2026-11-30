@@ -1,0 +1,324 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>材质变体接口分配器</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* ---- 设计令牌：工程化双主题，冷灰中性底 + 靛蓝强调，状态色独立于强调色 ---- */
+  :root {
+    --bg: #f5f7fa;
+    --surface: #ffffff;
+    --surface-2: #eef1f6;
+    --fg: #16202e;
+    --fg-muted: #5b6878;
+    --fg-faint: #8a96a5;
+    --border: #d6dde7;
+    --accent: #2f5fd0;
+    --accent-soft: #e3ebfc;
+    --good: #1f8a52;
+    --good-soft: #e2f5ea;
+    --warn: #b8730b;
+    --warn-soft: #fcf0dc;
+    --critical: #c0392b;
+    --critical-soft: #fbe5e2;
+    --shadow: 0 1px 2px rgba(20, 32, 48, .06), 0 4px 16px rgba(20, 32, 48, .06);
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0e141d;
+      --surface: #161e2a;
+      --surface-2: #1e2836;
+      --fg: #e6ecf4;
+      --fg-muted: #9aa8ba;
+      --fg-faint: #66758a;
+      --border: #2a3747;
+      --accent: #7ea2f2;
+      --accent-soft: #1d2b45;
+      --good: #4cc384;
+      --good-soft: #16301f;
+      --warn: #e0a94f;
+      --warn-soft: #33270f;
+      --critical: #ef7a6c;
+      --critical-soft: #3a1d19;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 22px rgba(0, 0, 0, .35);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e141d; --surface: #161e2a; --surface-2: #1e2836;
+    --fg: #e6ecf4; --fg-muted: #9aa8ba; --fg-faint: #66758a; --border: #2a3747;
+    --accent: #7ea2f2; --accent-soft: #1d2b45;
+    --good: #4cc384; --good-soft: #16301f; --warn: #e0a94f; --warn-soft: #33270f;
+    --critical: #ef7a6c; --critical-soft: #3a1d19;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 22px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--sans); font-size: 14px; line-height: 1.55;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0pxpx));
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 48px; }
+
+  /* ---- 顶栏 ---- */
+  header.app-head { margin-bottom: 22px; }
+  header.app-head h1 {
+    font-size: 22px; margin: 0 0 4px; letter-spacing: -.01em;
+    font-weight: 700;
+  }
+  header.app-head p { margin: 0; color: var(--fg-muted); max-width: 70ch; }
+  .head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .theme-toggle {
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit;
+  }
+  .theme-toggle:hover { color: var(--fg); border-color: var(--accent); }
+
+  /* ---- 卡片与网格 ---- */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow); padding: 18px;
+  }
+  .grid { display: grid; gap: 18px; }
+  .grid.input-grid { grid-template-columns: 1fr; }
+  .section-title {
+    font-size: 13px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--fg-faint); margin: 0 0 12px;
+  }
+  @media (min-width: 880px) {
+    .grid.two-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .grid.side-layout { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); }
+  }
+
+  /* ---- 输入区 ---- */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  button.btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    border-radius: 8px; padding: 8px 14px; cursor: pointer; font: inherit; font-weight: 600;
+  }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.primary:hover { filter: brightness(1.08); }
+  button.btn.small { padding: 5px 10px; font-size: 13px; }
+  textarea#jsonInput {
+    width: 100%; min-height: 240px; resize: vertical;
+    background: var(--surface-2); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px; font-family: var(--mono); font-size: 12.5px;
+    line-height: 1.6; tab-size: 2;
+  }
+  textarea#jsonInput:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hint { color: var(--fg-faint); font-size: 12px; margin: 8px 0 0; }
+
+  /* ---- 指标瓦片 ---- */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .tile .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-faint); }
+  .tile .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+  /* ---- 开关芯片 ---- */
+  .flag-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .flag-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px;
+    cursor: pointer; background: var(--surface-2); user-select: none;
+  }
+  .flag-chip:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .flag-chip input { accent-color: var(--accent); }
+  .combo-nav { display: flex; gap: 6px; margin-left: auto; }
+
+  /* ---- 横幅 ---- */
+  .combo-banner { border-radius: 8px; padding: 10px 14px; margin: 14px 0; font-size: 13px; }
+  .combo-banner.legal { background: var(--good-soft); color: var(--good); border: 1px solid color-mix(in srgb, var(--good) 35%, transparent); }
+  .combo-banner.banned { background: var(--critical-soft); color: var(--critical); border: 1px solid color-mix(in srgb, var(--critical) 35%, transparent); }
+
+  /* ---- 槽卡片 / 分量网格 ---- */
+  .slots-host { display: grid; gap: 12px; }
+  .slot-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface-2); }
+  .slot-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .slot-name { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .interp-badge {
+    font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .comp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .comp-cell {
+    border-radius: 7px; padding: 10px 8px; min-height: 56px;
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    border: 1px solid var(--border); background: var(--surface);
+  }
+  .comp-cell.filled { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+  .comp-cell.empty { background: transparent; border-style: dashed; align-items: center; }
+  .comp-var { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+  .comp-sub { font-family: var(--mono); font-size: 10.5px; color: var(--fg-muted); }
+  .comp-empty { color: var(--fg-faint); font-family: var(--mono); }
+
+  /* ---- 变量清单 ---- */
+  .varying-row {
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .varying-row:last-child { border-bottom: none; }
+  .varying-row.inactive { opacity: .62; }
+  .varying-name { display: flex; align-items: center; gap: 8px; font-family: var(--mono); }
+  .pin-tag, .inactive-tag {
+    font-size: 10.5px; padding: 1px 7px; border-radius: 999px; font-family: var(--sans); font-weight: 600;
+  }
+  .pin-tag { background: var(--warn-soft); color: var(--warn); }
+  .inactive-tag { background: var(--surface-2); color: var(--fg-faint); border: 1px solid var(--border); }
+  .varying-detail { color: var(--fg-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+  /* ---- 错误 ---- */
+  .error-card { border-radius: 12px; padding: 18px; border: 1px solid; }
+  .error-card.severity-warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+  .error-card.severity-critical { background: var(--critical-soft); border-color: color-mix(in srgb, var(--critical) 40%, transparent); }
+  .error-card h2 { margin: 0 0 10px; font-size: 17px; }
+  .error-reason {
+    font-family: var(--mono); font-size: 12.5px; padding: 6px 0;
+    border-bottom: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
+  }
+  .error-reason:last-child { border-bottom: none; }
+  .retained {
+    margin-top: 14px; padding: 12px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border); font-size: 13px;
+  }
+
+  /* ---- 杂项 ---- */
+  .meta-line { color: var(--fg-faint); font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 10px; }
+  .gap-note {
+    background: var(--warn-soft); color: var(--warn); border-radius: 8px;
+    padding: 8px 12px; font-size: 12.5px; margin-top: 10px;
+  }
+  .export-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  #toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px);
+    background: var(--fg); color: var(--bg); padding: 10px 18px; border-radius: 999px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  [hidden] { display: none !important; }
+  h3.block-h { font-size: 15px; margin: 0 0 12px; }
+  .stack { display: grid; gap: 18px; }
+</style>
+
+<div class="wrap">
+  <header class="app-head">
+    <div class="head-row">
+      <div>
+        <h1>材质变体接口分配器</h1>
+        <p>为低端设备预编译材质统一规划插值变量槽位，保证热切换读到正确通道。导入项目后自动求精确解。</p>
+      </div>
+      <button class="theme-toggle" id="themeToggle" type="button">切换主题</button>
+    </div>
+  </header>
+
+  <div class="grid input-grid">
+    <section class="card">
+      <p class="section-title">项目输入</p>
+      <div class="toolbar">
+        <button class="btn primary" id="runSolve" type="button">求解</button>
+        <button class="btn" id="loadSample" type="button">载入示例</button>
+        <label class="btn" for="fileInput" style="display:inline-flex;align-items:center;">导入 JSON
+          <input id="fileInput" type="file" accept=".json,application/json" hidden>
+        </label>
+      </div>
+      <textarea id="jsonInput" spellcheck="false" placeholder="粘贴 material-variant-slots.json 内容…"></textarea>
+      <p class="hint">规格上限：12 个开关、18 个插值变量、8 个四分量槽。Ctrl/⌘ + Enter 快捷求解。</p>
+    </section>
+  </div>
+
+  <section id="resultPanel" class="stack" style="margin-top:18px;" hidden>
+    <!-- 错误视图 -->
+    <div id="errorView" hidden>
+      <div class="error-card" id="errorCard">
+        <h2 id="errorTitle"></h2>
+        <div id="errorReasons"></div>
+      </div>
+      <div class="retained" id="retainedExport" hidden>
+        已保留上次成功导出（<span class="retained-time"></span>），当前失败结果未覆盖它。
+        <div class="export-row" style="margin-top:10px;">
+          <button class="btn small" data-retained="unified" type="button">复制上次统一槽表</button>
+          <button class="btn small" data-retained="variant" type="button">复制上次逐变体接口</button>
+        </div>
+      </div>
+      <div class="meta-line" id="solveMeta"></div>
+    </div>
+
+    <!-- 成功视图 -->
+    <div id="successView" hidden>
+      <div class="tiles">
+        <div class="tile"><div class="label">开关</div><div class="value" id="metaFlags"></div></div>
+        <div class="tile"><div class="label">活跃变量</div><div class="value" id="metaVaryings"></div></div>
+        <div class="tile"><div class="label">使用槽位</div><div class="value" id="metaSlots"></div></div>
+        <div class="tile"><div class="label">合法组合</div><div class="value" id="metaCombos"></div></div>
+        <div class="tile"><div class="label">槽下界</div><div class="value" id="metaLB"></div></div>
+        <div class="tile"><div class="label">求解耗时</div><div class="value" id="metaTime"></div></div>
+      </div>
+      <div class="gap-note" id="metaGap" hidden></div>
+
+      <div class="grid side-layout">
+        <!-- 左：变体浏览 -->
+        <div class="card">
+          <p class="section-title">变体浏览</p>
+          <div class="flag-row" id="flagToggles"></div>
+          <div class="combo-nav">
+            <button class="btn small" id="prevCombo" type="button">← 上一合法</button>
+            <button class="btn small" id="nextCombo" type="button">下一合法 →</button>
+          </div>
+          <div class="combo-banner legal" id="comboStatus"></div>
+          <div class="meta-line" id="variantMeta"></div>
+          <div class="slots-host" id="variantSlots" style="margin-top:12px;"></div>
+        </div>
+
+        <!-- 右：统一槽表 + 变量清单 -->
+        <div class="stack">
+          <div class="card">
+            <p class="section-title">统一槽表（跨变体）</p>
+            <div class="slots-host" id="unifiedSlots"></div>
+          </div>
+          <div class="card">
+            <p class="section-title">变量分配清单</p>
+            <div id="varyingList"></div>
+          </div>
+          <div class="card">
+            <p class="section-title">导出</p>
+            <div class="export-row">
+              <button class="btn primary" id="exportUnified" type="button">导出统一槽表</button>
+              <button class="btn" id="copyUnified" type="button">复制统一槽表</button>
+              <button class="btn primary" id="exportVariant" type="button">导出逐变体接口</button>
+              <button class="btn" id="copyVariant" type="button">复制逐变体接口</button>
+            </div>
+            <p class="hint">下载在受限沙箱中可能被拦截，复制按钮始终可用。</p>
+          </div>
+        </div>
+      </div>
+      <div class="meta-line" id="solveMeta"></div>
+    </div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script src="src/solver.js"></script>
+<script src="src/sample-fallback.js"></script>
+<script src="src/app.js"></script>
+<script>
+  // 主题切换（无第三方依赖）
+  (function () {
+    const root = document.documentElement;
+    const btn = document.getElementById('themeToggle');
+    function apply(t) { if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme'); }
+    let saved = null;
+    try { saved = localStorage.getItem('mv-theme'); } catch (e) {}
+    if (saved) apply(saved);
+    btn.addEventListener('click', () => {
+      const dark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+      const next = dark ? 'light' : 'dark';
+      apply(next);
+      try { localStorage.setItem('mv-theme', next); } catch (e) {}
+    });
+  })();
+</script>
