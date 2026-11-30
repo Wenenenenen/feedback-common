@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蓄水池 Splicer</title>
+<link rel="stylesheet" href="css/app.css">
+<script src="js/core.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2-7 4 14 3-9 2 2h5"/></svg>
+      </span>
+      <div>
+        <h1>蓄水池 Splicer</h1>
+        <p>MP3 比特蓄水池无损拼接 · 1.5dB 增益步进</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="stat-strip" id="statStrip">
+        <div class="stat"><span class="stat-label">输出帧</span><span class="stat-value" id="statFrames">0</span></div>
+        <div class="stat"><span class="stat-label">总字节</span><span class="stat-value" id="statBytes">0</span></div>
+        <div class="stat"><span class="stat-label">求解</span><span class="stat-value" id="statTime">—</span></div>
+        <div class="stat"><span class="stat-label">钳位</span><span class="stat-value" id="statClamp">0</span></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-ghost" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6.7 3L3 13"/></svg>
+          撤销
+        </button>
+        <button class="btn btn-ghost" id="btnRedo" title="重做 (Ctrl+Shift+Z)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3L21 13"/></svg>
+          重做
+        </button>
+        <button class="btn btn-primary" id="btnExport" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          导出 MP3
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左栏：素材 + 片段 -->
+    <aside class="panel sources-panel">
+      <section class="block">
+        <div class="block-head">
+          <h2>素材</h2>
+          <span class="hint" id="sourceCount">0 / 4</span>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
+          <p>拖入 MP3，或 <label class="link" for="fileInput">选择文件</label></p>
+          <input type="file" id="fileInput" accept=".mp3,audio/mpeg" multiple hidden>
+        </div>
+        <div class="sample-row">
+          <span>样例：</span>
+          <button class="chip" data-sample="clip_a.mp3">clip_a</button>
+          <button class="chip" data-sample="clip_b.mp3">clip_b</button>
+          <button class="chip" data-sample="sample_crc_protected.mp3">CRC 保护</button>
+        </div>
+        <ul class="source-list" id="sourceList"></ul>
+      </section>
+
+      <section class="block clips-block">
+        <div class="block-head">
+          <h2>片段</h2>
+          <button class="btn btn-small btn-ghost" id="btnAddClip" disabled>+ 添加片段</button>
+        </div>
+        <p class="hint" id="clipHint">从素材里选一段帧范围，按输出顺序拼接。</p>
+        <ol class="clip-list" id="clipList"></ol>
+      </section>
+    </aside>
+
+    <!-- 中栏：图表 + 试听 -->
+    <section class="panel viz-panel">
+      <div class="viz-head">
+        <div>
+          <h2>蓄水池曲线与跨帧弧</h2>
+          <p class="hint" id="vizHint">u<sub>i</sub> = 第 i 帧写入前可用蓄水池字节（0–511）。弧线表示 main_data 从更早帧回退取用。</p>
+        </div>
+        <div class="legend" id="vizLegend">
+          <span class="legend-item"><i class="key-line" style="--c:var(--series-1)"></i>蓄水池 <span class="sub-i">u<sub>i</sub></span></span>
+          <span class="legend-item"><i class="key-arc" style="--c:var(--series-2)"></i>跨帧回退</span>
+          <span class="legend-item"><i class="key-box" style="--c:var(--series-3)"></i>片段边界</span>
+          <span class="legend-item"><i class="key-box" style="--c:var(--series-4)"></i>钳位帧</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chartWrap">
+        <canvas id="reservoirChart" role="img" aria-label="蓄水池占用随输出帧变化的曲线，含跨帧回退弧线"></canvas>
+        <div class="tooltip" id="chartTooltip" role="status" aria-live="polite"></div>
+        <div class="chart-empty" id="chartEmpty">导入素材并添加片段后显示蓄水池曲线</div>
+      </div>
+
+      <div class="viz-controls">
+        <label class="toggle">
+          <input type="checkbox" id="toggleArcs" checked>
+          <span>显示跨帧弧</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="toggleMarkers" checked>
+          <span>显示片段边界 / 钳位</span>
+        </label>
+        <span class="spacer"></span>
+        <span class="hint" id="zoomHint">滚轮缩放 · 拖动平移 · 双击复位</span>
+      </div>
+
+      <div class="audio-bar">
+        <button class="btn btn-round" id="btnPlay" disabled aria-label="试听">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <div class="scrub" id="scrub">
+          <div class="scrub-fill" id="scrubFill"></div>
+          <div class="scrub-playhead" id="scrubHead"></div>
+        </div>
+        <span class="time" id="timeLabel">0:00 / 0:00</span>
+      </div>
+      <audio id="audioEl" preload="auto"></audio>
+    </section>
+
+    <!-- 右栏：检验 + 消息 -->
+    <aside class="panel inspect-panel">
+      <section class="block">
+        <div class="block-head">
+          <h2>完整性校验</h2>
+        </div>
+        <button class="btn btn-ghost btn-block" id="btnVerify" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          导出 → 导入 往返校验
+        </button>
+        <ul class="verify-list" id="verifyList">
+          <li class="verify-item" data-k="payload"><span class="dot"></span>载荷哈希</li>
+          <li class="verify-item" data-k="gain"><span class="dot"></span>逐帧增益</li>
+          <li class="verify-item" data-k="crc"><span class="dot"></span>CRC-16</li>
+        </ul>
+        <div class="hash-line" id="hashLine">—</div>
+      </section>
+
+      <section class="block grow">
+        <div class="block-head">
+          <h2>消息</h2>
+          <button class="btn btn-tiny btn-ghost" id="btnClearLog">清空</button>
+        </div>
+        <ul class="log" id="logList"></ul>
+      </section>
+
+      <section class="block">
+        <div class="block-head"><h2>钳位报告</h2></div>
+        <div class="clamp-report" id="clampReport">无钳位</div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <span id="statusText">就绪</span>
+    <span class="status-meta" id="statusMeta"></span>
+  </footer>
+</div>
+
+<div class="toast-root" id="toastRoot"></div>
+<script src="js/app.js"></script>
+</body>
+</html>
