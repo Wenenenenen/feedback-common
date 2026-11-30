@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meshlet 分簇 · 法线锥背面剔除核对台</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◆</span>
+    <div>
+      <h1>Meshlet 分簇与法线锥背面剔除核对台</h1>
+      <p class="sub">确定性邻接前沿分簇 · 精确包围球/最小法线球冠/透视锥顶 · snorm8 保守量化 · 零误剔核对</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btnUndo" class="btn" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+    <button id="btnRedo" class="btn" title="重做 (Ctrl+Y)">↷ 重做</button>
+    <button id="btnExport" class="btn primary" title="导出 MSHL 二进制">导出 MSHL</button>
+    <label class="btn ghost file-btn">导入 MSHL
+      <input id="fileMshl" type="file" accept=".mshl,application/octet-stream" hidden>
+    </label>
+    <label class="btn ghost file-btn">导入网格 JSON
+      <input id="fileJson" type="file" accept=".json,application/json" hidden>
+    </label>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- 左：参数与数据 -->
+  <aside class="panel left">
+    <section class="card">
+      <h2>数据源</h2>
+      <div class="row"><span class="k">当前网格</span><span id="meshName" class="v mono">—</span></div>
+      <div class="row"><span class="k">顶点 / 三角形</span><span id="meshCounts" class="v mono">—</span></div>
+      <div class="row"><span class="k">退化面（跳过）</span><span id="degenerateCount" class="v mono">0</span></div>
+      <div class="row"><span class="k">簇数 / MSHL 字节</span><span id="clusterCount" class="v mono">—</span></div>
+      <div class="samples">
+        <h3>内置样例</h3>
+        <div id="sampleBtns" class="sample-btns"></div>
+        <h3>压力网格</h3>
+        <div class="stress-row">
+          <select id="stressSize">
+            <option value="5000">5 千面</option>
+            <option value="10000">1 万面</option>
+            <option value="20000">2 万面</option>
+            <option value="40000" selected>4 万面</option>
+          </select>
+          <button id="btnStress" class="btn">生成并核对</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>分簇参数</h2>
+      <label class="param">
+        <div class="param-head"><span>每簇最大顶点 maxVerts</span><span id="valMaxVerts" class="mono">32</span></div>
+        <input id="inMaxVerts" type="range" min="16" max="64" step="1" value="32">
+        <div class="range-hint"><span>16</span><span>64</span></div>
+      </label>
+      <label class="param">
+        <div class="param-head"><span>每簇最大面 maxPrims</span><span id="valMaxPrims" class="mono">48</span></div>
+        <input id="inMaxPrims" type="range" min="16" max="126" step="1" value="48">
+        <div class="range-hint"><span>16</span><span>126</span></div>
+      </label>
+      <label class="param">
+        <div class="param-head"><span>法线权重 coneWeight</span><span id="valConeWeight" class="mono">0.50</span></div>
+        <input id="inConeWeight" type="range" min="0" max="1" step="0.05" value="0.5">
+        <div class="range-hint"><span>0</span><span>1</span></div>
+      </label>
+      <button id="btnApply" class="btn primary block">应用参数并重算</button>
+    </section>
+
+    <section class="card">
+      <h2>实例与测试相机</h2>
+      <div class="row"><span class="k">实例</span>
+        <select id="selInstance" class="v"></select>
+      </div>
+      <div class="row"><span class="k">测试相机</span>
+        <select id="selCamera" class="v"></select>
+      </div>
+      <div id="matrixDetail" class="matrix-box mono"></div>
+      <label class="check"><input id="chkLockCam" type="checkbox"> <span>锁定测试相机（观察相机独立轨道）</span></label>
+    </section>
+  </aside>
+
+  <!-- 中：3D 视口 -->
+  <section class="viewport-wrap">
+    <div class="viewport-toolbar">
+      <div class="toggles">
+        <label class="check"><input id="tgWire" type="checkbox" checked> 线框</label>
+        <label class="check"><input id="tgSpheres" type="checkbox"> 包围球</label>
+        <label class="check"><input id="tgCones" type="checkbox" checked> 法线锥</label>
+        <label class="check"><input id="tgApex" type="checkbox" checked> 锥顶</label>
+        <label class="check"><input id="tgFrustum" type="checkbox" checked> 视锥</label>
+        <label class="check"><input id="tgCamMark" type="checkbox" checked> 相机标记</label>
+        <label class="check"><input id="tgCullColor" type="checkbox" checked> 剔除着色</label>
+      </div>
+      <div class="view-mode">
+        <span>观察相机</span>
+        <select id="selViewMode">
+          <option value="perspective">透视</option>
+          <option value="orthographic">正交</option>
+        </select>
+        <button id="btnFrame" class="btn">居中</button>
+      </div>
+    </div>
+    <canvas id="scene"></canvas>
+    <div class="viewport-legend">
+      <span><i class="dot back"></i>背面剔除簇</span>
+      <span><i class="dot frust"></i>视锥剔除簇</span>
+      <span><i class="dot cone"></i>法线锥/锥顶</span>
+      <span><i class="dot sphere"></i>包围球</span>
+      <span class="hint">左键旋转 · 滚轮/Shift 拖拽缩放</span>
+    </div>
+  </section>
+
+  <!-- 右：核对结果 -->
+  <aside class="panel right">
+    <section class="card">
+      <h2>核对结论</h2>
+      <div id="verdict" class="verdict">等待载入…</div>
+      <div class="stat-grid">
+        <div class="stat"><span id="stFalseCulls" class="big">0</span><span class="lab">误剔三角形</span></div>
+        <div class="stat"><span id="stVisible" class="big">0</span><span class="lab">真实可见面</span></div>
+        <div class="stat"><span id="stBackCull" class="big">0</span><span class="lab">背面剔簇</span></div>
+        <div class="stat"><span id="stFrustCull" class="big">0</span><span class="lab">视锥剔簇</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>性能（含 MSHL 编码）</h2>
+      <div class="row"><span class="k">分簇</span><span id="tmCluster" class="v mono">—</span></div>
+      <div class="row"><span class="k">几何（球/冠/锥顶/量化）</span><span id="tmGeom" class="v mono">—</span></div>
+      <div class="row"><span class="k">剔除核对</span><span id="tmCull" class="v mono">—</span></div>
+      <div class="row"><span class="k">MSHL 编码</span><span id="tmMshl" class="v mono">—</span></div>
+      <div class="row total"><span class="k">全流程</span><span id="tmTotal" class="v mono">—</span></div>
+      <div id="perfFlag" class="perf-flag"></div>
+    </section>
+
+    <section class="card grow">
+      <h2>实例 × 相机明细</h2>
+      <div id="resultTable" class="result-table"></div>
+    </section>
+
+    <section class="card">
+      <h2>簇巡检</h2>
+      <div class="cluster-nav">
+        <button id="btnPrevCl" class="btn">‹</button>
+        <span id="clusterLabel" class="mono">—</span>
+        <button id="btnNextCl" class="btn">›</button>
+      </div>
+      <div id="clusterDetail" class="cluster-detail mono"></div>
+    </section>
+  </aside>
+</main>
+
+<div id="toastHost" class="toast-host"></div>
+<footer class="statusbar">
+  <span id="statusText">就绪</span>
+  <span id="historyPos" class="mono">历史 0/0</span>
+</footer>
+
+<script src="js/matvec.js"></script>
+<script src="js/crc32.js"></script>
+<script src="js/mesh.js"></script>
+<script src="js/cluster.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/culling.js"></script>
+<script src="js/mshl.js"></script>
+<script src="js/app-state.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
