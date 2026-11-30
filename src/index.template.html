@@ -1,0 +1,241 @@
+<title>摇杆闸门校准回放</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="按采样规则校准摇杆静区与外圈，逐拍回放双轴整数记录，查看激活/释放与每拍码值。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+{{CSS}}
+</style>
+
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="eyebrow">STICK GATE · 校准与回放</span>
+      <h1>摇杆闸门校准回放</h1>
+      <p class="sub">导入整数轴校准采样，按次序统计求中位中心与外圈半径，逐拍回放并核对每一拍的输出码值。</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="actions">
+      <label class="btn file-btn" title="导入含 neutral / rim / trace 的 JSON">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V3M6.5 6.5 10 3l3.5 3.5"/><path d="M3.5 12.5v2.7c0 .7.6 1.3 1.3 1.3h10.4c.7 0 1.3-.6 1.3-1.3v-2.7"/></svg>
+        导入数据
+        <input type="file" id="fileInput" accept="application/json,.json" aria-label="导入数据 JSON">
+      </label>
+      <button class="btn" id="loadSampleA" type="button">示例 A</button>
+      <button class="btn" id="loadSampleB" type="button">示例 B</button>
+    </div>
+    <div class="source-chip" id="sourceChip" title="当前数据源">
+      <span class="dot" id="sourceDot"></span>
+      <span class="name" id="sourceName">—</span>
+      <span class="num" id="sourceMeta"></span>
+    </div>
+  </header>
+
+  <div id="alerts" aria-live="polite"></div>
+
+  <div class="layout">
+    <div class="stack">
+      <section class="card" id="gateCard" aria-labelledby="gateTitle">
+        <div class="card-head">
+          <h2 id="gateTitle">闸门与外圈</h2>
+          <span class="hint">方形周界，径向插值</span>
+          <span class="spacer"></span>
+          <label class="switch" title="显示或隐藏采样点与校准点">
+            <input type="checkbox" id="showPoints" checked>
+            <span class="track" aria-hidden="true"></span>
+            校准点
+          </label>
+        </div>
+        <div class="plot-wrap" id="plotWrap">
+          <canvas id="gateCanvas" role="img" aria-label="摇杆闸门图：静区方形、激活方形、外圈曲线、实测与补点、当前拍位置"></canvas>
+          <div class="plot-hover" id="plotHover" hidden></div>
+        </div>
+        <div class="plot-legend" aria-hidden="true">
+          <span class="legend-item"><span class="legend-mark ring"></span>外圈（实测环点）</span>
+          <span class="legend-item"><span class="legend-mark zone"></span>静区</span>
+          <span class="legend-item"><span class="legend-mark dash"></span>激活阈值 D+回差</span>
+          <span class="legend-item"><span class="legend-mark solid"></span>闸门曲线</span>
+          <span class="legend-item"><span class="legend-mark dot"></span>当前拍</span>
+          <span class="legend-item"><span class="legend-mark vline"></span>当前射线</span>
+        </div>
+        <details class="src-raw">
+          <summary>采样与规则</summary>
+          <div class="rule" id="ruleText">—</div>
+          <div class="pts" id="rawPoints">—</div>
+        </details>
+      </section>
+
+      <section class="card timeline-card" id="timelineCard" aria-labelledby="timelineTitle">
+    <div class="timeline-head">
+      <h2 id="timelineTitle" style="font-size:15px;">逐拍输出</h2>
+      <span class="tlegend"><span class="sw x"></span>X 码</span>
+      <span class="tlegend"><span class="sw y"></span>Y 码</span>
+      <span class="hint" id="timelineHint" style="font-size:12.5px;color:var(--ink-3);">—</span>
+      <span class="spacer"></span>
+      <span class="kbdhint"><kbd>←</kbd><kbd>→</kbd> 单步 · <kbd>空格</kbd> 播放 · <kbd>Home</kbd><kbd>End</kbd> 首尾</span>
+    </div>
+    <div class="chart-wrap" id="chartWrap">
+      <canvas id="timeCanvas" role="img" aria-label="逐拍输出码值曲线，X 与 Y 两条线，下方为门控状态带"></canvas>
+      <canvas id="stateCanvas" role="img" aria-label="逐拍门控状态带：激活与静止区间，标出激活和释放时刻"></canvas>
+      <div class="tip" id="chartTip" hidden></div>
+    </div>
+    <div class="transport">
+      <div class="tbtns">
+        <button class="icon-btn" id="btnFirst" type="button" title="第一拍 (Home)" aria-label="第一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 4h2v12H4zM16 4v12L7.5 10z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPrev" type="button" title="上一拍 (←)" aria-label="上一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M14 4v12L5 10z"/></svg>
+        </button>
+        <button class="icon-btn play" id="btnPlay" type="button" title="播放 / 暂停 (空格)" aria-label="播放">
+          <svg viewBox="0 0 20 20" fill="currentColor" id="playIcon" aria-hidden="true"><path d="M6 4l9 6-9 6z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnNext" type="button" title="下一拍 (→)" aria-label="下一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4v12l9-6z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnLast" type="button" title="最后一拍 (End)" aria-label="最后一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M14 4h2v12h-2zM4 4v12l8.5-6z"/></svg>
+        </button>
+      </div>
+      <div class="scrub">
+        <input type="range" id="scrubber" min="0" max="0" value="0" step="1" aria-label="跳转到某一拍">
+        <span class="tpos" id="tPos">0 / 0</span>
+      </div>
+      <label class="speed">速度
+        <select id="speedSelect" aria-label="播放速度">
+          <option value="60">60 拍/秒</option>
+          <option value="240" selected>240 拍/秒</option>
+          <option value="1000">1000 拍/秒</option>
+          <option value="4000">4000 拍/秒</option>
+          <option value="16000">16000 拍/秒</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+
+    </div>
+
+    <div class="stack">
+      <section class="card" id="packetCard" aria-labelledby="packetTitle">
+        <div class="card-head">
+          <h2 id="packetTitle">当前拍</h2>
+          <span class="hint" id="packetHint">—</span>
+        </div>
+        <div class="packet-head">
+          <span class="idx" id="packetIdx">拍 —</span>
+          <span class="pair" id="packetPair">—</span>
+          <span class="spacer"></span>
+          <span id="packetStateTag"><span class="tag muted">—</span></span>
+        </div>
+        <div class="card-body">
+          <div class="formula" id="formula"></div>
+          <div class="outbig" style="margin-top:14px;">
+            <div class="outpair x">
+              <div class="lbl">X 码</div>
+              <div class="val" id="outX">—</div>
+            </div>
+            <div class="outpair y">
+              <div class="lbl">Y 码</div>
+              <div class="val" id="outY">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="state-strip">
+          <span id="stateText">—</span>
+          <span class="since" id="stateSince"></span>
+        </div>
+      </section>
+
+      <section class="card" id="calCard" aria-labelledby="calTitle">
+        <div class="card-head">
+          <h2 id="calTitle">校准结果</h2>
+          <span class="hint" id="calHint">—</span>
+        </div>
+        <div class="stats">
+          <div class="stat">
+            <div class="k">中位中心</div>
+            <div class="v" id="statCenter">—</div>
+            <div class="s" id="statCenterSub">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">静区 D</div>
+            <div class="v" id="statDead">—</div>
+            <div class="s" id="statDeadSub">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">激活阈值</div>
+            <div class="v" id="statAct">—</div>
+            <div class="s" id="statActSub">—</div>
+          </div>
+        </div>
+        <div class="controls-row">
+          <div class="control-group">
+            <label class="control-label" for="hystInput">回差（正整数）</label>
+            <input class="input" type="number" id="hystInput" min="1" step="1" inputmode="numeric">
+            <div class="hys-msg" id="hysMsg"></div>
+          </div>
+          <div class="control-group">
+            <span class="control-label">门控规则</span>
+            <span class="inline-note">静止时 m ≥ D+回差 激活，激活后 m ≤ D 释放</span>
+          </div>
+        </div>
+        <div class="card-body tight" style="overflow-x:auto;">
+          <table class="dirtable" id="dirTable">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">方向</th>
+                <th scope="col">样本</th>
+                <th scope="col">半径</th>
+                <th scope="col">来源</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="exportCard" aria-labelledby="exportTitle">
+        <div class="card-head">
+          <h2 id="exportTitle">导出与自检</h2>
+          <span class="hint">重导校准应逐拍复现</span>
+        </div>
+        <div class="card-body">
+          <div class="export-grid">
+            <button class="btn primary" id="exportCal" type="button">生成校准 JSON</button>
+            <button class="btn" id="exportCsv" type="button">生成逐拍码值 CSV</button>
+            <button class="btn" id="selfCheck" type="button">重导与跳查自检</button>
+          </div>
+          <div class="output-panel" id="outputPanel" hidden>
+            <div class="output-head">
+              <span class="output-name mono" id="outputName">—</span>
+              <button class="btn" id="copyOutput" type="button">复制全文</button>
+              <button class="btn ghost" id="downloadOutput" type="button">尝试下载</button>
+              <button class="btn ghost" id="closeOutput" type="button">收起</button>
+            </div>
+            <textarea class="output-text" id="outputText" readonly spellcheck="false" aria-label="导出内容，可全选复制"></textarea>
+            <p class="output-hint" id="outputHint">先点“复制全文”再粘贴保存；若浏览器允许，“尝试下载”会另存为文件。</p>
+          </div>
+          <p class="export-note" id="exportNote">校准文件含原始采样、精确有理数派生值与（≤5 万拍时）轨迹，重导后逐拍码值不变。</p>
+          <div class="checks" id="checks" hidden></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+<div class="busy" id="busy" hidden><div class="box"><span class="spinner"></span><span id="busyText">计算中…</span></div></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+{{SAMPLES}}
+</script>
+<script>
+{{MODEL}}
+</script>
+<script>
+{{APP}}
+</script>

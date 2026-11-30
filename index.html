@@ -1,0 +1,3029 @@
+<title>摇杆闸门校准回放</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="按采样规则校准摇杆静区与外圈，逐拍回放双轴整数记录，查看激活/释放与每拍码值。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: bench instrument. Gate plot left, calibration + current packet right,
+   timeline and transport across the bottom. */
+:root {
+  --bg: #eef3f3;
+  --surface: #ffffff;
+  --surface-2: #e9efef;
+  --surface-3: #dfe7e7;
+  --ink: #0e181d;
+  --ink-2: #495b63;
+  --ink-3: #77878d;
+  --line: #d7e0e1;
+  --line-2: #bccacc;
+  --accent: #0a5a64;
+  --accent-soft: #d9ebec;
+  --accent-ink: #ffffff;
+  --c-x: #257de0;
+  --c-y: #f47230;
+  --good: #0a7a30;
+  --good-soft: #e0f2e5;
+  --warn: #a95407;
+  --warn-soft: #fbefde;
+  --bad: #b82728;
+  --bad-soft: #fae6e6;
+  --plot-bg: #fbfcfc;
+  --c-grid: #dfe7e8;
+  --c-grid-strong: #c3d0d2;
+  --c-cursor: #0e181d;
+  --shadow: 0 1px 2px rgba(14, 24, 29, .05), 0 10px 26px -20px rgba(14, 24, 29, .4);
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a1013;
+    --surface: #111a1e;
+    --surface-2: #172227;
+    --surface-3: #1d2b31;
+    --ink: #e6eeef;
+    --ink-2: #9fb0b5;
+    --ink-3: #72848a;
+    --line: #223137;
+    --line-2: #33464d;
+    --accent: #3cbfb2;
+    --accent-soft: #11302f;
+    --accent-ink: #05201e;
+    --c-x: #338ced;
+    --c-y: #e76624;
+    --good: #53c556;
+    --good-soft: #12291a;
+    --warn: #dfa054;
+    --warn-soft: #2b2113;
+    --bad: #eb6263;
+    --bad-soft: #2d1617;
+    --plot-bg: #0d1519;
+    --c-grid: #1c2a30;
+    --c-grid-strong: #2c3d44;
+    --c-cursor: #e6eeef;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 26px -18px rgba(0, 0, 0, .8);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a1013;
+  --surface: #111a1e;
+  --surface-2: #172227;
+  --surface-3: #1d2b31;
+  --ink: #e6eeef;
+  --ink-2: #9fb0b5;
+  --ink-3: #72848a;
+  --line: #223137;
+  --line-2: #33464d;
+  --accent: #3cbfb2;
+  --accent-soft: #11302f;
+  --accent-ink: #05201e;
+  --c-x: #338ced;
+  --c-y: #e76624;
+  --good: #53c556;
+  --good-soft: #12291a;
+  --warn: #dfa054;
+  --warn-soft: #2b2113;
+  --bad: #eb6263;
+  --bad-soft: #2d1617;
+  --plot-bg: #0d1519;
+  --c-grid: #1c2a30;
+  --c-grid-strong: #2c3d44;
+  --c-cursor: #e6eeef;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 26px -18px rgba(0, 0, 0, .8);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 40px;
+}
+.shell { max-width: 1220px; margin: 0 auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:where(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- top bar */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 24px;
+  padding-block: 26px 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.brand { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h1 { font-size: clamp(22px, 3.4vw, 30px); letter-spacing: -.015em; }
+.sub { color: var(--ink-2); font-size: 13.5px; max-width: 60ch; }
+.topbar .spacer { flex: 1 1 auto; }
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px 6px 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+.source-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; }
+.source-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --------------------------------------------------------------- controls */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease;
+}
+.btn:hover { background: var(--surface-2); border-color: var(--ink-3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--surface-2); color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn svg { width: 15px; height: 15px; flex: none; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .control-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+input[type="number"].input {
+  width: 92px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+input[type="number"].input.invalid { border-color: var(--bad); background: var(--bad-soft); }
+input[type="range"] { accent-color: var(--accent); }
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch .track {
+  width: 34px; height: 20px;
+  border-radius: 999px;
+  background: var(--line-2);
+  position: relative;
+  transition: background .15s ease;
+  flex: none;
+}
+.switch .track::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  transition: transform .15s ease;
+}
+.switch input:checked + .track { background: var(--accent); }
+.switch input:checked + .track::after { transform: translateX(14px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ grid */
+.layout {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.card-head h2 { font-size: 15px; letter-spacing: -.005em; }
+.card-head .hint { font-size: 12.5px; color: var(--ink-3); }
+.card-head .spacer { flex: 1; }
+.card-body { padding: 14px 16px 16px; }
+.card-body.tight { padding-top: 10px; }
+
+/* gate plot */
+.plot-wrap { position: relative; }
+#gateCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  max-width: 100%;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.legend-mark { width: 12px; height: 12px; flex: none; }
+.legend-mark.dot { border-radius: 50%; background: var(--accent); }
+.legend-mark.ring {
+  border-radius: 50%;
+  border: 2px solid var(--c-y);
+  background: transparent;
+}
+.legend-mark.dash { width: 16px; height: 0; border-top: 2px dashed var(--ink-3); }
+.legend-mark.solid { width: 16px; height: 0; border-top: 2px solid var(--ink); }
+.legend-mark.zone { background: var(--surface-3); border-radius: 3px; }
+.legend-mark.vline { width: 0; height: 14px; border-left: 1.5px solid var(--ink-3); }
+
+.plot-hover {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--ink);
+  max-width: 240px;
+  z-index: 5;
+}
+.plot-hover .t { font-family: var(--mono); }
+.plot-hover .muted { color: var(--ink-3); }
+
+/* stat row */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.stat { background: var(--surface); padding: 12px 16px; min-width: 0; }
+.stat .k {
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat .v {
+  font-family: var(--mono);
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  margin-top: 2px;
+}
+.stat .s { font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+
+/* direction table */
+.dirtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dirtable th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.dirtable td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.dirtable tr:last-child td { border-bottom: 0; }
+.dirtable tr.bracket td { background: var(--surface-2); }
+.dirtable tr.bracket td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.dirtable td.idx { color: var(--ink-3); width: 1%; }
+.dirtable td.dir { font-family: var(--mono); white-space: nowrap; }
+.dotmark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dotmark.measured { background: var(--accent); }
+.dotmark.filled { border: 2px solid var(--c-y); background: transparent; }
+.tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.tag.measured { color: var(--accent); background: var(--accent-soft); }
+.tag.filled { color: var(--c-y); background: var(--surface-2); border: 1px solid var(--line); }
+.tag.muted { color: var(--ink-3); background: var(--surface-2); }
+.tag.active { color: var(--good); background: var(--good-soft); }
+.tag.rest { color: var(--ink-2); background: var(--surface-2); }
+
+.rid { font-family: var(--mono); letter-spacing: -.01em; }
+.rid.meas { color: var(--ink); font-weight: 500; }
+.rid.fill { color: var(--ink); }
+.rid.none { color: var(--ink-3); }
+
+/* calibration controls */
+.controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 22px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.control-group { display: flex; flex-direction: column; gap: 6px; }
+.inline-note { font-size: 12px; color: var(--ink-3); }
+.hys-msg { font-size: 12px; color: var(--bad); }
+.hys-msg:empty { display: none; }
+
+/* current packet */
+.packet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.packet-head .idx {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.packet-head .spacer { flex: 1; }
+.pair {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.pair b { color: var(--ink); font-weight: 500; }
+
+.formula {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.frow {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 4px 14px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line);
+  align-items: baseline;
+}
+.frow:last-child { border-bottom: 0; }
+.frow .fk {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+.frow .fv {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.frow .fv .em { font-weight: 600; color: var(--ink); }
+.frow .fv .dim { color: var(--ink-3); }
+.frow .fv .x { color: var(--c-x); }
+.frow .fv .y { color: var(--c-y); }
+.frow.highlight { background: var(--surface-2); margin-inline: -16px; padding-inline: 16px; }
+.frow.highlight .fv { font-size: 13.5px; }
+
+.outbig {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.outpair {
+  flex: 1 1 140px;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+.outpair .lbl { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.outpair .val {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+}
+.outpair.x .val { color: var(--c-x); }
+.outpair.y .val { color: var(--c-y); }
+
+.state-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.state-strip .since { color: var(--ink-3); }
+
+/* timeline */
+.timeline-card { margin-top: 0; }
+.timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.timeline-head .spacer { flex: 1; }
+.tlegend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.tlegend .sw { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.tlegend .sw.x { background: var(--c-x); }
+.tlegend .sw.y { background: var(--c-y); }
+
+.chart-wrap { position: relative; padding: 6px 8px 0; }
+#timeCanvas {
+  display: block;
+  width: 100%;
+  height: 190px;
+  touch-action: none;
+  cursor: crosshair;
+}
+#stateCanvas {
+  display: block;
+  width: 100%;
+  height: 26px;
+  touch-action: none;
+  cursor: pointer;
+}
+.tip {
+  position: absolute;
+  pointer-events: none;
+  min-width: 150px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  z-index: 6;
+}
+.tip .h { font-family: var(--mono); color: var(--ink-3); margin-bottom: 4px; }
+.tip .r { display: flex; justify-content: space-between; gap: 12px; font-family: var(--mono); }
+.tip .r .lab { color: var(--ink-2); }
+.tip .r .vx { color: var(--c-x); }
+.tip .r .vy { color: var(--c-y); }
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+}
+.tbtns { display: flex; gap: 4px; }
+.icon-btn {
+  width: 38px; height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+.icon-btn:hover { background: var(--surface-2); }
+.icon-btn.play { width: 44px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.icon-btn.play:hover { filter: brightness(1.08); background: var(--accent); }
+.icon-btn svg { width: 17px; height: 17px; }
+.scrub {
+  flex: 1 1 220px;
+  min-width: 140px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#scrubber { width: 100%; }
+.tpos {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.speed { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-3); }
+.speed select {
+  min-height: 34px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  padding: 4px 8px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.kbdhint { font-size: 12px; color: var(--ink-3); }
+kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+/* export */
+.export-grid { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.export-note { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
+.output-panel {
+  margin-top: 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.output-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.output-head .btn { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.output-name { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.output-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 190px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 9px 10px;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+}
+.output-hint { font-size: 11.5px; color: var(--ink-3); padding: 7px 10px 9px; }
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: 12.5px;
+}
+.check-line { display: flex; gap: 8px; align-items: flex-start; }
+.check-line .ic { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.check-line.ok { color: var(--ink-2); }
+.check-line.ok .ic { color: var(--good); }
+.check-line.bad { color: var(--bad); }
+.check-line.bad .ic { color: var(--bad); }
+.check-line .what { min-width: 0; }
+
+/* alerts */
+.alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  font-size: 13.5px;
+  margin-bottom: 16px;
+}
+.alert .ic { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.alert.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); color: var(--ink); }
+.alert.bad .ic { color: var(--bad); }
+.alert.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); color: var(--ink); }
+.alert.warn .ic { color: var(--warn); }
+.alert.good { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 30%, var(--line)); color: var(--ink); }
+.alert.good .ic { color: var(--good); }
+.alert strong { font-weight: 600; }
+.alert .detail { color: var(--ink-2); margin-top: 3px; font-size: 12.5px; }
+
+.busy {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.busy .box {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 16px 20px;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.spinner {
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--accent);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.copy-fallback {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 130px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 9px 16px;
+  box-shadow: var(--shadow);
+  z-index: 50;
+  max-width: calc(100vw - 32px);
+}
+.toast[hidden] { display: none; }
+
+.src-raw {
+  border-top: 1px solid var(--line);
+  padding: 12px 16px 14px;
+}
+.src-raw summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  list-style: none;
+}
+.src-raw summary::-webkit-details-marker { display: none; }
+.src-raw summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--ink-3);
+  transition: transform .12s ease;
+}
+.src-raw[open] summary::before { transform: rotate(90deg); }
+.src-raw .rule {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.src-raw .pts {
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  max-height: 150px;
+  overflow: auto;
+}
+
+@media (max-width: 900px) {
+  /* Flatten the two stacks so the phone reads gate, current packet,
+     calibration, export, then the timeline. */
+  .layout { display: flex; flex-direction: column; gap: 18px; }
+  .layout > .card, .layout > .stack { min-width: 0; }
+  .stack { display: contents; }
+  #gateCard { order: 1; }
+  #packetCard { order: 2; }
+  #calCard { order: 3; }
+  #exportCard { order: 4; }
+  #timelineCard { order: 5; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats .stat:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  body { font-size: 14px; }
+  .topbar { padding-block: 18px 14px; }
+  .frow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .frow .fk { font-size: 11px; }
+  .stat .v { font-size: 18px; }
+  .dirtable { font-size: 12px; }
+  .dirtable th, .dirtable td { padding: 6px 5px; }
+  .transport { gap: 8px 10px; }
+  .scrub { flex-basis: 100%; order: 3; }
+  .outpair { flex-basis: calc(50% - 6px); }
+  .output-head { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .output-name { grid-column: 1 / -1; }
+  .outpair .val { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+</style>
+
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="eyebrow">STICK GATE · 校准与回放</span>
+      <h1>摇杆闸门校准回放</h1>
+      <p class="sub">导入整数轴校准采样，按次序统计求中位中心与外圈半径，逐拍回放并核对每一拍的输出码值。</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="actions">
+      <label class="btn file-btn" title="导入含 neutral / rim / trace 的 JSON">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V3M6.5 6.5 10 3l3.5 3.5"/><path d="M3.5 12.5v2.7c0 .7.6 1.3 1.3 1.3h10.4c.7 0 1.3-.6 1.3-1.3v-2.7"/></svg>
+        导入数据
+        <input type="file" id="fileInput" accept="application/json,.json" aria-label="导入数据 JSON">
+      </label>
+      <button class="btn" id="loadSampleA" type="button">示例 A</button>
+      <button class="btn" id="loadSampleB" type="button">示例 B</button>
+    </div>
+    <div class="source-chip" id="sourceChip" title="当前数据源">
+      <span class="dot" id="sourceDot"></span>
+      <span class="name" id="sourceName">—</span>
+      <span class="num" id="sourceMeta"></span>
+    </div>
+  </header>
+
+  <div id="alerts" aria-live="polite"></div>
+
+  <div class="layout">
+    <div class="stack">
+      <section class="card" id="gateCard" aria-labelledby="gateTitle">
+        <div class="card-head">
+          <h2 id="gateTitle">闸门与外圈</h2>
+          <span class="hint">方形周界，径向插值</span>
+          <span class="spacer"></span>
+          <label class="switch" title="显示或隐藏采样点与校准点">
+            <input type="checkbox" id="showPoints" checked>
+            <span class="track" aria-hidden="true"></span>
+            校准点
+          </label>
+        </div>
+        <div class="plot-wrap" id="plotWrap">
+          <canvas id="gateCanvas" role="img" aria-label="摇杆闸门图：静区方形、激活方形、外圈曲线、实测与补点、当前拍位置"></canvas>
+          <div class="plot-hover" id="plotHover" hidden></div>
+        </div>
+        <div class="plot-legend" aria-hidden="true">
+          <span class="legend-item"><span class="legend-mark ring"></span>外圈（实测环点）</span>
+          <span class="legend-item"><span class="legend-mark zone"></span>静区</span>
+          <span class="legend-item"><span class="legend-mark dash"></span>激活阈值 D+回差</span>
+          <span class="legend-item"><span class="legend-mark solid"></span>闸门曲线</span>
+          <span class="legend-item"><span class="legend-mark dot"></span>当前拍</span>
+          <span class="legend-item"><span class="legend-mark vline"></span>当前射线</span>
+        </div>
+        <details class="src-raw">
+          <summary>采样与规则</summary>
+          <div class="rule" id="ruleText">—</div>
+          <div class="pts" id="rawPoints">—</div>
+        </details>
+      </section>
+
+      <section class="card timeline-card" id="timelineCard" aria-labelledby="timelineTitle">
+    <div class="timeline-head">
+      <h2 id="timelineTitle" style="font-size:15px;">逐拍输出</h2>
+      <span class="tlegend"><span class="sw x"></span>X 码</span>
+      <span class="tlegend"><span class="sw y"></span>Y 码</span>
+      <span class="hint" id="timelineHint" style="font-size:12.5px;color:var(--ink-3);">—</span>
+      <span class="spacer"></span>
+      <span class="kbdhint"><kbd>←</kbd><kbd>→</kbd> 单步 · <kbd>空格</kbd> 播放 · <kbd>Home</kbd><kbd>End</kbd> 首尾</span>
+    </div>
+    <div class="chart-wrap" id="chartWrap">
+      <canvas id="timeCanvas" role="img" aria-label="逐拍输出码值曲线，X 与 Y 两条线，下方为门控状态带"></canvas>
+      <canvas id="stateCanvas" role="img" aria-label="逐拍门控状态带：激活与静止区间，标出激活和释放时刻"></canvas>
+      <div class="tip" id="chartTip" hidden></div>
+    </div>
+    <div class="transport">
+      <div class="tbtns">
+        <button class="icon-btn" id="btnFirst" type="button" title="第一拍 (Home)" aria-label="第一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 4h2v12H4zM16 4v12L7.5 10z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPrev" type="button" title="上一拍 (←)" aria-label="上一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M14 4v12L5 10z"/></svg>
+        </button>
+        <button class="icon-btn play" id="btnPlay" type="button" title="播放 / 暂停 (空格)" aria-label="播放">
+          <svg viewBox="0 0 20 20" fill="currentColor" id="playIcon" aria-hidden="true"><path d="M6 4l9 6-9 6z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnNext" type="button" title="下一拍 (→)" aria-label="下一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4v12l9-6z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnLast" type="button" title="最后一拍 (End)" aria-label="最后一拍">
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M14 4h2v12h-2zM4 4v12l8.5-6z"/></svg>
+        </button>
+      </div>
+      <div class="scrub">
+        <input type="range" id="scrubber" min="0" max="0" value="0" step="1" aria-label="跳转到某一拍">
+        <span class="tpos" id="tPos">0 / 0</span>
+      </div>
+      <label class="speed">速度
+        <select id="speedSelect" aria-label="播放速度">
+          <option value="60">60 拍/秒</option>
+          <option value="240" selected>240 拍/秒</option>
+          <option value="1000">1000 拍/秒</option>
+          <option value="4000">4000 拍/秒</option>
+          <option value="16000">16000 拍/秒</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+
+    </div>
+
+    <div class="stack">
+      <section class="card" id="packetCard" aria-labelledby="packetTitle">
+        <div class="card-head">
+          <h2 id="packetTitle">当前拍</h2>
+          <span class="hint" id="packetHint">—</span>
+        </div>
+        <div class="packet-head">
+          <span class="idx" id="packetIdx">拍 —</span>
+          <span class="pair" id="packetPair">—</span>
+          <span class="spacer"></span>
+          <span id="packetStateTag"><span class="tag muted">—</span></span>
+        </div>
+        <div class="card-body">
+          <div class="formula" id="formula"></div>
+          <div class="outbig" style="margin-top:14px;">
+            <div class="outpair x">
+              <div class="lbl">X 码</div>
+              <div class="val" id="outX">—</div>
+            </div>
+            <div class="outpair y">
+              <div class="lbl">Y 码</div>
+              <div class="val" id="outY">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="state-strip">
+          <span id="stateText">—</span>
+          <span class="since" id="stateSince"></span>
+        </div>
+      </section>
+
+      <section class="card" id="calCard" aria-labelledby="calTitle">
+        <div class="card-head">
+          <h2 id="calTitle">校准结果</h2>
+          <span class="hint" id="calHint">—</span>
+        </div>
+        <div class="stats">
+          <div class="stat">
+            <div class="k">中位中心</div>
+            <div class="v" id="statCenter">—</div>
+            <div class="s" id="statCenterSub">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">静区 D</div>
+            <div class="v" id="statDead">—</div>
+            <div class="s" id="statDeadSub">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">激活阈值</div>
+            <div class="v" id="statAct">—</div>
+            <div class="s" id="statActSub">—</div>
+          </div>
+        </div>
+        <div class="controls-row">
+          <div class="control-group">
+            <label class="control-label" for="hystInput">回差（正整数）</label>
+            <input class="input" type="number" id="hystInput" min="1" step="1" inputmode="numeric">
+            <div class="hys-msg" id="hysMsg"></div>
+          </div>
+          <div class="control-group">
+            <span class="control-label">门控规则</span>
+            <span class="inline-note">静止时 m ≥ D+回差 激活，激活后 m ≤ D 释放</span>
+          </div>
+        </div>
+        <div class="card-body tight" style="overflow-x:auto;">
+          <table class="dirtable" id="dirTable">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">方向</th>
+                <th scope="col">样本</th>
+                <th scope="col">半径</th>
+                <th scope="col">来源</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="exportCard" aria-labelledby="exportTitle">
+        <div class="card-head">
+          <h2 id="exportTitle">导出与自检</h2>
+          <span class="hint">重导校准应逐拍复现</span>
+        </div>
+        <div class="card-body">
+          <div class="export-grid">
+            <button class="btn primary" id="exportCal" type="button">生成校准 JSON</button>
+            <button class="btn" id="exportCsv" type="button">生成逐拍码值 CSV</button>
+            <button class="btn" id="selfCheck" type="button">重导与跳查自检</button>
+          </div>
+          <div class="output-panel" id="outputPanel" hidden>
+            <div class="output-head">
+              <span class="output-name mono" id="outputName">—</span>
+              <button class="btn" id="copyOutput" type="button">复制全文</button>
+              <button class="btn ghost" id="downloadOutput" type="button">尝试下载</button>
+              <button class="btn ghost" id="closeOutput" type="button">收起</button>
+            </div>
+            <textarea class="output-text" id="outputText" readonly spellcheck="false" aria-label="导出内容，可全选复制"></textarea>
+            <p class="output-hint" id="outputHint">先点“复制全文”再粘贴保存；若浏览器允许，“尝试下载”会另存为文件。</p>
+          </div>
+          <p class="export-note" id="exportNote">校准文件含原始采样、精确有理数派生值与（≤5 万拍时）轨迹，重导后逐拍码值不变。</p>
+          <div class="checks" id="checks" hidden></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+<div class="busy" id="busy" hidden><div class="box"><span class="spinner"></span><span id="busyText">计算中…</span></div></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+window.STICK_SAMPLES = {"slalom":{"name":"斜穿闸门示例（示例轨迹，校准取自 stick-gate.json）","rules":"坐标为有符号16位整数。静止点各轴取较低中位，静区取去中心后最大轴偏移升序第ceil(0.95n)项，按1起数。外圈点按direction分组，以去中心向量与方向的内积除以方向平方长度取投影，舍掉非正项；升序第ceil(n/4)项是实测半径。缺方向用恰包围它的两个实测方向沿周长插值。输入去中心后取m=max(|x|,|y|)，方向为(x/m,y/m)，m为0直接输出零。静止输出零，激活时用方向乘截幅后的(m-D)/(R-D)，乘32767后逐轴舍入到最近整数，半数取偶。初始静止，回差为正整数。","directions":[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],"neutral":[[0,0],[1,0],[-1,0],[0,1],[0,-1]],"rim":[{"direction":0,"xy":[100,2]},{"direction":2,"xy":[0,120]},{"direction":4,"xy":[-110,0]},{"direction":6,"xy":[0,-105]}],"hysteresis":4,"trace":[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[2,0],[0,2],[1,-1],[0,0],[2,1],[1,2],[3,0],[4,0],[5,0],[6,0],[8,0],[12,0],[20,0],[40,0],[70,0],[95,0],[100,0],[100,2],[99,4],[101,1],[100,0],[70,0],[40,0],[20,0],[8,0],[4,0],[2,0],[1,0],[0,0],[3,3],[5,5],[8,8],[14,14],[24,24],[40,40],[60,60],[85,85],[110,110],[90,60],[90,62],[90,63],[89,65],[89,67],[88,68],[87,70],[86,71],[85,73],[84,74],[83,75],[81,76],[80,77],[78,78],[77,79],[75,79],[73,80],[72,80],[63,63],[42,42],[21,21],[8,8],[4,4],[1,1],[1,1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[-68,68],[-73,68],[-79,68],[-85,67],[-91,66],[-80,53],[-85,52],[-91,51],[-96,49],[-102,47],[-89,37],[-94,35],[-99,32],[-104,29],[-109,26],[-94,19],[-99,16],[-103,12],[-108,8],[-112,4],[-96,0],[-100,-4],[-104,-8],[-107,-13],[-111,-18],[-94,-19],[-97,-23],[-100,-28],[-103,-33],[-105,-39],[-89,-37],[-91,-42],[-93,-47],[-94,-53],[-95,-59],[-80,-53],[-81,-59],[-82,-64],[-82,-70],[-82,-76],[-30,-20],[-15,-10],[-5,-4],[5,4],[15,10],[30,20],[0,3],[0,5],[0,8],[0,20],[0,60],[0,120],[0,80],[0,30],[0,6],[0,2],[0,0],[6,0],[3,0],[1,0],[0,0],[6,0],[8,0],[3,0],[1,0],[0,0],[-100,-90],[-91,-82],[-83,-74],[-74,-67],[-65,-59],[-57,-51],[-48,-43],[-39,-35],[-30,-27],[-22,-20],[-13,-12],[-4,-4],[4,4],[13,12],[22,20],[30,27],[39,35],[48,43],[57,51],[65,59],[74,67],[83,74],[91,82],[100,90],[0,0],[1,0],[0,0],[1,0],[0,0],[1,0],[0,0],[1,0],[0,0],[1,0]]},"outliers":{"rules":"坐标为有符号16位整数。静止点各轴取较低中位，静区取去中心后最大轴偏移升序第ceil(0.95n)项，按1起数。外圈点按direction分组，以去中心向量与方向的内积除以方向平方长度取投影，舍掉非正项；升序第ceil(n/4)项是实测半径。缺方向用恰包围它的两个实测方向沿周长插值。输入去中心后取m=max(|x|,|y|)，方向为(x/m,y/m)，m为0直接输出零。静止输出零，激活时用方向乘截幅后的(m-D)/(R-D)，乘32767后逐轴舍入到最近整数，半数取偶。初始静止，回差为正整数。","directions":[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],"neutral":[[0,-4],[2,-3],[4,-2],[1,-1],[3,-4],[8,-3],[2,-2],[4,-1],[1,-4],[3,-3],[0,-2],[2,-8],[4,-4],[1,-3],[3,-2],[0,-1],[2,-4],[4,-3],[1,-2],[3,-1],[0,-4],[2,-3],[4,-2],[1,-1]],"rim":[{"direction":0,"xy":[96,4]},{"direction":0,"xy":[88,-3]},{"direction":0,"xy":[150,6]},{"direction":0,"xy":[-20,2]},{"direction":1,"xy":[70,68]},{"direction":1,"xy":[62,74]},{"direction":1,"xy":[80,60]},{"direction":1,"xy":[126,118]},{"direction":2,"xy":[5,102]},{"direction":2,"xy":[-4,94]},{"direction":2,"xy":[3,158]},{"direction":4,"xy":[-92,6]},{"direction":4,"xy":[-84,-5]},{"direction":4,"xy":[-130,2]},{"direction":5,"xy":[-60,-64]},{"direction":5,"xy":[-70,-58]},{"direction":6,"xy":[0,-98]},{"direction":6,"xy":[3,-90]},{"direction":6,"xy":[-2,-118]}],"hysteresis":4,"trace":[[2,-3],[4,-3],[3,-2],[2,-3],[0,0],[1,-1],[4,4],[6,4],[8,4],[14,4],[24,4],[44,4],[74,4],[96,4],[100,7],[98,2],[90,-2],[60,0],[30,1],[10,0],[6,0],[3,0],[2,-2],[-3,4],[10,12],[30,30],[55,55],[75,74],[95,93],[112,105],[80,80],[50,50],[20,20],[8,8],[4,4],[2,2],[-86,28],[-90,23],[-94,18],[-98,12],[-90,5],[-93,-1],[-96,-7],[-98,-14],[-88,-18],[-90,-25],[-91,-31],[-91,-38],[-81,-40],[-80,-47],[-80,-54],[-78,-60],[-68,-59],[-66,-66],[-63,-72],[-60,-78],[-50,-75],[-47,-80],[-43,-86],[-38,-91],[-29,-85],[-25,-90],[-19,-94],[-14,-98],[-7,-90],[-1,-93],[5,-96],[12,-98],[17,-88],[23,-90],[-60,-40],[-30,-20],[-10,-8],[10,8],[30,20],[60,40],[2,4],[2,8],[2,20],[2,60],[2,100],[2,80],[2,30],[2,10],[2,6],[2,3],[2,0],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3],[2,-3]],"name":"越界取样与漏采方向示例（示例数据）"},"stick-gate":{"rules":"坐标为有符号16位整数。静止点各轴取较低中位，静区取去中心后最大轴偏移升序第ceil(0.95n)项，按1起数。外圈点按direction分组，以去中心向量与方向的内积除以方向平方长度取投影，舍掉非正项；升序第ceil(n/4)项是实测半径。缺方向用恰包围它的两个实测方向沿周长插值。输入去中心后取m=max(|x|,|y|)，方向为(x/m,y/m)，m为0直接输出零。静止输出零，激活时用方向乘截幅后的(m-D)/(R-D)，乘32767后逐轴舍入到最近整数，半数取偶。初始静止，回差为正整数。","directions":[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],"neutral":[[0,0],[1,0],[-1,0],[0,1],[0,-1]],"rim":[{"direction":0,"xy":[100,2]},{"direction":2,"xy":[0,120]},{"direction":4,"xy":[-110,0]},{"direction":6,"xy":[0,-105]}],"hysteresis":4,"trace":[[0,0],[5,0],[3,0],[16,16],[0,2],[0,1]]}};
+</script>
+<script>
+/* Stick gate calibration and replay model.
+ *
+ * Pure, dependency-free. The page loads it with a relative <script src>; the
+ * tests require it directly. All statistics and output rounding use exact
+ * rational arithmetic (BigInt n/d), so "item ceil(n/4)", the perimeter fill,
+ * the 32767 scaling and round-half-to-even are exact rather than float
+ * approximations. Floats exist only for display and drawing.
+ *
+ * Rules, as stated in samples/stick-gate.json:
+ *   axes        signed 16-bit integers
+ *   centre      per-axis lower median of the resting samples
+ *   dead zone   ascending max-axis offset after de-centring, item ceil(0.95n)
+ *   rim radius  per direction, dot(v, dir) / |dir|^2; non-positive projections
+ *               dropped; ascending item ceil(n/4) from 1 is the measured radius
+ *   gaps        filled along the unit-square perimeter between the measured
+ *               directions that bracket the gap
+ *   errors      fewer than two measured directions, or a measured radius not
+ *               greater than the dead zone
+ *   output      resting -> zero; active -> direction * clamp((m-D)/(R-D),0,1)
+ *               * 32767, per axis round-half-to-even, inside the packet
+ *   gate        activate from rest at m >= D + hysteresis, release at m <= D
+ *   initial     resting; hysteresis a positive integer
+ *
+ * Every read of the trace is a fold from packet 0, so stepping, playback and
+ * seeking to any packet agree.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.StickModel = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var MAX_PACKETS = 200000;
+  var TRACE_INLINE_LIMIT = 50000;
+  var EXPORT_FORMAT = 'stick-gate-calibration';
+  var EXPORT_VERSION = 1;
+
+  /* ---------------------------------------------------------------- errors */
+
+  function StickError(code, message, detail) {
+    this.name = 'StickError';
+    this.code = code;
+    this.message = message;
+    this.detail = detail || null;
+  }
+  StickError.prototype = Object.create(Error.prototype);
+  StickError.prototype.constructor = StickError;
+
+  /* ------------------------------------------------------ rational helpers */
+
+  function babs(v) { return v < 0n ? -v : v; }
+
+  function bgcd(a, b) {
+    a = babs(a); b = babs(b);
+    while (b) { var t = a % b; a = b; b = t; }
+    return a || 1n;
+  }
+
+  function frac(n, d) {
+    if (d === undefined) d = 1n;
+    if (d === 0n) throw new StickError('math', '分母为零');
+    if (d < 0n) { n = -n; d = -d; }
+    var g = bgcd(n, d);
+    return { n: n / g, d: d / g };
+  }
+
+  var ZERO = frac(0n);
+  var ONE = frac(1n);
+
+  function fAdd(a, b) { return frac(a.n * b.d + b.n * a.d, a.d * b.d); }
+  function fSub(a, b) { return frac(a.n * b.d - b.n * a.d, a.d * b.d); }
+  function fMul(a, b) { return frac(a.n * b.n, a.d * b.d); }
+  function fDiv(a, b) {
+    if (b.n === 0n) throw new StickError('math', '除以零');
+    return frac(a.n * b.d, a.d * b.n);
+  }
+  function fCmp(a, b) {
+    var l = a.n * b.d, r = b.n * a.d;
+    return l < r ? -1 : l > r ? 1 : 0;
+  }
+  function fAbs(a) { return a.n < 0n ? { n: -a.n, d: a.d } : a; }
+  function fMax(a, b) { return fCmp(a, b) >= 0 ? a : b; }
+  function fToNumber(a) { return Number(a.n) / Number(a.d); }
+  function fFromInt(v) { return frac(BigInt(v)); }
+  function fToString(a) { return a.d === 1n ? String(a.n) : a.n + '/' + a.d; }
+  function fFromString(s) {
+    var m = /^(-?\d+)(?:\/(\d+))?$/.exec(String(s).trim());
+    if (!m) throw new StickError('calibration', '无法解析数值 "' + s + '"');
+    return frac(BigInt(m[1]), m[2] === undefined ? 1n : BigInt(m[2]));
+  }
+
+  /* num/den to the nearest integer; exact halves go to even. */
+  function roundHalfEven(num, den) {
+    if (den < 0n) { num = -num; den = -den; }
+    var neg = num < 0n;
+    var a = babs(num);
+    var q = a / den;
+    var r = a - q * den;
+    var twice = r * 2n;
+    if (twice > den) q += 1n;
+    else if (twice === den && (q & 1n) === 1n) q += 1n;
+    return neg ? -q : q;
+  }
+
+  function orderStatistic(values, k) {
+    var s = values.slice().sort(fCmp);
+    if (!Number.isInteger(k) || k < 1 || k > s.length) return null;
+    return s[k - 1];
+  }
+
+  function lowerMedian(values) {
+    if (!values.length) return null;
+    return orderStatistic(values, Math.floor((values.length - 1) / 2) + 1);
+  }
+
+  function isInteger(v) { return Number.isInteger(v); }
+
+  /* -------------------------------------------------------------- geometry */
+
+  /* Perimeter position in [0,8) of a point on the unit-square boundary, in the
+   * order east, NE, north, NW, west, SW, south, SE. dx and dy are BigInts
+   * scaled by a common positive factor, so exactness does not depend on 1. */
+  function perimeterPosition(dx, dy) {
+    if (dx === 0n && dy === 0n) return null;
+    var ax = babs(dx), ay = babs(dy);
+    if (ax >= ay) {
+      if (dx > 0n) return dy >= 0n ? frac(dy, ax) : frac(8n * ax + dy, ax);
+      return frac(4n * ax - dy, ax);
+    }
+    if (dy > 0n) return frac(2n * ay - dx, ay);
+    return frac(6n * ay + dx, ay);
+  }
+
+  /* ------------------------------------------------------------ directions */
+
+  function normaliseDirections(directions) {
+    if (!Array.isArray(directions) || directions.length < 2) {
+      throw new StickError('directions', '方向表至少需要两个方向');
+    }
+    return directions.map(function (d, i) {
+      if (!Array.isArray(d) || d.length !== 2 ||
+          !isInteger(d[0]) || !isInteger(d[1])) {
+        throw new StickError('directions', '方向 ' + i + ' 必须是两个整数');
+      }
+      if (d[0] === 0 && d[1] === 0) {
+        throw new StickError('directions', '方向 ' + i + ' 不能是零向量');
+      }
+      return [d[0], d[1]];
+    });
+  }
+
+  function buildKnots(directions) {
+    var knots = directions.map(function (dir, i) {
+      var p = perimeterPosition(BigInt(dir[0]), BigInt(dir[1]));
+      return { index: i, vec: dir, pos: p, posNum: fToNumber(p) };
+    });
+    for (var a = 0; a < knots.length; a++) {
+      for (var b = a + 1; b < knots.length; b++) {
+        if (fCmp(knots[a].pos, knots[b].pos) === 0) {
+          throw new StickError('directions',
+            '方向 ' + a + ' 与方向 ' + b + ' 落在周长的同一位置，无法插值');
+        }
+      }
+    }
+    return knots.slice().sort(function (u, v) { return fCmp(u.pos, v.pos); });
+  }
+
+  /* For every direction without a measured radius, interpolate between the
+   * measured directions that bracket it along the perimeter: linear in
+   * perimeter distance, so uneven direction spacing is respected. */
+  function fillMissing(order, directions, measured) {
+    var n = directions.length;
+    var radii = measured.slice();
+    var filled = [];
+    for (var k = 0; k < n; k++) {
+      if (radii[k] !== null) continue;
+      var where = -1;
+      for (var w = 0; w < order.length; w++) if (order[w].index === k) where = w;
+      var back = 1, fwd = 1;
+      while (measured[order[(where - back + n) % n].index] === null) back++;
+      while (measured[order[(where + fwd) % n].index] === null) fwd++;
+      var prevKnot = order[(where - back + n) % n];
+      var nextKnot = order[(where + fwd) % n];
+      var prevR = measured[prevKnot.index];
+      var nextR = measured[nextKnot.index];
+      var span = fSub(nextKnot.pos, prevKnot.pos);
+      if (span.n <= 0n) span = fAdd(span, frac(8n));
+      var knotPos = order[where].pos;
+      var dist = fSub(knotPos, prevKnot.pos);
+      if (dist.n < 0n) dist = fAdd(dist, frac(8n));
+      var t = fDiv(dist, span);
+      radii[k] = fAdd(prevR, fMul(fSub(nextR, prevR), t));
+      filled.push({
+        direction: k,
+        between: [prevKnot.index, nextKnot.index],
+        t: t,
+        radius: radii[k]
+      });
+    }
+    return { radii: radii, filled: filled };
+  }
+
+  /* ----------------------------------------------------------- calibration */
+
+  function checkCommon(directions, measured, deadZone, hysteresis) {
+    var measuredIdx = [];
+    measured.forEach(function (r, i) { if (r !== null) measuredIdx.push(i); });
+    if (measuredIdx.length < 2) {
+      throw new StickError('calibration',
+        '实测方向少于两个（当前 ' + measuredIdx.length + ' 个）。每个实测方向至少需要一个投影为正的外圈点。');
+    }
+    measuredIdx.forEach(function (i) {
+      if (fCmp(measured[i], deadZone) <= 0) {
+        throw new StickError('calibration',
+          '方向 ' + i + ' ' + JSON.stringify(directions[i]) + ' 的实测半径 ' +
+          numText(measured[i]) + ' 不大于静区半径 ' + numText(deadZone) + '。');
+      }
+    });
+    if (!isInteger(hysteresis) || hysteresis < 1) {
+      throw new StickError('hysteresis', '回差必须是正整数');
+    }
+    return measuredIdx;
+  }
+
+  function fromRim(input, directions) {
+    var neutral = input.neutral;
+    if (!Array.isArray(neutral) || neutral.length === 0) {
+      throw new StickError('neutral', '静区采样为空');
+    }
+    neutral.forEach(function (p, i) {
+      if (!Array.isArray(p) || p.length !== 2 || !isInteger(p[0]) || !isInteger(p[1])) {
+        throw new StickError('neutral', '静区采样 ' + i + ' 必须是两个整数');
+      }
+    });
+    if (!Array.isArray(input.rim)) {
+      throw new StickError('rim', '外圈采样必须是数组');
+    }
+    var hysteresis = input.hysteresis;
+    if (hysteresis === undefined || hysteresis === null) hysteresis = 1;
+
+    var cx = lowerMedian(neutral.map(function (p) { return fFromInt(p[0]); }));
+    var cy = lowerMedian(neutral.map(function (p) { return fFromInt(p[1]); }));
+    var offsets = neutral.map(function (p) {
+      return fMax(fAbs(fSub(fFromInt(p[0]), cx)), fAbs(fSub(fFromInt(p[1]), cy)));
+    });
+    // ceil(0.95n) in exact integer arithmetic: floor((19n + 19) / 20).
+    var deadZone = orderStatistic(offsets, Math.floor((19 * offsets.length + 19) / 20));
+
+    var groups = directions.map(function () { return []; });
+    var dropped = directions.map(function () { return 0; });
+    input.rim.forEach(function (r, i) {
+      if (!r || !Array.isArray(r.xy) || r.xy.length !== 2 ||
+          !isInteger(r.xy[0]) || !isInteger(r.xy[1])) {
+        throw new StickError('rim', '外圈点 ' + i + ' 坐标必须是两个整数');
+      }
+      if (!isInteger(r.direction) || r.direction < 0 || r.direction >= directions.length) {
+        throw new StickError('rim', '外圈点 ' + i + ' 的方向编号越界');
+      }
+      var dir = directions[r.direction];
+      var vx = fSub(fFromInt(r.xy[0]), cx);
+      var vy = fSub(fFromInt(r.xy[1]), cy);
+      var dot = fAdd(fMul(vx, fFromInt(dir[0])), fMul(vy, fFromInt(dir[1])));
+      var proj = fDiv(dot, fFromInt(dir[0] * dir[0] + dir[1] * dir[1]));
+      if (proj.n > 0n) groups[r.direction].push(proj);
+      else dropped[r.direction] += 1;
+    });
+    // ceil(n/4) exactly: floor((n + 3) / 4).
+    var measured = groups.map(function (g) {
+      return g.length ? orderStatistic(g, Math.floor((g.length + 3) / 4)) : null;
+    });
+    var measuredIdx = checkCommon(directions, measured, deadZone, hysteresis);
+    var knots = buildKnots(directions);
+    var fill = fillMissing(knots, directions, measured);
+    var counts = groups.map(function (g) { return g.length; });
+    var projections = groups.map(function (g) {
+      return g.map(fToNumber).sort(function (a, b) { return a - b; });
+    });
+
+    return finish({
+      directions: directions,
+      knots: knots,
+      center: [cx, cy],
+      deadZone: deadZone,
+      measured: measured,
+      measuredIdx: measuredIdx,
+      radii: fill.radii,
+      filled: fill.filled,
+      projections: projections,
+      projectionCounts: counts,
+      droppedCounts: dropped,
+      hysteresis: hysteresis,
+      neutral: neutral.map(function (p) { return [p[0], p[1]]; }),
+      rim: input.rim.map(function (r) { return { direction: r.direction, xy: [r.xy[0], r.xy[1]] }; }),
+      rules: typeof input.rules === 'string' ? input.rules : null
+    });
+  }
+
+  function fromDerived(input, directions) {
+    var d = input.derived;
+    var center = [fFromString(d.center[0]), fFromString(d.center[1])];
+    var deadZone = fFromString(d.deadZone);
+    var radii = d.radii.map(fFromString);
+    if (radii.length !== directions.length) {
+      throw new StickError('calibration', '半径个数与方向个数不一致');
+    }
+    var measured = (Array.isArray(d.measured) ? d.measured : directions.map(function () { return null; }))
+      .map(function (v) { return v === null || v === undefined ? null : fFromString(v); });
+    if (measured.length !== directions.length) {
+      throw new StickError('calibration', '实测半径个数与方向个数不一致');
+    }
+    // A live override (the page's hysteresis control) wins over the stored
+    // value, so changing hysteresis re-derives without invalidating the file.
+    var hysteresis = input.hysteresis !== undefined && input.hysteresis !== null
+      ? input.hysteresis
+      : d.hysteresis;
+    var measuredIdx = checkCommon(directions, measured, deadZone, hysteresis);
+    radii.forEach(function (r, i) {
+      if (fCmp(r, deadZone) <= 0) {
+        throw new StickError('calibration', '方向 ' + i + ' 的半径不大于静区半径');
+      }
+    });
+    var knots = buildKnots(directions);
+    var fill = fillMissing(knots, directions, measured);
+
+    return finish({
+      directions: directions,
+      knots: knots,
+      center: center,
+      deadZone: deadZone,
+      measured: measured,
+      measuredIdx: measuredIdx,
+      radii: radii,
+      filled: fill.filled,
+      projections: null,
+      projectionCounts: null,
+      droppedCounts: null,
+      hysteresis: hysteresis,
+      neutral: Array.isArray(input.neutral)
+        ? input.neutral.map(function (p) { return [p[0], p[1]]; }) : [],
+      rim: Array.isArray(input.rim)
+        ? input.rim.map(function (r) { return { direction: r.direction, xy: [r.xy[0], r.xy[1]] }; })
+        : [],
+      rules: typeof input.rules === 'string' ? input.rules : null
+    });
+  }
+
+  function finish(cal) {
+    cal.centerNum = [fToNumber(cal.center[0]), fToNumber(cal.center[1])];
+    cal.deadZoneNum = fToNumber(cal.deadZone);
+    cal.measuredNum = cal.measured.map(function (r) { return r === null ? null : fToNumber(r); });
+    cal.radiiNum = cal.radii.map(fToNumber);
+    cal.activation = fAdd(cal.deadZone, fFromInt(cal.hysteresis));
+    cal.activationNum = cal.deadZoneNum + cal.hysteresis;
+    cal.fillByDirection = {};
+    cal.filled.forEach(function (f) {
+      cal.fillByDirection[f.direction] = {
+        direction: f.direction,
+        between: f.between,
+        t: fToNumber(f.t),
+        radius: fToNumber(f.radius)
+      };
+    });
+    return cal;
+  }
+
+  function sameCalibration(a, b) {
+    if (fCmp(a.center[0], b.center[0]) !== 0 || fCmp(a.center[1], b.center[1]) !== 0) return false;
+    if (fCmp(a.deadZone, b.deadZone) !== 0) return false;
+    if (a.radii.length !== b.radii.length) return false;
+    for (var i = 0; i < a.radii.length; i++) {
+      if (fCmp(a.radii[i], b.radii[i]) !== 0) return false;
+    }
+    return true;
+  }
+
+  /* Calibration from a document. Raw samples are authoritative; a derived
+   * block lets a reimported calibration reproduce exactly even from rounded
+   * display data, and is verified against the raw samples when both exist. */
+  function calibrate(input) {
+    if (!input || typeof input !== 'object') {
+      throw new StickError('input', '校准数据必须是对象');
+    }
+    var directions = normaliseDirections(input.directions);
+    if (input.derived && typeof input.derived === 'object') {
+      var derivedCal = fromDerived(input, directions);
+      if (Array.isArray(input.neutral) && input.neutral.length && Array.isArray(input.rim)) {
+        var fresh = fromRim(input, directions);
+        if (!sameCalibration(fresh, derivedCal)) {
+          throw new StickError('calibration',
+            '校准结果与原始采样不一致。若手工改过采样数据，请删掉 derived 块后重新计算。');
+        }
+      }
+      return derivedCal;
+    }
+    return fromRim(input, directions);
+  }
+
+  /* Exact export document. derived holds rationals as "n" or "n/d", so the
+   * file reimports to identical numbers. */
+  function exportCalibration(cal, extra) {
+    extra = extra || {};
+    var doc = {
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: (extra && extra.exportedAt) || new Date().toISOString(),
+      rules: cal.rules,
+      directions: cal.directions.map(function (d) { return [d[0], d[1]]; }),
+      hysteresis: cal.hysteresis,
+      neutral: cal.neutral.map(function (p) { return [p[0], p[1]]; }),
+      rim: cal.rim.map(function (r) { return { direction: r.direction, xy: [r.xy[0], r.xy[1]] }; }),
+      derived: {
+        hysteresis: cal.hysteresis,
+        center: cal.center.map(fToString),
+        deadZone: fToString(cal.deadZone),
+        activation: fToString(cal.activation),
+        measured: cal.measured.map(function (r) { return r === null ? null : fToString(r); }),
+        radii: cal.radii.map(fToString),
+        filled: cal.filled.map(function (f) {
+          return {
+            direction: f.direction,
+            between: f.between.slice(),
+            t: fToString(f.t),
+            radius: fToString(f.radius)
+          };
+        })
+      }
+    };
+    if (extra.name) doc.name = String(extra.name);
+    // Carry the trace so the file replays on its own, but keep the file
+    // reasonable: a huge trace is exported through the CSV path instead.
+    if (Array.isArray(extra.trace) && extra.trace.length <= TRACE_INLINE_LIMIT) {
+      doc.trace = extra.trace.map(function (p) { return [p[0], p[1]]; });
+      doc.traceIncluded = true;
+    } else {
+      doc.traceIncluded = false;
+    }
+    return doc;
+  }
+
+  /* Radius at perimeter position p (rational in [0,8)), linearly interpolated
+   * between the adjacent direction knots, wrapping through 8 -> 0. */
+  function radiusAt(cal, p) {
+    var knots = cal.knots;
+    var n = knots.length;
+    var lo = -1, hi = -1;
+    for (var i = 0; i < n; i++) {
+      if (fCmp(knots[i].pos, p) <= 0) lo = i;
+      else if (hi === -1) hi = i;
+    }
+    var a, b, pAdj, posA, posB;
+    if (lo === -1) {
+      a = knots[n - 1]; b = knots[0];
+      posA = a.pos; posB = fAdd(b.pos, frac(8n)); pAdj = fAdd(p, frac(8n));
+    } else if (hi === -1) {
+      a = knots[n - 1]; b = knots[0];
+      posA = a.pos; posB = fAdd(b.pos, frac(8n)); pAdj = p;
+    } else {
+      a = knots[lo]; b = knots[hi];
+      posA = a.pos; posB = b.pos; pAdj = p;
+    }
+    var ra = cal.radii[a.index], rb = cal.radii[b.index];
+    if (fCmp(pAdj, posA) === 0) {
+      return { radius: ra, a: a.index, b: b.index, t: 0 };
+    }
+    var t = fDiv(fSub(pAdj, posA), fSub(posB, posA));
+    return {
+      radius: fAdd(ra, fMul(fSub(rb, ra), t)),
+      a: a.index, b: b.index, t: fToNumber(t)
+    };
+  }
+
+  /* ------------------------------------------------------------ one packet */
+
+  /* Geometry of one packet, independent of the gate state. */
+  function evaluate(cal, packet) {
+    if (!Array.isArray(packet) || packet.length !== 2 ||
+        !isInteger(packet[0]) || !isInteger(packet[1])) {
+      throw new StickError('trace', '每拍必须是两个整数坐标');
+    }
+    var dxr = fSub(fFromInt(packet[0]), cal.center[0]);
+    var dyr = fSub(fFromInt(packet[1]), cal.center[1]);
+    // Scale both offsets to a common integer denominator so the square
+    // geometry below is exact even with a fractional centre.
+    var g = dxr.d / bgcd(dxr.d, dyr.d) * dyr.d;
+    var X = dxr.n * (g / dxr.d);
+    var Y = dyr.n * (g / dyr.d);
+    var ax = babs(X), ay = babs(Y);
+    var M = ax >= ay ? ax : ay;
+    var m = frac(M, g);
+
+    var res = {
+      packet: [packet[0], packet[1]],
+      dx: fToNumber(dxr), dy: fToNumber(dyr), m: fToNumber(m),
+      mRat: m,
+      perimeter: null, radius: null, bracket: null,
+      amplitude: 0, amplitudeRaw: 0,
+      clamped: false,
+      outExact: [0, 0],
+      outFull: [0, 0],
+      activePow: 0
+    };
+    if (M === 0n) return res;
+
+    var p = perimeterPosition(X, Y);
+    var hit = radiusAt(cal, p);
+    var r = hit.radius;
+    var amp = fDiv(fSub(m, cal.deadZone), fSub(r, cal.deadZone));
+
+    res.perimeter = fToNumber(p);
+    res.radius = fToNumber(r);
+    res.bracket = { a: hit.a, b: hit.b, t: hit.t };
+    res.amplitudeRaw = fToNumber(amp);
+
+    var clamped = amp;
+    if (fCmp(clamped, ZERO) < 0) { clamped = ZERO; res.clamped = true; }
+    else if (fCmp(clamped, ONE) > 0) { clamped = ONE; res.clamped = true; }
+    res.amplitude = fToNumber(clamped);
+
+    if (clamped.n !== 0n) {
+      // component = (X/M) * amp * 32767
+      var den = M * clamped.d;
+      var num = clamped.n * 32767n;
+      res.outExact = [
+        Number(X * num) / Number(den),
+        Number(Y * num) / Number(den)
+      ];
+      res.outFull = [
+        Number(roundHalfEven(X * num, den)),
+        Number(roundHalfEven(Y * num, den))
+      ];
+    }
+    return res;
+  }
+
+  /* Fold the whole trace from packet 0. */
+  function replay(trace, cal) {
+    if (!Array.isArray(trace)) throw new StickError('trace', '轨迹必须是数组');
+    if (trace.length > MAX_PACKETS) {
+      throw new StickError('trace', '轨迹超过 20 万拍上限（' + trace.length + ' 拍）');
+    }
+    var n = trace.length;
+    var state = new Uint8Array(n);
+    var activated = new Uint8Array(n);
+    var released = new Uint8Array(n);
+    var outX = new Int16Array(n);
+    var outY = new Int16Array(n);
+    var mArr = new Float64Array(n);
+    var perimeter = new Float64Array(n);
+    var radius = new Float64Array(n);
+    var amplitude = new Float64Array(n);
+    var stateStart = new Int32Array(n);
+    var start = -1;
+    var active = false;
+    for (var i = 0; i < n; i++) {
+      var ev = evaluate(cal, trace[i]);
+      var nowActive = active;
+      var act = false, rel = false;
+      if (!active) {
+        if (fCmp(ev.mRat, cal.activation) >= 0) {
+          active = true; nowActive = true; act = true; start = i;
+        }
+      } else if (fCmp(ev.mRat, cal.deadZone) <= 0) {
+        active = false; nowActive = false; rel = true; start = i;
+      }
+      if (act) activated[i] = 1;
+      if (rel) released[i] = 1;
+      state[i] = nowActive ? 1 : 0;
+      stateStart[i] = start;
+      mArr[i] = ev.m;
+      perimeter[i] = ev.perimeter === null ? NaN : ev.perimeter;
+      radius[i] = ev.radius === null ? NaN : ev.radius;
+      amplitude[i] = ev.amplitude;
+      if (nowActive) {
+        outX[i] = ev.outFull[0];
+        outY[i] = ev.outFull[1];
+      }
+    }
+    return {
+      length: n,
+      state: state,
+      activated: activated,
+      released: released,
+      outX: outX,
+      outY: outY,
+      m: mArr,
+      perimeter: perimeter,
+      radius: radius,
+      amplitude: amplitude,
+      stateStart: stateStart
+    };
+  }
+
+  /* Everything the current-packet panel needs, for any index. Seek is this. */
+  function packetView(trace, cal, replayData, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= trace.length) return null;
+    var ev = evaluate(cal, trace[index]);
+    return {
+      index: index,
+      packet: [trace[index][0], trace[index][1]],
+      evaluation: ev,
+      active: replayData.state[index] === 1,
+      activated: replayData.activated[index] === 1,
+      released: replayData.released[index] === 1,
+      stateStart: replayData.stateStart[index],
+      out: [replayData.outX[index], replayData.outY[index]]
+    };
+  }
+
+  /* ------------------------------------------------------------- documents */
+
+  function validateDataset(doc) {
+    if (!doc || typeof doc !== 'object') {
+      throw new StickError('doc', '文件内容不是 JSON 对象');
+    }
+    var directions = normaliseDirections(doc.directions);
+    if (!Array.isArray(doc.neutral) || !doc.neutral.length) {
+      throw new StickError('neutral', '缺少静区采样 neutral');
+    }
+    doc.neutral.forEach(function (p, i) {
+      if (!Array.isArray(p) || p.length !== 2 || !isInteger(p[0]) || !isInteger(p[1])) {
+        throw new StickError('neutral', '静区采样 ' + i + ' 必须是两个整数');
+      }
+    });
+    if (!Array.isArray(doc.rim)) {
+      throw new StickError('rim', '缺少外圈采样 rim');
+    }
+    if (!Array.isArray(doc.trace)) {
+      throw new StickError('trace', '缺少轨迹 trace');
+    }
+    if (doc.trace.length > MAX_PACKETS) {
+      throw new StickError('trace', '轨迹超过 20 万拍上限（' + doc.trace.length + ' 拍）');
+    }
+    doc.trace.forEach(function (p, i) {
+      if (!Array.isArray(p) || p.length !== 2 ||
+          !isInteger(p[0]) || !isInteger(p[1]) ||
+          p[0] < -32768 || p[0] > 32767 || p[1] < -32768 || p[1] > 32767) {
+        throw new StickError('trace', '第 ' + i + ' 拍不是两个有符号 16 位整数');
+      }
+    });
+    return {
+      directions: directions,
+      neutral: doc.neutral.map(function (p) { return [p[0], p[1]]; }),
+      rim: doc.rim.map(function (r) {
+        return { direction: r.direction, xy: [r.xy[0], r.xy[1]] };
+      }),
+      hysteresis: doc.hysteresis,
+      derived: doc.derived && typeof doc.derived === 'object' ? doc.derived : null,
+      trace: doc.trace.map(function (p) { return [p[0], p[1]]; }),
+      rules: typeof doc.rules === 'string' ? doc.rules : null,
+      name: typeof doc.name === 'string' ? doc.name : null
+    };
+  }
+
+  /* ------------------------------------------------------------- code dump */
+
+  /* Per-packet output rows for export: index, input axes, gate state, output. */
+  function codeRows(trace, replayData) {
+    var rows = new Array(trace.length);
+    for (var i = 0; i < trace.length; i++) {
+      rows[i] = [
+        i,
+        trace[i][0],
+        trace[i][1],
+        replayData.state[i],
+        replayData.outX[i],
+        replayData.outY[i]
+      ];
+    }
+    return rows;
+  }
+
+  /* ------------------------------------------------------------- formatting */
+
+  function numText(f, maxDp) {
+    if (f === null || f === undefined) return '—';
+    return numberText(fToNumber(f), maxDp);
+  }
+
+  function numberText(v, maxDp) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    if (Number.isInteger(v)) return String(v);
+    var dp = maxDp === undefined ? 4 : maxDp;
+    var s = v.toFixed(dp);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return s;
+  }
+
+  return {
+    StickError: StickError,
+    MAX_PACKETS: MAX_PACKETS,
+    TRACE_INLINE_LIMIT: TRACE_INLINE_LIMIT,
+    EXPORT_FORMAT: EXPORT_FORMAT,
+    EXPORT_VERSION: EXPORT_VERSION,
+    frac: frac,
+    fToNumber: fToNumber,
+    fToString: fToString,
+    fFromString: fFromString,
+    roundHalfEven: roundHalfEven,
+    lowerMedian: lowerMedian,
+    orderStatistic: orderStatistic,
+    perimeterPosition: perimeterPosition,
+    calibrate: calibrate,
+    radiusAt: radiusAt,
+    evaluate: evaluate,
+    replay: replay,
+    packetView: packetView,
+    validateDataset: validateDataset,
+    exportCalibration: exportCalibration,
+    codeRows: codeRows,
+    numText: numText,
+    numberText: numberText
+  };
+});
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var M = window.StickModel;
+  var SAMPLES = window.STICK_SAMPLES || {};
+  var $ = function (id) { return document.getElementById(id); };
+
+  var ui = {
+    alerts: $('alerts'),
+    sourceDot: $('sourceDot'), sourceName: $('sourceName'), sourceMeta: $('sourceMeta'),
+    showPoints: $('showPoints'),
+    gate: $('gateCanvas'), plotWrap: $('plotWrap'), plotHover: $('plotHover'),
+    ruleText: $('ruleText'), rawPoints: $('rawPoints'),
+    statCenter: $('statCenter'), statCenterSub: $('statCenterSub'),
+    statDead: $('statDead'), statDeadSub: $('statDeadSub'),
+    statAct: $('statAct'), statActSub: $('statActSub'),
+    hyst: $('hystInput'), hysMsg: $('hysMsg'), calHint: $('calHint'),
+    dirBody: $('dirTable').querySelector('tbody'),
+    packetIdx: $('packetIdx'), packetPair: $('packetPair'),
+    packetTag: $('packetStateTag'), packetHint: $('packetHint'),
+    formula: $('formula'), outX: $('outX'), outY: $('outY'),
+    stateText: $('stateText'), stateSince: $('stateSince'),
+    time: $('timeCanvas'), stateBand: $('stateCanvas'),
+    chartWrap: $('chartWrap'), tip: $('chartTip'),
+    scrubber: $('scrubber'), tPos: $('tPos'), speed: $('speedSelect'), playIcon: $('playIcon'),
+    file: $('fileInput'), checks: $('checks'), exportNote: $('exportNote'),
+    busy: $('busy'), busyText: $('busyText'), toast: $('toast'),
+    timelineHint: $('timelineHint'), playBtn: $('btnPlay')
+  };
+
+  var state = {
+    doc: null,
+    trace: [],
+    cal: null,
+    replay: null,
+    index: 0,
+    showPoints: true,
+    playing: false,
+    speed: 240,
+    name: '',
+    maxAbs: 1,
+    hoverGate: null,
+    hoverTime: -1,
+    frame: 0,
+    lastTick: 0,
+    accum: 0,
+    themeToken: null
+  };
+
+  /* --------------------------------------------------------------- utils */
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function fmt(v, dp) { return M.numberText(v, dp); }
+  function signed(v) { return v > 0 ? '+' + v : String(v); }
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function toast(text) {
+    ui.toast.textContent = text;
+    ui.toast.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { ui.toast.hidden = true; }, 2600);
+  }
+
+  function setBusy(on, text) {
+    ui.busy.hidden = !on;
+    if (text) ui.busyText.textContent = text;
+  }
+
+  var ICONS = {
+    bad: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.4v4.4M10 13.4v.2"/></svg>',
+    warn: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2 17.2 16H2.8z"/><path d="M10 8v3.4M10 13.6v.2"/></svg>',
+    good: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10.4 3.5 3.4 7.5-7.6"/></svg>',
+    check: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10.4 3.5 3.4 7.5-7.6"/></svg>'
+  };
+
+  function banner(kind, title, detail, ic) {
+    var el = document.createElement('div');
+    el.className = 'alert ' + kind;
+    el.innerHTML = '<span class="ic">' + (ic || ICONS[kind] || '') + '</span>' +
+      '<div><strong>' + escapeHtml(title) + '</strong>' +
+      (detail ? '<div class="detail">' + detail + '</div>' : '') + '</div>';
+    ui.alerts.appendChild(el);
+    return el;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /* --------------------------------------------------------------- loading */
+
+  function loadDocument(doc, name, origin) {
+    ui.alerts.innerHTML = '';
+    // A calibration-only file (no trace) reuses the current trace, so a
+    // reimported calibration can be checked against the same packets.
+    var calibrationOnly = !Array.isArray(doc.trace) && state.trace.length > 0;
+    var merged = calibrationOnly ? Object.assign({}, doc, { trace: state.trace }) : doc;
+    setBusy(true, '校准与回放计算中…');
+    // Yield once so the busy state paints before the fold runs.
+    requestAnimationFrame(function () {
+      setTimeout(function () {
+        try {
+          var clean = M.validateDataset(merged);
+          var cal = M.calibrate(clean);
+          var replay = M.replay(clean.trace, cal);
+          state.doc = clean;
+          state.trace = clean.trace;
+          state.cal = cal;
+          state.replay = replay;
+          state.name = name || clean.name || '未命名数据';
+          state.index = 0;
+          state.maxAbs = 1;
+          for (var i = 0; i < clean.trace.length; i++) {
+            state.maxAbs = Math.max(state.maxAbs, Math.abs(clean.trace[i][0]), Math.abs(clean.trace[i][1]));
+          }
+          state.hoverGate = null;
+          state.hoverTime = -1;
+          ui.hyst.value = String(cal.hysteresis);
+          ui.hyst.classList.remove('invalid');
+          ui.hysMsg.textContent = '';
+          ui.checks.hidden = true;
+          ui.checks.innerHTML = '';
+          ui.sourceName.textContent = state.name;
+          ui.sourceMeta.textContent = clean.trace.length + ' 拍';
+          ui.scrubber.max = String(Math.max(0, clean.trace.length - 1));
+          ui.scrubber.value = '0';
+          renderAll();
+          validateCurrentDoc();
+          if (calibrationOnly) {
+            banner('good', '已重导校准', '文件只含校准，未带轨迹；沿用当前 ' +
+              clean.trace.length + ' 拍轨迹重新回放。同一条记录下码值应与导出一致。');
+          } else if (origin === 'file') {
+            toast('已导入 ' + state.name);
+          }
+        } catch (err) {
+          handleError(err);
+        } finally {
+          setBusy(false);
+        }
+      }, 0);
+    });
+  }
+
+  function handleError(err) {
+    ui.alerts.innerHTML = '';
+    if (err && err.code === 'calibration') {
+      banner('bad', '无法校准', escapeHtml(err.message) +
+        '<br>请检查外圈采样：每个实测方向至少一个投影为正的点，且实测半径必须大于静区半径。');
+    } else if (err && err.code === 'hysteresis') {
+      banner('bad', '回差无效', escapeHtml(err.message));
+    } else if (err && err.code === 'trace') {
+      banner('bad', '轨迹无效', escapeHtml(err.message) + '<br>轨迹最多 20 万拍，每拍必须是两个有符号 16 位整数。');
+    } else if (err && err.code === 'doc') {
+      banner('bad', '文件格式不对', escapeHtml(err.message) + '<br>需要含 directions、neutral、rim、trace 的 JSON。');
+    } else {
+      banner('bad', '处理失败', escapeHtml(err && err.message ? err.message : String(err)));
+    }
+  }
+
+  function validateCurrentDoc() {
+    // Soft checks that don't stop the page but should be visible.
+    var doc = state.doc;
+    if (!doc) return;
+    var warnings = [];
+    var cal = state.cal;
+    var dropped = (cal.droppedCounts || []).reduce(function (a, b) { return a + b; }, 0);
+    if (dropped > 0) warnings.push(dropped + ' 个外圈点的投影不为正，已按规则舍去');
+    if (warnings.length) {
+      banner('warn', '采样提示', escapeHtml(warnings.join('；')));
+    }
+    var held = 0;
+    for (var i = 0; i < state.replay.length; i++) {
+      if (state.replay.activated[i]) held++;
+    }
+    if (held === 0) {
+      banner('warn', '轨迹始终未激活', '所有拍的 m 都低于激活阈值 D+回差，输出全为零。可以调小回差或检查轨迹幅度。');
+    }
+  }
+
+  /* ----------------------------------------------------------- current packet */
+
+  function currentView() {
+    if (!state.cal) return null;
+    return M.packetView(state.trace, state.cal, state.replay, state.index);
+  }
+
+  /* ------------------------------------------------------------- rendering */
+
+  function renderAll() {
+    if (!state.cal) return;
+    renderStats();
+    renderDirTable();
+    renderRaw();
+    renderCurrent();
+    drawGate();
+    drawTimeline();
+    updateTransport();
+    ui.calHint.textContent = state.cal.directions.length + ' 个方向';
+  }
+
+  function renderStats() {
+    var cal = state.cal;
+    ui.statCenter.textContent = '(' + fmt(cal.centerNum[0]) + ', ' + fmt(cal.centerNum[1]) + ')';
+    ui.statCenterSub.textContent = cal.neutral.length + ' 个静区样本，逐轴取较低中位';
+    ui.statDead.textContent = fmt(cal.deadZoneNum);
+    ui.statDeadSub.textContent = 'm 达到 ' + fmt(cal.deadZoneNum) + ' 视为在静区内';
+    ui.statAct.textContent = fmt(cal.activationNum);
+    ui.statActSub.textContent = 'D + 回差 ' + cal.hysteresis;
+  }
+
+  function renderDirTable() {
+    var cal = state.cal;
+    var rows = [];
+    var view = currentView();
+    var bracket = view && view.evaluation.bracket ? view.evaluation.bracket : null;
+    cal.directions.forEach(function (dir, i) {
+      var isMeasured = cal.measuredIdx.indexOf(i) >= 0;
+      var fill = cal.fillByDirection[i];
+      var radius = cal.radiiNum[i];
+      var count = cal.projectionCounts ? cal.projectionCounts[i] : null;
+      var dropped = cal.droppedCounts ? cal.droppedCounts[i] : 0;
+      var sampleText = count + ' 点' +
+        (dropped ? ' <span style="color:var(--ink-3)">(-' + dropped + ')</span>' : '');
+      var source;
+      if (isMeasured) {
+        source = '<span class="tag measured">实测</span>';
+      } else {
+        source = '<span class="tag filled">补点</span>';
+      }
+      var inBracket = bracket && (i === bracket.a || i === bracket.b);
+      rows.push(
+        '<tr' + (inBracket ? ' class="bracket"' : '') + '>' +
+        '<td class="idx">' + i + '</td>' +
+        '<td class="dir">(' + dir[0] + ', ' + dir[1] + ')</td>' +
+        '<td>' + sampleText + '</td>' +
+        '<td class="rid ' + (isMeasured ? 'meas' : 'fill') + '">' + fmt(radius) + '</td>' +
+        '<td>' + source + (fill ? ' <span style="color:var(--ink-3);font-size:11.5px;">#' + fill.between[0] + '→#' + fill.between[1] + ' · t=' + fmt(fill.t) + '</span>' : '') + '</td>' +
+        '</tr>'
+      );
+    });
+    ui.dirBody.innerHTML = rows.join('');
+  }
+
+  function renderRaw() {
+    var doc = state.doc;
+    var cal = state.cal;
+    ui.ruleText.textContent = cal.rules || '（文件没有附规则文本）';
+    var lines = [];
+    lines.push('static neutral (' + doc.neutral.length + '): ' + doc.neutral.map(function (p) {
+      return '[' + p[0] + ',' + p[1] + ']';
+    }).join(' '));
+    lines.push('');
+    lines.push('rim (' + doc.rim.length + '):');
+    doc.rim.forEach(function (r) {
+      lines.push('  #' + r.direction + '  [' + r.xy[0] + ',' + r.xy[1] + ']');
+    });
+    ui.rawPoints.textContent = lines.join('\n');
+  }
+
+  function renderCurrent() {
+    var v = currentView();
+    if (!v) {
+      ui.formula.innerHTML = '';
+      return;
+    }
+    var ev = v.evaluation;
+    var cal = state.cal;
+    var tag = v.active
+      ? '<span class="tag active">激活</span>'
+      : '<span class="tag rest">静止</span>';
+    if (v.activated) tag += ' <span class="tag measured">本拍激活</span>';
+    if (v.released) tag += ' <span class="tag filled">本拍释放</span>';
+    ui.packetTag.innerHTML = tag;
+
+    ui.packetIdx.textContent = '拍 ' + v.index + ' / ' + Math.max(0, state.trace.length - 1);
+    if (v.evaluation.m > 0 && v.evaluation.bracket) {
+      var b = v.evaluation.bracket;
+      ui.packetHint.textContent = '半径取自 #' + b.a + '→#' + b.b + ' 的插值';
+    } else {
+      ui.packetHint.textContent = '在中心';
+    }
+    ui.packetPair.innerHTML = '输入 <b>x</b> ' + v.packet[0] + ' · <b>y</b> ' + v.packet[1];
+
+    var rows = [];
+    rows.push(frow('去中心', 'dx, dy',
+      '<span class="x">' + ev.dx + '</span>, <span class="y">' + ev.dy + '</span>' +
+      ' <span class="dim">= 输入 − 中心 (' + fmt(cal.centerNum[0]) + ', ' + fmt(cal.centerNum[1]) + ')</span>'));
+    rows.push(frow('半径 m', 'max(|dx|,|dy|)',
+      '<span class="em">' + ev.m + '</span>'));
+
+    if (ev.m === 0) {
+      rows.push(frow('方向', '在中心',
+        '<span class="dim">m=0，直接输出零</span>'));
+    } else {
+      rows.push(frow('方向单位向量', '(dx/m, dy/m)',
+        '<span class="x">' + fmt(ev.dx / ev.m) + '</span>, <span class="y">' + fmt(ev.dy / ev.m) + '</span>'));
+      rows.push(frow('周长位置 p', '方形周长 [0,8)',
+        '<span class="em">' + fmt(ev.perimeter) + '</span>' +
+        (ev.bracket ? ' <span class="dim">在 #' + ev.bracket.a + ' 与 #' + ev.bracket.b + ' 之间，t=' + fmt(ev.bracket.t) + '</span>' : '')));
+      rows.push(frow('闸门半径 R', '相邻半径插值',
+        '<span class="em">' + fmt(ev.radius) + '</span>'));
+    }
+
+    var gateOk = ev.m > 0;
+    rows.push(frow('门控状态', '静止 ↔ 激活',
+      (v.active ? '<span class="em">激活</span>' : '<span class="em">静止</span>') +
+      (gateOk
+        ? ' <span class="dim">m=' + ev.m + (v.active
+          ? '，未降到 D=' + fmt(cal.deadZoneNum) + ' 不释放'
+          : '，达到 D+回差=' + fmt(cal.activationNum) + ' 才激活') + '</span>'
+        : ' <span class="dim">中心，维持静止</span>')));
+
+    if (gateOk) {
+      var ampText = fmt(ev.amplitudeRaw, 5);
+      var ampShow = ev.clamped
+        ? '<span class="em">' + fmt(ev.amplitude, 5) + '</span> <span class="dim">（未截断 ' + ampText + '，截到 [0,1]）</span>'
+        : '<span class="em">' + fmt(ev.amplitude, 5) + '</span>';
+      rows.push(frow('幅度 a', 'clamp((m−D)/(R−D))',
+        ampShow + ' <span class="dim">= (' + ev.m + '−' + fmt(cal.deadZoneNum) + ')/(' + fmt(ev.radius) + '−' + fmt(cal.deadZoneNum) + ')</span>'));
+      if (v.active && ev.amplitude > 0) {
+        rows.push(frow('乘 32767（未取整）', '方向 × a × 32767',
+          '<span class="x">' + fmt(ev.outExact[0], 4) + '</span>, <span class="y">' + fmt(ev.outExact[1], 4) + '</span>'));
+        rows.push(frow('半数取偶', '四舍五入',
+          '<span class="x em">' + ev.outFull[0] + '</span>, <span class="y em">' + ev.outFull[1] + '</span>'));
+      } else {
+        rows.push(frow('输出', '静止或 a=0',
+          '<span class="dim">输出零码</span>'));
+      }
+    } else {
+      rows.push(frow('幅度 a', '—', '<span class="dim">中心，无方向，输出零</span>'));
+    }
+    ui.formula.innerHTML = rows.join('');
+
+    ui.outX.textContent = String(v.out[0]);
+    ui.outY.textContent = String(v.out[1]);
+
+    ui.stateText.innerHTML = v.active
+      ? '门控 <strong>激活</strong>：输出非零码'
+      : '门控 <strong>静止</strong>：输出归零';
+    if (v.activated) {
+      ui.stateSince.textContent = '本拍由静止跨过 D+回差 ' + fmt(cal.activationNum) + ' 转为激活';
+    } else if (v.released) {
+      ui.stateSince.textContent = '本拍由激活降到 D ' + fmt(cal.deadZoneNum) + ' 转为静止';
+    } else if (v.active) {
+      ui.stateSince.textContent = '自第 ' + v.stateStart + ' 拍起保持激活';
+    } else {
+      ui.stateSince.textContent = v.stateStart >= 0 ? '自第 ' + v.stateStart + ' 拍起保持静止' : '初始即静止';
+    }
+  }
+
+  function frow(k, sub, v) {
+    return '<div class="frow"><div class="fk">' + k +
+      (sub ? '<br><span style="opacity:.8">' + sub + '</span>' : '') +
+      '</div><div class="fv">' + v + '</div></div>';
+  }
+
+  /* ------------------------------------------------------------- gate plot */
+
+  function drawGate() {
+    var canvas = ui.gate;
+    var rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    var w = Math.round(rect.width), h = Math.round(rect.width);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var cal = state.cal;
+    var pad = 34;
+    var side = Math.min(w, h) - pad * 2;
+    var cx = w / 2, cy = h / 2;
+    var maxR = state.maxAbs;
+    // Square-normalised: max(|x|,|y|) -> maxR maps to the plot edge, so the
+    // gate square and the points share one scale.
+    var scale = (side / 2) / maxR;
+    function px(x) { return cx + x * scale; }
+    function py(y) { return cy - y * scale; }
+    var theme = {
+      plot: cssVar('--plot-bg'), grid: cssVar('--c-grid'), gridStrong: cssVar('--c-grid-strong'),
+      ink: cssVar('--ink'), ink2: cssVar('--ink-2'), ink3: cssVar('--ink-3'),
+      accent: cssVar('--accent'), accentSoft: cssVar('--accent-soft'),
+      x: cssVar('--c-x'), y: cssVar('--c-y'),
+      line: cssVar('--line'), cursor: cssVar('--c-cursor'), surface: cssVar('--surface'),
+      surface3: cssVar('--surface-3'), good: cssVar('--good'), warn: cssVar('--warn'),
+      bad: cssVar('--bad')
+    };
+
+    // background + grid
+    ctx.fillStyle = theme.plot;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    for (var g = -4; g <= 4; g++) {
+      if (g === 0) continue;
+      var gx = px(g * maxR / 4), gy = py(g * maxR / 4);
+      ctx.beginPath(); ctx.moveTo(gx, pad * 0.6); ctx.lineTo(gx, h - pad * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(pad * 0.6, gy); ctx.lineTo(w - pad * 0.6, gy); ctx.stroke();
+    }
+    // axes
+    ctx.strokeStyle = theme.gridStrong;
+    ctx.beginPath(); ctx.moveTo(px(0), pad * 0.6); ctx.lineTo(px(0), h - pad * 0.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad * 0.6, py(0)); ctx.lineTo(w - pad * 0.6, py(0)); ctx.stroke();
+
+    // axis labels: the plot spans ±maxR on both axes, so label all four ends
+    ctx.font = '10.5px "IBM Plex Mono", monospace';
+    ctx.fillStyle = theme.ink3;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText('+' + maxR, px(maxR) - 12, py(0) + 5);
+    ctx.fillText('−' + maxR, px(-maxR) + 14, py(0) + 5);
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('+' + maxR, px(0), py(maxR) - 4);
+    ctx.textBaseline = 'top';
+    ctx.fillText('−' + maxR, px(0), py(-maxR) + 4);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillStyle = theme.ink2;
+    ctx.fillText('x', px(maxR) + 8, py(0) + 4);
+    ctx.textAlign = 'center';
+    ctx.fillText('y', px(0), py(maxR) - 18);
+
+    // dead-zone square
+    ctx.fillStyle = theme.surface3;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(px(-cal.deadZoneNum), py(cal.deadZoneNum),
+      cal.deadZoneNum * 2 * scale, cal.deadZoneNum * 2 * scale);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = theme.ink3;
+    ctx.setLineDash([3, 3]);
+    ctx.strokeRect(px(-cal.deadZoneNum), py(cal.deadZoneNum),
+      cal.deadZoneNum * 2 * scale, cal.deadZoneNum * 2 * scale);
+    ctx.setLineDash([]);
+
+    // activation square
+    var act = cal.activationNum;
+    ctx.strokeStyle = theme.warn;
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(px(-act), py(act), act * 2 * scale, act * 2 * scale);
+    ctx.setLineDash([]);
+
+    // Gate curve on the perimeter. The model's perimeter parameter is always
+    // the fixed [0,8) compass frame, so sample it there and invert it to the
+    // square of the interpolated half-size: the curve is exactly where a
+    // packet on that ray reaches amplitude 1.
+    var gatePoly = [];
+    var samples = 8 * SUB_PER_EDGE();
+    for (var s = 0; s <= samples; s++) {
+      var pNum = (s / samples) * 8;
+      var pr = M.frac(BigInt(Math.round(pNum * 1e6)), 1000000n);
+      var hit = M.radiusAt(cal, pr);
+      var r = M.fToNumber(hit.radius);
+      gatePoly.push(perimeterToXY(pNum, r));
+    }
+    ctx.strokeStyle = theme.ink;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    gatePoly.forEach(function (pt, i) {
+      if (i === 0) ctx.moveTo(px(pt[0]), py(pt[1]));
+      else ctx.lineTo(px(pt[0]), py(pt[1]));
+    });
+    ctx.closePath();
+    ctx.stroke();
+
+    // filled gate area very faint
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = theme.ink;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    if (state.showPoints) {
+      // rim samples
+      ctx.fillStyle = withAlpha(theme.x, 0.55);
+      state.doc.rim.forEach(function (r) {
+        ctx.beginPath();
+        ctx.arc(px(r.xy[0] - cal.centerNum[0]), py(r.xy[1] - cal.centerNum[1]), 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // neutral samples
+      ctx.fillStyle = withAlpha(theme.accent, 0.5);
+      state.doc.neutral.forEach(function (p) {
+        ctx.beginPath();
+        ctx.arc(px(p[0] - cal.centerNum[0]), py(p[1] - cal.centerNum[1]), 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // neutral centre marker (small cross)
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 1.5;
+      var cs = 5;
+      ctx.beginPath();
+      ctx.moveTo(px(cal.centerNum[0]) - cs, py(cal.centerNum[1]));
+      ctx.lineTo(px(cal.centerNum[0]) + cs, py(cal.centerNum[1]));
+      ctx.moveTo(px(cal.centerNum[0]), py(cal.centerNum[1]) - cs);
+      ctx.lineTo(px(cal.centerNum[0]), py(cal.centerNum[1]) + cs);
+      ctx.stroke();
+
+      // measured and filled radius marks along direction rays
+      cal.directions.forEach(function (dir, i) {
+        var isMeasured = cal.measuredIdx.indexOf(i) >= 0;
+        var r = cal.radiiNum[i];
+        var L = Math.hypot(dir[0], dir[1]);
+        var ux = dir[0] / L, uy = dir[1] / L;
+        // point on the square boundary along (ux,uy) at square-distance r
+        var m = Math.max(Math.abs(ux), Math.abs(uy));
+        var bx = (ux / m) * r, by = (uy / m) * r;
+        ctx.beginPath();
+        if (isMeasured) {
+          ctx.fillStyle = theme.accent;
+          ctx.arc(px(bx), py(by), 4.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = theme.surface; ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = theme.plot;
+          ctx.strokeStyle = theme.y;
+          ctx.lineWidth = 2;
+          ctx.arc(px(bx), py(by), 4.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      });
+    }
+
+    // current packet ray + point
+    var v = currentView();
+    if (v) {
+      var ev = v.evaluation;
+      if (ev.m > 0) {
+        var ex = ev.dx, ey = ev.dy;
+        var em = ev.m;
+        var rayLen = Math.max(state.maxAbs, em) * 1.03;
+        var rx = (ex / em) * rayLen, ry = (ey / em) * rayLen;
+        ctx.strokeStyle = theme.cursor;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2, 4]);
+        ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(px(rx), py(ry)); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        // trail of recent packets (last ~40)
+        var trail = Math.min(48, v.index + 1);
+        ctx.strokeStyle = withAlpha(theme.cursor, 0.22);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (var t = trail - 1; t >= 0; t--) {
+          var ti = v.index - t;
+          if (ti < 0) continue;
+          var tp = state.trace[ti];
+          var tdx = tp[0] - cal.centerNum[0], tdy = tp[1] - cal.centerNum[1];
+          if (ti === v.index - trail + 1) ctx.moveTo(px(tdx), py(tdy));
+          else ctx.lineTo(px(tdx), py(tdy));
+        }
+        ctx.stroke();
+
+        // current point
+        ctx.fillStyle = theme.cursor;
+        ctx.beginPath(); ctx.arc(px(ex), py(ey), 5.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = theme.surface; ctx.lineWidth = 2; ctx.stroke();
+      } else {
+        ctx.fillStyle = theme.cursor;
+        ctx.beginPath(); ctx.arc(px(0), py(0), 5.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = theme.surface; ctx.lineWidth = 2; ctx.stroke();
+      }
+    }
+
+    // hover tooltip point ring
+    if (state.hoverGate) {
+      ctx.strokeStyle = theme.ink3;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(px(state.hoverGate.x), py(state.hoverGate.y), 7, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  function SUB_PER_EDGE() { return 18; }
+
+  /* Perimeter position p in [0,8) -> xy on the square of half-size r.
+   * Matches the model: compass directions sit at integer positions 0..7, with
+   * one edge from vertex to vertex between each adjacent pair. */
+  function perimeterToXY(p, r) {
+    if (p < 1) return [r, p * r];          // east edge, y 0 -> 1
+    if (p < 3) return [(2 - p) * r, r];    // north edge, x 1 -> -1
+    if (p < 5) return [-r, (4 - p) * r];   // west edge, y 1 -> -1
+    if (p < 7) return [(p - 6) * r, -r];   // south edge, x -1 -> 1
+    return [r, (p - 8) * r];               // east edge, y -1 -> 0
+  }
+
+  function withAlpha(hex, a) {
+    if (hex.charAt(0) !== '#') return hex;
+    var r, g, b;
+    if (hex.length === 4) {
+      r = parseInt(hex[1] + hex[1], 16); g = parseInt(hex[2] + hex[2], 16); b = parseInt(hex[3] + hex[3], 16);
+    } else {
+      r = parseInt(hex.slice(1, 3), 16); g = parseInt(hex.slice(3, 5), 16); b = parseInt(hex.slice(5, 7), 16);
+    }
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+
+  /* --------------------------------------------------------------- timeline */
+
+  function drawTimeline() {
+    if (!state.replay) return;
+    drawTimeSeries();
+    drawStateBand();
+  }
+
+  function chartMetrics() {
+    var rect = ui.time.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    var w = Math.max(1, Math.round(rect.width));
+    var h = ui.time.clientHeight || 190;
+    return { w: w, h: h, dpr: dpr };
+  }
+
+  function drawTimeSeries() {
+    var canvas = ui.time;
+    var m = chartMetrics();
+    var w = m.w, h = m.h, dpr = m.dpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var theme = {
+      ink: cssVar('--ink'), ink2: cssVar('--ink-2'), ink3: cssVar('--ink-3'),
+      grid: cssVar('--c-grid'), gridStrong: cssVar('--c-grid-strong'),
+      x: cssVar('--c-x'), y: cssVar('--c-y'), cursor: cssVar('--c-cursor'),
+      surface: cssVar('--surface'), good: cssVar('--good'), surface2: cssVar('--surface-2'),
+      line: cssVar('--line')
+    };
+    var padL = 46, padR = 12, padT = 12, padB = 20;
+    var plotW = Math.max(10, w - padL - padR);
+    var plotH = Math.max(10, h - padT - padB);
+    var n = state.trace.length;
+    var xAt = function (i) { return padL + (n <= 1 ? 0 : (i / (n - 1)) * plotW); };
+    var yAt = function (v) { return padT + (1 - (v + 32767) / 65534) * plotH; };
+
+    // y grid at -32767, 0, 32767
+    ctx.font = '10.5px "IBM Plex Mono", monospace';
+    ctx.fillStyle = theme.ink3;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    var ticks = [-32767, 0, 32767];
+    ticks.forEach(function (tv) {
+      var yy = yAt(tv);
+      ctx.strokeStyle = tv === 0 ? theme.gridStrong : theme.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+      ctx.fillText(String(tv), padL - 8, yy);
+    });
+
+    // activation/release shading already in the band; here draw output lines
+    function line(arr, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      var started = false;
+      for (var i = 0; i < n; i++) {
+        var val = arr[i];
+        var xx = xAt(i), yy = yAt(val);
+        if (!started) { ctx.moveTo(xx, yy); started = true; }
+        else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+    line(state.replay.outX, theme.x);
+    line(state.replay.outY, theme.y);
+
+    // cursor
+    var cx = xAt(state.index);
+    ctx.strokeStyle = theme.cursor;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(cx, padT - 4); ctx.lineTo(cx, h - padB); ctx.stroke();
+    // dots at cursor
+    var dotX = state.replay.outX[state.index];
+    var dotY = state.replay.outY[state.index];
+    ctx.fillStyle = theme.x;
+    ctx.beginPath(); ctx.arc(cx, yAt(dotX), 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = theme.y;
+    ctx.beginPath(); ctx.arc(cx, yAt(dotY), 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = theme.surface; ctx.lineWidth = 1.4; ctx.stroke();
+
+    // x axis labels: 0 and n-1
+    ctx.fillStyle = theme.ink3;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('0', padL, h - padB + 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(n - 1), w - padR, h - padB + 4);
+  }
+
+  function drawStateBand() {
+    var canvas = ui.stateBand;
+    var rect = canvas.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    var w = Math.max(1, Math.round(rect.width));
+    var h = canvas.clientHeight || 26;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var theme = {
+      surface2: cssVar('--surface-2'), accent: cssVar('--accent'),
+      accentSoft: cssVar('--accent-soft'), ink: cssVar('--ink'), ink3: cssVar('--ink-3'),
+      good: cssVar('--good'), bad: cssVar('--bad'), cursor: cssVar('--c-cursor'),
+      line: cssVar('--line')
+    };
+    var padL = 0, padR = 0;
+    var plotW = Math.max(10, w - padL - padR);
+    var n = state.trace.length;
+    var xAt = function (i) { return padL + (n <= 1 ? 0 : (i / (n - 1)) * plotW); };
+    var bandH = 10;
+    var bandY = 7;
+
+    // resting track
+    ctx.fillStyle = theme.surface2;
+    ctx.fillRect(padL, bandY, plotW, bandH);
+
+    // active stretches
+    var start = -1;
+    for (var i = 0; i <= n; i++) {
+      var on = i < n && state.replay.state[i] === 1;
+      if (on && start < 0) start = i;
+      if (!on && start >= 0) {
+        var x0 = xAt(start), x1 = xAt(i - 1) + (n <= 1 ? plotW : plotW / (n - 1));
+        ctx.fillStyle = theme.accent;
+        ctx.fillRect(x0, bandY, Math.max(1, x1 - x0), bandH);
+        start = -1;
+      }
+    }
+
+    // activation / release ticks
+    for (var j = 0; j < n; j++) {
+      var xx = xAt(j);
+      if (state.replay.activated[j]) {
+        ctx.fillStyle = theme.good;
+        ctx.fillRect(xx - 0.75, bandY - 3, 1.5, bandH + 6);
+      }
+      if (state.replay.released[j]) {
+        ctx.fillStyle = theme.bad;
+        ctx.fillRect(xx - 0.75, bandY - 3, 1.5, bandH + 6);
+      }
+    }
+
+    // cursor
+    ctx.fillStyle = theme.cursor;
+    ctx.fillRect(xAt(state.index) - 0.75, bandY - 4, 1.5, bandH + 8);
+  }
+
+  /* -------------------------------------------------------------- transport */
+
+  function updateTransport() {
+    var n = state.trace.length;
+    ui.scrubber.max = String(Math.max(0, n - 1));
+    ui.scrubber.value = String(state.index);
+    ui.tPos.textContent = state.index + ' / ' + Math.max(0, n - 1);
+    ui.playIcon.innerHTML = state.playing
+      ? '<path d="M5 4h4v12H5zM11 4h4v12h-4z"/>'
+      : '<path d="M6 4l9 6-9 6z"/>';
+    ui.playBtn.setAttribute('aria-label', state.playing ? '暂停' : '播放');
+    ui.timelineHint.textContent = n + ' 拍 · 第 ' + state.index + ' 拍 · ' +
+      (state.replay.state[state.index] ? '激活' : '静止');
+  }
+
+  function setIndex(i, fromPlay) {
+    if (!state.replay) return;
+    var n = state.trace.length;
+    var next = clamp(Math.round(i), 0, Math.max(0, n - 1));
+    if (next === state.index && fromPlay) return;
+    state.index = next;
+    renderCurrent();
+    renderDirTable();
+    drawGate();
+    drawTimeline();
+    updateTransport();
+  }
+
+
+  function togglePlay() {
+    if (!state.replay) return;
+    state.playing = !state.playing;
+    if (state.playing) {
+      if (state.index >= state.trace.length - 1) setIndex(0);
+      state.lastTick = performance.now();
+      state.accum = 0;
+      state.frame = requestAnimationFrame(tick);
+    } else {
+      cancelAnimationFrame(state.frame);
+    }
+    updateTransport();
+  }
+
+  function tick(now) {
+    if (!state.playing) return;
+    var dt = Math.min(now - state.lastTick, 250);
+    state.lastTick = now;
+    state.accum += (dt / 1000) * state.speed;
+    var steps = Math.floor(state.accum);
+    if (steps > 0) {
+      state.accum -= steps;
+      var n = state.trace.length;
+      var next = state.index + steps;
+      if (next >= n - 1) {
+        setIndex(n - 1, true);
+        state.playing = false;
+        updateTransport();
+        return;
+      }
+      setIndex(next, true);
+    }
+    state.frame = requestAnimationFrame(tick);
+  }
+
+  /* ------------------------------------------------------------- interaction */
+
+  function initEvents() {
+    ui.showPoints.addEventListener('change', function () {
+      state.showPoints = ui.showPoints.checked;
+      drawGate();
+    });
+
+    ui.hyst.addEventListener('input', function () {
+      var raw = ui.hyst.value.trim();
+      var n = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 1) {
+        ui.hyst.classList.add('invalid');
+        ui.hysMsg.textContent = '回差必须是 ≥ 1 的整数';
+        return;
+      }
+      ui.hyst.classList.remove('invalid');
+      ui.hysMsg.textContent = '';
+      applyHysteresis(n);
+    });
+
+    ui.scrubber.addEventListener('input', function () {
+      if (state.playing) togglePlay();
+      setIndex(Number(ui.scrubber.value));
+    });
+
+    ui.speed.addEventListener('change', function () {
+      state.speed = Number(ui.speed.value);
+    });
+
+    $('btnFirst').addEventListener('click', function () { if (state.playing) togglePlay(); setIndex(0); });
+    $('btnPrev').addEventListener('click', function () { if (state.playing) togglePlay(); setIndex(state.index - 1); });
+    $('btnNext').addEventListener('click', function () { if (state.playing) togglePlay(); setIndex(state.index + 1); });
+    $('btnLast').addEventListener('click', function () { if (state.playing) togglePlay(); setIndex(state.trace.length - 1); });
+    ui.playBtn.addEventListener('click', togglePlay);
+
+    document.addEventListener('keydown', function (e) {
+      if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return;
+        if (e.key === ' ') return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); if (state.playing) togglePlay(); setIndex(state.index - 1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); if (state.playing) togglePlay(); setIndex(state.index + 1); }
+      else if (e.key === 'Home') { e.preventDefault(); if (state.playing) togglePlay(); setIndex(0); }
+      else if (e.key === 'End') { e.preventDefault(); if (state.playing) togglePlay(); setIndex(state.trace.length - 1); }
+      else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    });
+
+    // timeline hover
+    ui.time.addEventListener('mousemove', function (e) {
+      hoverChart(e.clientX);
+    });
+    ui.time.addEventListener('mouseleave', hideTip);
+    ui.stateBand.addEventListener('mousemove', function (e) { hoverChart(e.clientX); });
+    ui.stateBand.addEventListener('mouseleave', hideTip);
+    ui.time.addEventListener('click', function (e) {
+      var i = indexFromClientX(e.clientX);
+      if (state.playing) togglePlay();
+      setIndex(i);
+    });
+    ui.stateBand.addEventListener('click', function (e) {
+      var i = indexFromClientX(e.clientX);
+      if (state.playing) togglePlay();
+      setIndex(i);
+    });
+
+    // gate hover: show nearest sample
+    ui.gate.addEventListener('mousemove', function (e) { hoverGate(e); });
+    ui.gate.addEventListener('mouseleave', function () {
+      if (state.hoverGate) { state.hoverGate = null; ui.plotHover.hidden = true; drawGate(); }
+    });
+
+    ui.file.addEventListener('change', function () { onFile(ui.file); });
+    $('loadSampleA').addEventListener('click', function () { loadSample('slalom'); });
+    $('loadSampleB').addEventListener('click', function () { loadSample('outliers'); });
+
+    $('exportCal').addEventListener('click', exportCalibration);
+    $('exportCsv').addEventListener('click', exportCsv);
+    $('selfCheck').addEventListener('click', runSelfCheck);
+    $('copyOutput').addEventListener('click', function () {
+      copyText(outputState.text, '导出内容');
+    });
+    $('downloadOutput').addEventListener('click', attemptDownload);
+    $('closeOutput').addEventListener('click', function () { $('outputPanel').hidden = true; });
+
+    var resizeTimer;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { drawGate(); drawTimeline(); }, 80);
+    });
+    // theme changes from the host toggle
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange = function () { drawGate(); drawTimeline(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+    }
+    var mo = new MutationObserver(function () { drawGate(); drawTimeline(); });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
+  function hoverGate(e) {
+    var rect = ui.gate.getBoundingClientRect();
+    var pad = 34;
+    var side = Math.min(rect.width, rect.height) - pad * 2;
+    var scale = (side / 2) / state.maxAbs;
+    var x = (e.clientX - rect.left - rect.width / 2) / scale;
+    var y = -(e.clientY - rect.top - rect.height / 2) / scale;
+    var c0 = state.cal.centerNum[0], c1 = state.cal.centerNum[1];
+    var best = null, bestD = Infinity;
+    state.doc.rim.forEach(function (r) {
+      var dx = r.xy[0] - c0, dy = r.xy[1] - c1;
+      var d = Math.hypot(dx - x, dy - y);
+      if (d < bestD) { bestD = d; best = { x: dx, y: dy, raw: r.xy, kind: 'rim', dir: r.direction }; }
+    });
+    state.doc.neutral.forEach(function (p) {
+      var dx = p[0] - c0, dy = p[1] - c1;
+      var d = Math.hypot(dx - x, dy - y);
+      if (d < bestD) { bestD = d; best = { x: dx, y: dy, raw: p, kind: 'neutral' }; }
+    });
+    var hitRadius = 10 / scale;
+    if (best && bestD <= hitRadius) {
+      state.hoverGate = best;
+      ui.plotHover.hidden = false;
+      var hx = rect.width / 2 + best.x * scale;
+      var hy = rect.height / 2 - best.y * scale;
+      var label = best.kind === 'rim'
+        ? ('外圈 #' + best.dir)
+        : '静区样本';
+      ui.plotHover.innerHTML = '<div class="t">' + label + '</div>' +
+        '<div class="mono">(' + best.raw[0] + ', ' + best.raw[1] + ')</div>';
+      var left = clamp(hx + 12, 4, rect.width - 160);
+      ui.plotHover.style.left = left + 'px';
+      ui.plotHover.style.top = clamp(hy - 10, 4, rect.height - 50) + 'px';
+      drawGate();
+    } else if (state.hoverGate) {
+      state.hoverGate = null;
+      ui.plotHover.hidden = true;
+      drawGate();
+    }
+  }
+
+  function indexFromClientX(clientX) {
+    var rect = ui.time.getBoundingClientRect();
+    var padL = 46, padR = 12;
+    var plotW = Math.max(10, rect.width - padL - padR);
+    var rel = clamp((clientX - rect.left - padL) / plotW, 0, 1);
+    return Math.round(rel * Math.max(0, state.trace.length - 1));
+  }
+
+  function hoverChart(clientX) {
+    if (!state.replay) return;
+    var i = indexFromClientX(clientX);
+    state.hoverTime = i;
+    var rect = ui.chartWrap.getBoundingClientRect();
+    var canvasRect = ui.time.getBoundingClientRect();
+    var x = canvasRect.left - rect.left + 46 + (state.trace.length <= 1 ? 0 :
+      (i / (state.trace.length - 1)) * (canvasRect.width - 58));
+    ui.tip.hidden = false;
+    ui.tip.innerHTML =
+      '<div class="h">拍 ' + i + ' · ' + (state.replay.state[i] ? '激活' : '静止') +
+      (state.replay.activated[i] ? ' · 激活' : '') + (state.replay.released[i] ? ' · 释放' : '') + '</div>' +
+      '<div class="r"><span class="lab">输入</span><span>(' + state.trace[i][0] + ', ' + state.trace[i][1] + ')</span></div>' +
+      '<div class="r"><span class="lab">X 码</span><span class="vx">' + state.replay.outX[i] + '</span></div>' +
+      '<div class="r"><span class="lab">Y 码</span><span class="vy">' + state.replay.outY[i] + '</span></div>' +
+      '<div class="r"><span class="lab">m / R</span><span class="mono">' + fmt(state.replay.m[i]) + ' / ' + fmt(state.replay.radius[i]) + '</span></div>';
+    var left = clamp(x + 14, 4, rect.width - 190);
+    ui.tip.style.left = left + 'px';
+    ui.tip.style.top = '6px';
+  }
+
+  function hideTip() {
+    state.hoverTime = -1;
+    ui.tip.hidden = true;
+  }
+
+  /* --------------------------------------------------------------- actions */
+
+  function applyHysteresis(n) {
+    try {
+      state.cal = M.calibrate(Object.assign({}, state.doc, { hysteresis: n }));
+    } catch (err) {
+      handleError(err);
+      return;
+    }
+    ui.alerts.querySelectorAll('.alert.warn').forEach(function (el) { el.remove(); });
+    state.replay = M.replay(state.trace, state.cal);
+    state.index = clamp(state.index, 0, Math.max(0, state.trace.length - 1));
+    ui.checks.hidden = true;
+    renderAll();
+    ui.hyst.value = String(n);
+    ui.hysMsg.textContent = '';
+    ui.hyst.classList.remove('invalid');
+    if (state.playing) { state.lastTick = performance.now(); state.accum = 0; }
+  }
+
+  function onFile(input) {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var doc;
+      try {
+        doc = JSON.parse(String(reader.result));
+      } catch (e) {
+        handleError({ code: 'doc', message: '文件不是有效的 JSON：' + e.message });
+        input.value = '';
+        return;
+      }
+      loadDocument(doc, file.name, 'file');
+      input.value = '';
+    };
+    reader.onerror = function () {
+      handleError({ code: 'doc', message: '读取文件失败' });
+      input.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  function loadSample(key) {
+    var doc = SAMPLES[key];
+    if (!doc) { toast('没有这个示例'); return; }
+    loadDocument(doc, doc.name || key, 'sample');
+  }
+
+  function exportDoc() {
+    return M.exportCalibration(state.cal, {
+      exportedAt: new Date().toISOString(),
+      trace: state.trace,
+      name: state.name
+    });
+  }
+
+  var outputState = { text: '', name: '', type: '' };
+
+  function exportCalibration() {
+    var text = JSON.stringify(exportDoc(), null, 2);
+    showOutput(safeName(state.name) + '-calibration.json', text, 'application/json');
+  }
+
+  function csvText() {
+    var rows = M.codeRows(state.trace, state.replay);
+    var lines = ['index,x,y,state,out_x,out_y'];
+    rows.forEach(function (r) { lines.push(r.join(',')); });
+    return lines.join('\n') + '\n';
+  }
+
+  function exportCsv() {
+    showOutput(safeName(state.name) + '-codes.csv', csvText(), 'text/csv');
+  }
+
+  function safeName(s) {
+    return String(s || 'stick').replace(/\.[^.]+$/, '').replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 40) || 'stick';
+  }
+
+  /* Show generated text in the panel. The panel is the reliable path: inside
+   * an embedded viewer a download can be blocked silently, so the text and a
+   * copy button come first and download is only an attempt. */
+  function showOutput(name, text, type) {
+    outputState = { text: text, name: name, type: type };
+    $('outputPanel').hidden = false;
+    $('outputName').textContent = name;
+    $('outputName').title = name + ' · ' + text.length.toLocaleString() + ' 字符';
+    $('outputText').value = text;
+    $('outputText').scrollTop = 0;
+    $('outputHint').textContent = '先点“复制全文”再粘贴保存；若浏览器允许，“尝试下载”会另存为文件。';
+    try { $('outputPanel').scrollIntoView({ block: 'nearest' }); } catch (e) { /* older engines */ }
+  }
+
+  function copyText(text, label) {
+    function fallback() {
+      showOutput(label, text, 'text/plain');
+      selectOutputText();
+      $('outputHint').textContent = '剪贴板不可用。已全选下面的文本，按 Ctrl/⌘+C 复制。';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast('已复制' + label);
+      }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function selectOutputText() {
+    var area = $('outputText');
+    try { area.focus(); area.select(); } catch (e) { /* ignore */ }
+  }
+
+  function attemptDownload() {
+    if (!outputState.text) return;
+    try {
+      var blob = new Blob([outputState.text], { type: outputState.type + ';charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = outputState.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      $('outputHint').textContent = '已尝试保存为 ' + outputState.name + '。若没有出现文件，说明当前查看器不允许下载，请用“复制全文”。';
+    } catch (e) {
+      $('outputHint').textContent = '下载不可用。请用“复制全文”保存。';
+    }
+  }
+
+  function runSelfCheck() {
+    var before = state.cal;
+    var rowsBefore = M.codeRows(state.trace, state.replay);
+    ui.checks.hidden = false;
+    ui.checks.innerHTML = '';
+    var results = [];
+
+    // 1. Export -> reimport -> recalibrate -> replay: every code identical.
+    var doc = exportDoc();
+    var text = JSON.stringify(doc);
+    var reCal = null, reReplay = null, err = null;
+    try {
+      reCal = M.calibrate(JSON.parse(text));
+      reReplay = M.replay(state.trace, reCal);
+    } catch (e) { err = e; }
+    var mismatch = -1;
+    if (reReplay) {
+      for (var i = 0; i < state.trace.length; i++) {
+        if (reReplay.outX[i] !== state.replay.outX[i] ||
+            reReplay.outY[i] !== state.replay.outY[i] ||
+            reReplay.state[i] !== state.replay.state[i]) { mismatch = i; break; }
+      }
+    }
+    results.push({
+      ok: !err && mismatch === -1,
+      text: err
+        ? '重导校准失败：' + err.message
+        : mismatch === -1
+          ? '重导校准（' + text.length.toLocaleString() + ' 字符）后逐拍码值一致，共 ' + state.trace.length + ' 拍'
+          : '第 ' + mismatch + ' 拍码值不一致，重导不可复现'
+    });
+
+    // 2. Seek equals fold: rebuild the prefix at a few indices and compare.
+    var probeIdx = pickProbes(state.trace.length);
+    var seekOk = true, seekBad = -1;
+    for (var p = 0; p < probeIdx.length; p++) {
+      var idx = probeIdx[p];
+      var prefix = state.trace.slice(0, idx + 1);
+      if (prefix.length > M.MAX_PACKETS) continue;
+      var pr = M.replay(prefix, state.cal);
+      if (pr.outX[idx] !== state.replay.outX[idx] ||
+          pr.outY[idx] !== state.replay.outY[idx] ||
+          pr.state[idx] !== state.replay.state[idx]) { seekOk = false; seekBad = idx; break; }
+    }
+    results.push({
+      ok: seekOk,
+      text: seekOk
+        ? '跳查与顺播一致：在 ' + probeIdx.join(', ') + ' 拍重建前缀，状态与码值都相同'
+        : '第 ' + seekBad + ' 拍跳查与顺播不一致'
+    });
+
+    // 3. Single step from index 0 over first N, equals replay prefix.
+    var stepOk = true;
+    var limit = Math.min(state.trace.length, 400);
+    var sr = M.replay(state.trace.slice(0, limit), state.cal);
+    for (var s = 0; s < limit; s++) {
+      if (sr.outX[s] !== state.replay.outX[s] || sr.state[s] !== state.replay.state[s]) { stepOk = false; break; }
+    }
+    results.push({
+      ok: stepOk,
+      text: stepOk
+        ? '单步前 ' + limit + ' 拍与整段回放逐拍相同'
+        : '单步与整段回放不一致'
+    });
+
+    // 4. Gate sanity: no packet active below D, none released above D.
+    var gateOk = true, gateBad = -1;
+    for (var g = 0; g < state.trace.length; g++) {
+      if (state.replay.state[g] === 1 && state.replay.released[g]) { gateOk = false; gateBad = g; break; }
+      if (state.replay.state[g] === 0 && state.replay.outX[g] !== 0) { gateOk = false; gateBad = g; break; }
+      if (state.replay.state[g] === 0 && state.replay.outY[g] !== 0) { gateOk = false; gateBad = g; break; }
+    }
+    results.push({
+      ok: gateOk,
+      text: gateOk
+        ? '静止拍输出全为零，激活拍只在 m ≤ D 时释放'
+        : '第 ' + gateBad + ' 拍门控异常'
+    });
+
+    results.forEach(function (r) {
+      var line = document.createElement('div');
+      line.className = 'check-line ' + (r.ok ? 'ok' : 'bad');
+      line.innerHTML = '<span class="ic">' + (r.ok ? ICONS.check : ICONS.bad) + '</span>' +
+        '<div class="what">' + escapeHtml(r.text) + '</div>';
+      ui.checks.appendChild(line);
+    });
+    toast(results.every(function (r) { return r.ok; }) ? '自检通过' : '自检未通过');
+  }
+
+  function pickProbes(n) {
+    if (n <= 1) return [0];
+    var set = [0, Math.floor(n / 3), Math.floor(n / 2), Math.floor((2 * n) / 3), n - 1];
+    return Array.from(new Set(set)).filter(function (v) { return v >= 0 && v < n; });
+  }
+
+  /* Test hooks: no effect on the UI. */
+  window.__exportDoc = exportDoc;
+  window.__codeRows = function () { return M.codeRows(state.trace, state.replay); };
+  window.__selfCheckCodes = function () {
+    var doc = M.exportCalibration(state.cal, {});
+    var back = M.calibrate(doc);
+    var r = M.replay(state.trace, back);
+    for (var i = 0; i < state.trace.length; i++) {
+      if (r.outX[i] !== state.replay.outX[i] || r.outY[i] !== state.replay.outY[i]) return 'diff@' + i;
+    }
+    return 'identical';
+  };
+
+  /* ------------------------------------------------------------------ boot */
+
+  function boot() {
+    state.speed = Number(ui.speed.value) || 240;
+    initEvents();
+    var keys = Object.keys(SAMPLES);
+    var initial = keys.indexOf('slalom') >= 0 ? 'slalom' : keys[0];
+    if (initial && SAMPLES[initial]) {
+      loadDocument(SAMPLES[initial], SAMPLES[initial].name || initial, 'boot');
+    } else {
+      banner('warn', '还没有数据', '点“导入数据”选择一个含 neutral / rim / trace 的 JSON。');
+    }
+  }
+
+  boot();
+})();
+
+</script>
