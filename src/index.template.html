@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>重复图块排查台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>重复图块排查台</h1>
+      <span class="sub">扫描校样 · 四旋转精确比对 · 块内亮度归一</span>
+    </div>
+    <div class="controls">
+      <div class="field file-field">
+        <label for="fileInput">主图 PGM（P5，≤1536）</label>
+        <span class="filebtn">载入 PGM</span>
+        <input id="fileInput" type="file" accept=".pgm,image/x-portable-graymap">
+      </div>
+      <span class="file-name" id="fileName">未选择</span>
+
+      <div class="field file-field">
+        <label for="maskInput">有效掩膜（可选，同尺寸 P5）</label>
+        <span class="filebtn">载入掩膜</span>
+        <input id="maskInput" type="file" accept=".pgm,image/x-portable-graymap">
+      </div>
+      <span class="file-name" id="maskName">未选择</span>
+
+      <div class="field">
+        <label for="sizeInput">方块边长 (4–32)</label>
+        <input id="sizeInput" type="number" min="4" max="32" step="1" value="8">
+      </div>
+
+      <button id="buildBtn" class="btn">建立索引</button>
+      <button id="cancelBtn" class="btn danger-ghost" hidden>取消</button>
+      <button id="themeToggle" class="theme-toggle" type="button" title="切换明暗主题">◐</button>
+    </div>
+  </header>
+
+  <div class="statusbar">
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-label" id="progressLabel">等待开始</div>
+    </div>
+    <span id="statusText" class="mono" style="color:var(--fg-2);font-size:12.5px">就绪</span>
+    <div class="stale-banner" id="staleBanner" hidden>
+      边长或掩膜已变更：当前查询/导出已锁定，请重新建立索引后再使用
+      <button id="rebuildBtn" class="btn" style="padding:5px 12px;font-size:12px">重新索引</button>
+    </div>
+    <div class="error-banner" id="errorBanner" hidden>
+      <span id="errorText"></span>
+      <button id="dismissError" class="btn ghost" style="padding:3px 10px;margin-left:auto">关闭</button>
+    </div>
+  </div>
+
+  <main class="main">
+    <!-- 画布 -->
+    <section class="panel canvas-panel">
+      <div class="panel-head">
+        <h2>校样画布</h2>
+        <div class="canvas-toolbar">
+          <button id="zoomOut" type="button">−</button>
+          <span id="zoomLabel" class="mono" style="min-width:38px;text-align:center">1×</span>
+          <button id="zoomIn" type="button">+</button>
+          <button id="zoomReset" type="button">复位</button>
+          <input id="coordX" type="number" min="0" placeholder="x"
+            style="width:64px;padding:5px 8px;border-radius:7px;border:1px solid var(--line-strong);background:var(--surface-2)">
+          <input id="coordY" type="number" min="0" placeholder="y"
+            style="width:64px;padding:5px 8px;border-radius:7px;border:1px solid var(--line-strong);background:var(--surface-2)">
+          <button id="jumpBtn" type="button">定位</button>
+        </div>
+      </div>
+      <div class="canvas-scroll">
+        <canvas id="viewCanvas" width="320" height="240"></canvas>
+      </div>
+      <div class="canvas-hint">
+        <span class="legend"><span class="swatch sel"></span>选中块</span>
+        <span class="legend"><span class="swatch mat"></span>不重叠同组匹配</span>
+        <span class="legend"><span class="swatch mask"></span>掩膜无效像素</span>
+        <span>点击画布选取块左上角；刚好共边算不重叠，窗口重叠的成员自动排除</span>
+      </div>
+    </section>
+
+    <!-- 右侧检验栏 -->
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-body">
+          <div class="tiles">
+            <div class="tile"><div class="v" id="tileValid">–</div><div class="k">有效候选块</div></div>
+            <div class="tile"><div class="v" id="tileGroups">–</div><div class="k">分组总数</div></div>
+            <div class="tile"><div class="v" id="tileDup">–</div><div class="k">重复组</div></div>
+            <div class="tile"><div class="v" id="tileMembers">–</div><div class="k">重复组成员</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-body" style="padding-bottom:10px">
+          <div class="tabs">
+            <button data-tab="overview" class="active">组总览</button>
+            <button data-tab="detail">块详情</button>
+            <button data-tab="export">导出</button>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane active" id="tab-overview" style="padding-top:4px">
+          <div class="panel-head" style="padding:4px 0 10px;border:none">
+            <h2>重复组（成员数 ≥ 2，降序）</h2>
+            <span class="mono" style="font-size:12px;color:var(--fg-3)">共 <b id="ovTotal">0</b> 组</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>组号</th><th>成员数</th><th>首块坐标</th><th>块内值域</th></tr></thead>
+              <tbody id="ovTableBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="ovPager">
+            <button id="ovPrev" type="button">上一页</button>
+            <span id="ovRange" class="mono">–</span>
+            <button id="ovNext" type="button">下一页</button>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane" id="tab-detail" style="padding-top:4px">
+          <div class="empty-note" id="detailEmpty">载入图像并建立索引后，点击图块查看匹配</div>
+          <div id="detailBody" hidden>
+            <h2 id="detailTitle" style="margin-bottom:10px;font-size:13.5px"></h2>
+            <div class="detail-meta" id="detailMeta"></div>
+            <div class="match-list" id="matchList"></div>
+            <div class="pager" id="matchPager" hidden>
+              <button id="matchPrev" type="button">上一页</button>
+              <span id="matchRange" class="mono">–</span>
+              <button id="matchNext" type="button">下一页</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane" id="tab-export" style="padding-top:4px">
+          <div class="export-opts">
+            <label class="checkline">
+              <select id="exportFmt">
+                <option value="txt">TXT（人读，含组头）</option>
+                <option value="csv">CSV（表格软件）</option>
+              </select>
+              导出格式
+            </label>
+            <label class="checkline">
+              <input type="checkbox" id="exportSingles">
+              同时包含单成员组（默认仅导出成员数 ≥ 2 的组）
+            </label>
+            <p style="margin:0;font-size:12px;color:var(--fg-3)">
+              每个组只列一次，成员坐标不重复展开为位置对；坐标为块左上角像素。
+            </p>
+          </div>
+          <button id="exportRun" class="btn" style="width:100%">生成导出</button>
+          <div id="exportStatus" style="font-size:12px;color:var(--fg-3);margin-top:8px"></div>
+          <textarea id="exportPreview" class="export-preview" readonly
+            placeholder="导出内容将显示在这里（大文件仅预览前 20 万字符，点复制获取完整内容）"></textarea>
+          <div class="export-actions">
+            <button id="exportCopy" class="btn ghost" type="button">复制完整内容</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>/*__ENGINE__*/</script>
+<script>/*__WORKER_BOOTSTRAP__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

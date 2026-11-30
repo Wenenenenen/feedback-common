@@ -1,0 +1,2125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>重复图块排查台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>/*
+ * 设计计划（写在 token 中）
+ * 布局：顶部控制条 + 左画布 / 右检验栏，窄屏堆叠为单列
+ * 色彩：冷调蓝灰中性面，蓝(选中)/赭(匹配)/青(掩膜)/琥珀(警告) 四个语义强调色
+ * 字体：Space Grotesk 标题，Inter 正文，IBM Plex Mono 数据/坐标
+ */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --surface-3: #e4e9ef;
+  --fg: #1c2530;
+  --fg-2: #52606f;
+  --fg-3: #7c8896;
+  --line: #d3dae2;
+  --line-strong: #b3beca;
+  --accent: #2563a8;        /* 选中块 / 主操作 */
+  --accent-soft: rgba(37, 99, 168, 0.14);
+  --match: #c2410c;         /* 同组匹配 */
+  --match-soft: rgba(194, 65, 12, 0.14);
+  --teal: #0d9488;          /* 掩膜 / 有效 */
+  --teal-soft: rgba(13, 148, 136, 0.13);
+  --amber: #b45309;         /* 过期 / 警告 */
+  --amber-soft: rgba(180, 83, 9, 0.14);
+  --danger: #b03434;
+  --canvas-check: #dfe4ea;
+  --shadow: 0 1px 2px rgba(20, 30, 45, 0.06), 0 4px 14px rgba(20, 30, 45, 0.07);
+  --radius: 10px;
+  --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --display: "Space Grotesk", Inter, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181d;
+    --surface: #1c2229;
+    --surface-2: #232b33;
+    --surface-3: #2c353f;
+    --fg: #e6ebf0;
+    --fg-2: #a9b4c0;
+    --fg-3: #7d8996;
+    --line: #323c46;
+    --line-strong: #46525e;
+    --accent: #5ea2e6;
+    --accent-soft: rgba(94, 162, 230, 0.18);
+    --match: #dd6b42;
+    --match-soft: rgba(221, 107, 66, 0.18);
+    --teal: #15a894;
+    --teal-soft: rgba(21, 168, 148, 0.18);
+    --amber: #cf8f3c;
+    --amber-soft: rgba(207, 143, 60, 0.18);
+    --danger: #e06666;
+    --canvas-check: #262e37;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181d;
+  --surface: #1c2229;
+  --surface-2: #232b33;
+  --surface-3: #2c353f;
+  --fg: #e6ebf0;
+  --fg-2: #a9b4c0;
+  --fg-3: #7d8996;
+  --line: #323c46;
+  --line-strong: #46525e;
+  --accent: #5ea2e6;
+  --accent-soft: rgba(94, 162, 230, 0.18);
+  --match: #dd6b42;
+  --match-soft: rgba(221, 107, 66, 0.18);
+  --teal: #15a894;
+  --teal-soft: rgba(21, 168, 148, 0.18);
+  --amber: #cf8f3c;
+  --amber-soft: rgba(207, 143, 60, 0.18);
+  --danger: #e06666;
+  --canvas-check: #262e37;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
+code, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-block: 16px;
+  min-height: 100%;
+}
+
+/* ---------- 顶部控制条 ---------- */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.brand { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
+.brand h1 { font-size: 17px; letter-spacing: 0.2px; }
+.brand .sub { color: var(--fg-3); font-size: 12px; }
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: flex-end;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field > label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  font-weight: 600;
+}
+.field input[type="number"], .field select {
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-width: 84px;
+}
+.field input[type="number"]:focus, .field select:focus, .filebtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.file-field { position: relative; }
+.file-field input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.filebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.filebtn:hover { background: var(--surface-3); }
+.file-name {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  background: var(--accent);
+  color: #fff;
+}
+.btn:hover { filter: brightness(1.07); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+.btn.ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--fg);
+  font-weight: 500;
+}
+.btn.ghost:hover { background: var(--surface-2); }
+.btn.danger-ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--danger);
+}
+.theme-toggle {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+}
+
+/* ---------- 进度与状态条 ---------- */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  flex-wrap: wrap;
+}
+.progress-wrap { flex: 1 1 220px; min-width: 180px; }
+.progress-track {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  border-radius: 99px;
+  transition: width 0.15s ease;
+}
+.progress-label { font-size: 12px; color: var(--fg-2); margin-top: 4px; }
+.stale-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+.error-banner {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: rgba(176, 52, 52, 0.12);
+  color: var(--danger);
+  border: 1px solid currentColor;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+
+/* ---------- 主区 ---------- */
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 14px;
+  align-items: start;
+  flex: 1 1 auto;
+}
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  min-width: 0;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.panel-head h2 { font-size: 14px; white-space: nowrap; }
+.panel-body { padding: 14px 16px; }
+
+/* ---------- 画布 ---------- */
+.canvas-panel { display: flex; flex-direction: column; }
+.canvas-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.canvas-toolbar button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.canvas-toolbar button:hover { background: var(--surface-3); }
+.canvas-scroll {
+  position: relative;
+  overflow: auto;
+  max-height: calc(100vh - 250px);
+  min-height: 320px;
+  background:
+    repeating-conic-gradient(var(--canvas-check) 0% 25%, var(--surface-2) 0% 50%)
+    0 0 / 18px 18px;
+  border-top: 1px solid var(--line);
+}
+#viewCanvas {
+  display: block;
+  margin: 22px;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.canvas-hint {
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--fg-3);
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; }
+.swatch.sel { border-color: var(--accent); background: var(--accent-soft); }
+.swatch.mat { border-color: var(--match); background: var(--match-soft); }
+.swatch.mask { border-color: var(--teal); background: var(--teal-soft); }
+
+/* ---------- 统计块 ---------- */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.tile {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.tile .v {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tile .k {
+  font-size: 11px;
+  color: var(--fg-3);
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+}
+
+/* ---------- 侧边栏标签页 ---------- */
+.side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tabs { display: flex; gap: 4px; padding: 5px; background: var(--surface-2); border-radius: 9px; }
+.tabs button {
+  flex: 1;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-2);
+  font-weight: 600;
+  font-size: 13px;
+}
+.tabs button.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+}
+.tabpane { display: none; }
+.tabpane.active { display: block; }
+
+/* ---------- 表格 ---------- */
+.table-scroll { max-height: 330px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+tbody td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--accent-soft); }
+tbody tr.selected { background: var(--accent-soft); }
+.size-bar {
+  display: inline-block;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--accent);
+  vertical-align: middle;
+  margin-right: 7px;
+  max-width: 70px;
+}
+.pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--fg-2); }
+.pager button {
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+}
+.pager button:disabled { opacity: 0.4; }
+
+/* ---------- 块详情 ---------- */
+.detail-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.meta-item {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.meta-item .k { font-size: 11px; color: var(--fg-3); }
+.meta-item .v { font-family: var(--mono); font-size: 15px; font-weight: 600; }
+.match-list { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; padding-right: 2px; }
+.match-card {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+.match-card:hover { border-color: var(--match); }
+.match-card .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.match-card .coord { font-family: var(--mono); font-weight: 600; font-size: 13px; }
+.rot-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.rot-badge {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--teal);
+  color: var(--teal);
+  background: var(--teal-soft);
+  font-weight: 600;
+}
+.delta { font-family: var(--mono); font-size: 12px; color: var(--fg-2); }
+.delta.neg { color: var(--match); }
+.delta.pos { color: var(--accent); }
+.empty-note {
+  padding: 26px 14px;
+  text-align: center;
+  color: var(--fg-3);
+  font-size: 13px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+}
+
+/* ---------- 导出 ---------- */
+.export-opts { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.checkline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-2); }
+.export-preview {
+  width: 100%;
+  min-height: 150px;
+  max-height: 340px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  color: var(--fg);
+  white-space: pre;
+  overflow: auto;
+}
+.export-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--fg);
+  color: var(--bg);
+  padding: 9px 18px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 50;
+}
+.toast.show { opacity: 0.95; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 980px) {
+  .main { grid-template-columns: 1fr; }
+  .canvas-scroll { max-height: 60vh; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 480px) {
+  .topbar { padding: 12px; gap: 10px; }
+  .controls { gap: 10px; }
+  .field input[type="number"], .field select { min-width: 70px; }
+  .tiles { grid-template-columns: 1fr 1fr; }
+  #viewCanvas { margin: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill, .toast { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>重复图块排查台</h1>
+      <span class="sub">扫描校样 · 四旋转精确比对 · 块内亮度归一</span>
+    </div>
+    <div class="controls">
+      <div class="field file-field">
+        <label for="fileInput">主图 PGM（P5，≤1536）</label>
+        <span class="filebtn">载入 PGM</span>
+        <input id="fileInput" type="file" accept=".pgm,image/x-portable-graymap">
+      </div>
+      <span class="file-name" id="fileName">未选择</span>
+
+      <div class="field file-field">
+        <label for="maskInput">有效掩膜（可选，同尺寸 P5）</label>
+        <span class="filebtn">载入掩膜</span>
+        <input id="maskInput" type="file" accept=".pgm,image/x-portable-graymap">
+      </div>
+      <span class="file-name" id="maskName">未选择</span>
+
+      <div class="field">
+        <label for="sizeInput">方块边长 (4–32)</label>
+        <input id="sizeInput" type="number" min="4" max="32" step="1" value="8">
+      </div>
+
+      <button id="buildBtn" class="btn">建立索引</button>
+      <button id="cancelBtn" class="btn danger-ghost" hidden>取消</button>
+      <button id="themeToggle" class="theme-toggle" type="button" title="切换明暗主题">◐</button>
+    </div>
+  </header>
+
+  <div class="statusbar">
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-label" id="progressLabel">等待开始</div>
+    </div>
+    <span id="statusText" class="mono" style="color:var(--fg-2);font-size:12.5px">就绪</span>
+    <div class="stale-banner" id="staleBanner" hidden>
+      边长或掩膜已变更：当前查询/导出已锁定，请重新建立索引后再使用
+      <button id="rebuildBtn" class="btn" style="padding:5px 12px;font-size:12px">重新索引</button>
+    </div>
+    <div class="error-banner" id="errorBanner" hidden>
+      <span id="errorText"></span>
+      <button id="dismissError" class="btn ghost" style="padding:3px 10px;margin-left:auto">关闭</button>
+    </div>
+  </div>
+
+  <main class="main">
+    <!-- 画布 -->
+    <section class="panel canvas-panel">
+      <div class="panel-head">
+        <h2>校样画布</h2>
+        <div class="canvas-toolbar">
+          <button id="zoomOut" type="button">−</button>
+          <span id="zoomLabel" class="mono" style="min-width:38px;text-align:center">1×</span>
+          <button id="zoomIn" type="button">+</button>
+          <button id="zoomReset" type="button">复位</button>
+          <input id="coordX" type="number" min="0" placeholder="x"
+            style="width:64px;padding:5px 8px;border-radius:7px;border:1px solid var(--line-strong);background:var(--surface-2)">
+          <input id="coordY" type="number" min="0" placeholder="y"
+            style="width:64px;padding:5px 8px;border-radius:7px;border:1px solid var(--line-strong);background:var(--surface-2)">
+          <button id="jumpBtn" type="button">定位</button>
+        </div>
+      </div>
+      <div class="canvas-scroll">
+        <canvas id="viewCanvas" width="320" height="240"></canvas>
+      </div>
+      <div class="canvas-hint">
+        <span class="legend"><span class="swatch sel"></span>选中块</span>
+        <span class="legend"><span class="swatch mat"></span>不重叠同组匹配</span>
+        <span class="legend"><span class="swatch mask"></span>掩膜无效像素</span>
+        <span>点击画布选取块左上角；刚好共边算不重叠，窗口重叠的成员自动排除</span>
+      </div>
+    </section>
+
+    <!-- 右侧检验栏 -->
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-body">
+          <div class="tiles">
+            <div class="tile"><div class="v" id="tileValid">–</div><div class="k">有效候选块</div></div>
+            <div class="tile"><div class="v" id="tileGroups">–</div><div class="k">分组总数</div></div>
+            <div class="tile"><div class="v" id="tileDup">–</div><div class="k">重复组</div></div>
+            <div class="tile"><div class="v" id="tileMembers">–</div><div class="k">重复组成员</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-body" style="padding-bottom:10px">
+          <div class="tabs">
+            <button data-tab="overview" class="active">组总览</button>
+            <button data-tab="detail">块详情</button>
+            <button data-tab="export">导出</button>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane active" id="tab-overview" style="padding-top:4px">
+          <div class="panel-head" style="padding:4px 0 10px;border:none">
+            <h2>重复组（成员数 ≥ 2，降序）</h2>
+            <span class="mono" style="font-size:12px;color:var(--fg-3)">共 <b id="ovTotal">0</b> 组</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>组号</th><th>成员数</th><th>首块坐标</th><th>块内值域</th></tr></thead>
+              <tbody id="ovTableBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="ovPager">
+            <button id="ovPrev" type="button">上一页</button>
+            <span id="ovRange" class="mono">–</span>
+            <button id="ovNext" type="button">下一页</button>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane" id="tab-detail" style="padding-top:4px">
+          <div class="empty-note" id="detailEmpty">载入图像并建立索引后，点击图块查看匹配</div>
+          <div id="detailBody" hidden>
+            <h2 id="detailTitle" style="margin-bottom:10px;font-size:13.5px"></h2>
+            <div class="detail-meta" id="detailMeta"></div>
+            <div class="match-list" id="matchList"></div>
+            <div class="pager" id="matchPager" hidden>
+              <button id="matchPrev" type="button">上一页</button>
+              <span id="matchRange" class="mono">–</span>
+              <button id="matchNext" type="button">下一页</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-body tabpane" id="tab-export" style="padding-top:4px">
+          <div class="export-opts">
+            <label class="checkline">
+              <select id="exportFmt">
+                <option value="txt">TXT（人读，含组头）</option>
+                <option value="csv">CSV（表格软件）</option>
+              </select>
+              导出格式
+            </label>
+            <label class="checkline">
+              <input type="checkbox" id="exportSingles">
+              同时包含单成员组（默认仅导出成员数 ≥ 2 的组）
+            </label>
+            <p style="margin:0;font-size:12px;color:var(--fg-3)">
+              每个组只列一次，成员坐标不重复展开为位置对；坐标为块左上角像素。
+            </p>
+          </div>
+          <button id="exportRun" class="btn" style="width:100%">生成导出</button>
+          <div id="exportStatus" style="font-size:12px;color:var(--fg-3);margin-top:8px"></div>
+          <textarea id="exportPreview" class="export-preview" readonly
+            placeholder="导出内容将显示在这里（大文件仅预览前 20 万字符，点复制获取完整内容）"></textarea>
+          <div class="export-actions">
+            <button id="exportCopy" class="btn ghost" type="button">复制完整内容</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>/* engine 已随 Worker 引导注入 window.TileEngine */</script>
+<script>
+(function () {
+  'use strict';
+  const workerSource = "/*\n * TileEngine — 扫描图重复图块排查核心算法\n *\n * 纯 JavaScript，无 DOM / Worker 依赖，可同时在 Node（module.exports）\n * 与浏览器 Worker（globalThis.TileEngine）中运行。\n *\n * 索引规则（与需求逐条对应）：\n *  - 支持单边 <=1536 的 8/16 位二进制 PGM（P5），可选同尺寸 P5 有效掩膜\n *  - 边长 4..32，每个整数像素位置都是候选；覆盖任一无效像素的整块剔除\n *  - 块内各自减去自身最小值后再比较，因此整体亮度差不影响同组判定\n *  - 比较 0/90/180/270 四种顺时针旋转；只有逐值精确相等才并入同组\n *  - 哈希仅作分桶线索，桶内一律做逐值复核，哈希碰撞不会导致错误合并\n */\n(function (global) {\n  'use strict';\n\n  const MAX_SIDE = 1536;\n  const MIN_SIZE = 4;\n  const MAX_SIZE = 32;\n  const EMPTY = 0xffffffff;\n  const FNV_OFFSET = 0x811c9dc5;\n  const FNV_PRIME = 0x01000193;\n\n  class PGMError extends Error {\n    constructor(message) {\n      super(message);\n      this.name = 'PGMError';\n    }\n  }\n\n  class CancelledError extends Error {\n    constructor() {\n      super('索引已取消');\n      this.name = 'CancelledError';\n      this.cancelled = true;\n    }\n  }\n\n  function isWS(b) {\n    return b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d;\n  }\n\n  /**\n   * 解析 P5 二进制 PGM。返回 { width, height, maxval, pixels, bytesPerSample }。\n   * pixels 为 Uint8Array（8 位）或 Uint16Array（16 位，大端解码）。\n   */\n  function parsePGM(bytes, label) {\n    label = label || 'PGM';\n    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);\n    let i = 0;\n\n    function readToken() {\n      while (i < u8.length && isWS(u8[i])) i++;\n      while (i < u8.length && u8[i] === 0x23) {\n        while (i < u8.length && u8[i] !== 0x0a) i++;\n        while (i < u8.length && isWS(u8[i])) i++;\n      }\n      if (i >= u8.length) throw new PGMError(label + ' 文件头不完整');\n      const start = i;\n      while (i < u8.length && !isWS(u8[i])) i++;\n      // 必须显式按 latin1 解码；直接 parseInt(Uint8Array) 会把数组强转成\n      // 逗号分隔字符串并误读第一个字节下标\n      let str = '';\n      for (let k = start; k < i; k++) str += String.fromCharCode(u8[k]);\n      return str;\n    }\n\n    const magic = readToken();\n    if (magic.length !== 2 || magic.charCodeAt(0) !== 0x50 || magic.charCodeAt(1) !== 0x35) {\n      throw new PGMError(label + ' 仅支持二进制 P5 格式的 PGM');\n    }\n    const width = parseInt(readToken(), 10);\n    const height = parseInt(readToken(), 10);\n    const maxval = parseInt(readToken(), 10);\n    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {\n      throw new PGMError(label + ' 的宽高无效');\n    }\n    if (width > MAX_SIDE || height > MAX_SIDE) {\n      throw new PGMError(label + ' 单边尺寸 ' + Math.max(width, height) +\n        ' 超过上限 ' + MAX_SIDE + ' 像素');\n    }\n    if (!Number.isFinite(maxval) || maxval <= 0 || maxval > 65535) {\n      throw new PGMError(label + ' 的最大灰度值无效（允许 1..65535）');\n    }\n    // 规范规定 maxval 后恰好一个空白字符，随后是二进制数据\n    if (i >= u8.length || !isWS(u8[i])) {\n      throw new PGMError(label + ' 文件头格式错误');\n    }\n    i++;\n\n    const bps = maxval > 255 ? 2 : 1;\n    const need = width * height * bps;\n    if (u8.length - i < need) {\n      throw new PGMError(label + ' 像素数据长度不足，需要 ' + need + ' 字节，实际 ' +\n        (u8.length - i));\n    }\n    let pixels;\n    if (bps === 1) {\n      pixels = u8.slice(i, i + need);\n    } else {\n      pixels = new Uint16Array(width * height);\n      for (let k = 0; k < pixels.length; k++) {\n        pixels[k] = (u8[i] << 8) | u8[i + 1];\n        i += 2;\n      }\n    }\n    return { width: width, height: height, maxval: maxval, pixels: pixels, bytesPerSample: bps };\n  }\n\n  /**\n   * 解析可选有效掩膜（P5，尺寸必须与主图一致）。非零像素为有效。\n   * 返回 Uint8Array，1 = 有效，0 = 无效。\n   */\n  function parseMask(bytes, width, height) {\n    const m = parsePGM(bytes, '掩膜');\n    if (m.width !== width || m.height !== height) {\n      throw new PGMError('掩膜尺寸 ' + m.width + 'x' + m.height +\n        ' 与主图 ' + width + 'x' + height + ' 不一致');\n    }\n    const out = new Uint8Array(width * height);\n    const src = m.pixels;\n    for (let i = 0; i < out.length; i++) out[i] = src[i] !== 0 ? 1 : 0;\n    return out;\n  }\n\n  /** 对 s×s 块建立四种顺时针旋转的取数下标表（块内扁平下标） */\n  function buildRotationTables(s) {\n    const n = s * s;\n    const tabs = [new Int32Array(n), new Int32Array(n), new Int32Array(n), new Int32Array(n)];\n    let k = 0;\n    for (let y = 0; y < s; y++) {\n      for (let x = 0; x < s; x++) {\n        tabs[0][k] = y * s + x;           // 0°\n        tabs[1][k] = (s - 1 - x) * s + y; // 顺时针 90°\n        tabs[2][k] = (s - 1 - y) * s + (s - 1 - x); // 180°\n        tabs[3][k] = x * s + (s - 1 - y); // 顺时针 270°\n        k++;\n      }\n    }\n    return tabs;\n  }\n\n  /** FNV-1a（32 位），按值的小端两字节逐字节混合；仅用于分桶 */\n  function fnvStep(h, v) {\n    h = Math.imul(h ^ (v & 0xff), FNV_PRIME);\n    h = Math.imul(h ^ (v >>> 8), FNV_PRIME);\n    return h >>> 0;\n  }\n\n  function hashKey(h) {\n    h = h >>> 0;\n    return h === EMPTY ? 0 : h;\n  }\n\n  /**\n   * TileIndex：一次 build 对应一组不可变的索引结果。\n   * 换边长 / 换掩膜必须重新 build，旧查询结果由上层 token 机制隔离。\n   */\n  class TileIndex {\n    constructor() {\n      this.disposed = false;\n    }\n\n    build(opts) {\n      const pixels = opts.pixels;\n      const W = opts.width;\n      const H = opts.height;\n      const s = opts.size;\n      const mask = opts.mask || null;\n      const onProgress = opts.onProgress || function () {};\n      const shouldCancel = opts.shouldCancel || function () { return false; };\n\n      if (!Number.isInteger(s) || s < MIN_SIZE || s > MAX_SIZE) {\n        throw new Error('方块边长必须是 ' + MIN_SIZE + '..' + MAX_SIZE + ' 之间的整数');\n      }\n      if (W < s || H < s) {\n        throw new Error('图像尺寸小于方块边长，无法建立索引');\n      }\n      this.dispose();\n      this.disposed = false;\n\n      const N = W * H;\n      const nx = W - s + 1;\n      const ny = H - s + 1;\n      const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();\n\n      // ---------- 1. 无效像素前缀和 ----------\n      onProgress('validity', 0.02);\n      let invPrefix = null;\n      let validBlocks = 0;\n      if (mask) {\n        const S = W + 1;\n        invPrefix = new Int32Array(S * (H + 1));\n        for (let y = 0; y < H; y++) {\n          const rowBase = y * W;\n          const outBase = (y + 1) * S;\n          const prevBase = y * S;\n          let rowAcc = 0;\n          for (let x = 0; x < W; x++) {\n            rowAcc += mask[rowBase + x] ? 0 : 1;\n            invPrefix[outBase + x + 1] = invPrefix[prevBase + x + 1] + rowAcc;\n          }\n          if (shouldCancel()) throw new CancelledError();\n        }\n      }\n\n      // ---------- 2. 滑窗最小值 / 最大值（两次一维单调队列，O(WH)） ----------\n      onProgress('sliding', 0.15);\n      const hMin = new Uint16Array(N);\n      const hMax = new Uint16Array(N);\n      const deqA = new Int32Array(Math.max(W, H));\n      const deqB = new Int32Array(Math.max(W, H));\n      for (let y = 0; y < H; y++) {\n        const row = y * W;\n        let aHead = 0, aTail = 0, bHead = 0, bTail = 0;\n        for (let x = 0; x < W; x++) {\n          const v = pixels[row + x];\n          while (aTail > aHead && pixels[row + deqA[aTail - 1]] >= v) aTail--;\n          deqA[aTail++] = x;\n          if (deqA[aHead] <= x - s) aHead++;\n          while (bTail > bHead && pixels[row + deqB[bTail - 1]] <= v) bTail--;\n          deqB[bTail++] = x;\n          if (deqB[bHead] <= x - s) bHead++;\n          if (x >= s - 1) {\n            const ox = x - s + 1;\n            hMin[row + ox] = pixels[row + deqA[aHead]];\n            hMax[row + ox] = pixels[row + deqB[bHead]];\n          }\n        }\n        if ((y & 31) === 0 && shouldCancel()) throw new CancelledError();\n      }\n      const winMin = new Uint16Array(N);\n      const winMax = new Uint16Array(N);\n      for (let x = 0; x < nx; x++) {\n        let aHead = 0, aTail = 0, bHead = 0, bTail = 0;\n        for (let y = 0; y < H; y++) {\n          const idx = y * W + x;\n          const vMin = hMin[idx];\n          const vMax = hMax[idx];\n          while (aTail > aHead && hMin[deqA[aTail - 1] * W + x] >= vMin) aTail--;\n          deqA[aTail++] = y;\n          if (deqA[aHead] <= y - s) aHead++;\n          while (bTail > bHead && hMax[deqB[bTail - 1] * W + x] <= vMax) bTail--;\n          deqB[bTail++] = y;\n          if (deqB[bHead] <= y - s) bHead++;\n          if (y >= s - 1) {\n            const oy = y - s + 1;\n            winMin[oy * W + x] = hMin[deqA[aHead] * W + x];\n            winMax[oy * W + x] = hMax[deqB[bHead] * W + x];\n          }\n        }\n        if ((x & 31) === 0 && shouldCancel()) throw new CancelledError();\n      }\n      hMin.fill(0); hMax.fill(0); // 提示引擎可尽快回收\n      this._hMin = hMin; this._hMax = hMax; // 显式保活到 dispose\n\n      // ---------- 3. 每个候选块的四旋转哈希 ----------\n      onProgress('index', 0.35);\n      const localTabs = buildRotationTables(s);\n      const ss = s * s;\n      // 旋转表给的是块内扁平下标（行跨度 s），像素数组行跨度为 W：\n      // 把块内下标换算成相对块左上角的像素数组偏移 ly*W + lx\n      const tabs = new Array(4);\n      for (let r = 0; r < 4; r++) {\n        const lt = localTabs[r];\n        const img = new Int32Array(ss);\n        for (let k = 0; k < ss; k++) {\n          const li = lt[k];\n          const ly = (li / s) | 0;\n          const lx = li % s;\n          img[k] = ly * W + lx;\n        }\n        tabs[r] = img;\n      }\n      const H0 = new Uint32Array(N), H1 = new Uint32Array(N),\n            H2 = new Uint32Array(N), H3 = new Uint32Array(N);\n      const posGroup = new Int32Array(N).fill(-1);\n      const posCanRot = new Uint8Array(N);\n\n      // 常量块（块内值全相等）减最小值后全为 0，哈希可预算\n      let constHash = FNV_OFFSET;\n      for (let k = 0; k < ss; k++) constHash = fnvStep(constHash, 0);\n      constHash = hashKey(constHash);\n\n      // 开放寻址哈希表：负载因子 <= 0.5\n      let cap = 1;\n      while (cap < nx * ny * 2) cap <<= 1;\n      const slotMask = cap - 1;\n      const slotHash = new Uint32Array(cap).fill(EMPTY);\n      const slotGroup = new Int32Array(cap).fill(-1);\n\n      let groupCount = 0;\n      const groupMin = new Uint16Array(nx * ny);\n      const groupMax = new Uint16Array(nx * ny);\n      const groupSize = new Uint32Array(nx * ny);\n      const groupFirst = new Int32Array(nx * ny);\n\n      // 逐值复核用的块缓存（FIFO，上限按字节数控制）\n      const exemplarCache = new Map();\n      let exemplarBytes = 0;\n      const EXEMPLAR_BYTE_BUDGET = 16 * 1024 * 1024;\n      const scratchA = new Uint16Array(ss);\n      const scratchB = new Uint16Array(ss);\n\n      function extractCanon(p, rot, out) {\n        const base = p;\n        const tab = tabs[rot];\n        for (let k = 0; k < ss; k++) out[k] = pixels[base + tab[k]];\n      }\n\n      function lexLess(a, b) {\n        for (let k = 0; k < ss; k++) {\n          if (a[k] !== b[k]) return a[k] < b[k];\n        }\n        return false;\n      }\n\n      function getExemplar(g) {\n        let ex = exemplarCache.get(g);\n        if (ex) return ex;\n        const fp = groupFirst[g];\n        const data = new Uint16Array(ss);\n        extractCanon(fp, posCanRot[fp], data);\n        ex = { mn: winMin[fp], data: data };\n        exemplarCache.set(g, ex);\n        exemplarBytes += data.byteLength;\n        while (exemplarBytes > EXEMPLAR_BYTE_BUDGET && exemplarCache.size > 1) {\n          const oldest = exemplarCache.keys().next().value;\n          const old = exemplarCache.get(oldest);\n          exemplarBytes -= old.data.byteLength;\n          exemplarCache.delete(oldest);\n        }\n        return ex;\n      }\n\n      // 精确复核：候选块与组代表块减各自最小值后逐值相等\n      function verify(g, p, mn, mx, canRot) {\n        const gmin = groupMin[g], gmax = groupMax[g];\n        if (gmin === gmax) {\n          return mn === mx && mn === gmin;\n        }\n        if (mn === mx) return false;\n        const ex = getExemplar(g);\n        extractCanon(p, canRot, scratchA);\n        const exd = ex.data;\n        const exmn = ex.mn;\n        for (let k = 0; k < ss; k++) {\n          if ((scratchA[k] - mn) !== (exd[k] - exmn)) return false;\n        }\n        return true;\n      }\n\n      const tieScratch = new Uint16Array(ss);\n      for (let y = 0; y < ny; y++) {\n        const row = y * W;\n        for (let x = 0; x < nx; x++) {\n          const p = row + x;\n          if (invPrefix) {\n            const bad = invPrefix[(y + s) * (W + 1) + (x + s)] -\n              invPrefix[y * (W + 1) + (x + s)] -\n              invPrefix[(y + s) * (W + 1) + x] +\n              invPrefix[y * (W + 1) + x];\n            if (bad > 0) continue;\n          }\n          validBlocks++;\n          const mn = winMin[p], mx = winMax[p];\n          let canRot = 0;\n          let h;\n          if (mn === mx) {\n            h = constHash;\n            H0[p] = h; H1[p] = h; H2[p] = h; H3[p] = h;\n          } else {\n            let h0 = FNV_OFFSET, h1 = FNV_OFFSET, h2 = FNV_OFFSET, h3 = FNV_OFFSET;\n            const t01 = tabs[0], t11 = tabs[1], t21 = tabs[2], t31 = tabs[3];\n            const base = p;\n            for (let k = 0; k < ss; k++) {\n              const v0 = pixels[base + t01[k]] - mn;\n              const v1 = pixels[base + t11[k]] - mn;\n              const v2 = pixels[base + t21[k]] - mn;\n              const v3 = pixels[base + t31[k]] - mn;\n              h0 = fnvStep(h0, v0);\n              h1 = fnvStep(h1, v1);\n              h2 = fnvStep(h2, v2);\n              h3 = fnvStep(h3, v3);\n            }\n            h0 = hashKey(h0); h1 = hashKey(h1); h2 = hashKey(h2); h3 = hashKey(h3);\n            H0[p] = h0; H1[p] = h1; H2[p] = h2; H3[p] = h3;\n            // 规范旋转取最小哈希；哈希并列时退化为逐值字典序（极少发生）\n            let best = h0;\n            canRot = 0;\n            if (h1 < best) { best = h1; canRot = 1; }\n            if (h2 < best) { best = h2; canRot = 2; }\n            if (h3 < best) { best = h3; canRot = 3; }\n            const ties = [];\n            if (h0 === best) ties.push(0);\n            if (h1 === best) ties.push(1);\n            if (h2 === best) ties.push(2);\n            if (h3 === best) ties.push(3);\n            if (ties.length > 1) {\n              extractCanon(p, ties[0], scratchA);\n              let bestRot = ties[0];\n              for (let ti = 1; ti < ties.length; ti++) {\n                extractCanon(p, ties[ti], tieScratch);\n                if (lexLess(tieScratch, scratchA)) {\n                  scratchA.set(tieScratch);\n                  bestRot = ties[ti];\n                }\n              }\n              canRot = bestRot;\n            }\n            h = best;\n          }\n          posCanRot[p] = canRot;\n\n          // 沿探测序列找内容精确相等的已有组；同哈希不同内容会落到后续槽位\n          let idx = h & slotMask;\n          let assigned = -1;\n          while (slotHash[idx] !== EMPTY) {\n            if (slotHash[idx] === h) {\n              const g = slotGroup[idx];\n              if (verify(g, p, mn, mx, canRot)) { assigned = g; break; }\n            }\n            idx = (idx + 1) & slotMask;\n          }\n          if (assigned < 0) {\n            const g = groupCount++;\n            slotHash[idx] = h;\n            slotGroup[idx] = g;\n            groupMin[g] = mn;\n            groupMax[g] = mx;\n            groupSize[g] = 1;\n            groupFirst[g] = p;\n            assigned = g;\n          } else {\n            groupSize[assigned]++;\n          }\n          posGroup[p] = assigned;\n        }\n        if ((y & 15) === 0) {\n          onProgress('index', 0.35 + 0.55 * (y / ny));\n          if (shouldCancel()) throw new CancelledError();\n        }\n      }\n\n      // ---------- 4. 汇总 ----------\n      onProgress('finalize', 0.94);\n      let dupGroups = 0;\n      let dupMembers = 0;\n      for (let g = 0; g < groupCount; g++) {\n        if (groupSize[g] >= 2) {\n          dupGroups++;\n          dupMembers += groupSize[g];\n        }\n      }\n\n      Object.assign(this, {\n        width: W, height: H, size: s, mask: mask,\n        pixels: pixels,\n        nx: nx, ny: ny,\n        winMin: winMin, winMax: winMax,\n        tabs: tabs,\n        H: [H0, H1, H2, H3],\n        posGroup: posGroup,\n        posCanRot: posCanRot,\n        groupMin: groupMin, groupMax: groupMax,\n        groupSize: groupSize, groupFirst: groupFirst,\n        groupCount: groupCount,\n        validBlocks: validBlocks,\n        dupGroups: dupGroups,\n        dupMembers: dupMembers,\n        memberCache: new Map(),\n        dupSorted: null,\n        scratchA: new Uint16Array(ss),\n        scratchB: new Uint16Array(ss),\n        exemplarCache: exemplarCache,\n      });\n      this._scratchBuild = scratchA;\n      const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();\n      this.buildMs = t1 - t0;\n      onProgress('done', 1);\n      return this;\n    }\n\n    stats() {\n      return {\n        width: this.width,\n        height: this.height,\n        size: this.size,\n        candidateBlocks: this.nx * this.ny,\n        validBlocks: this.validBlocks,\n        groupCount: this.groupCount,\n        dupGroups: this.dupGroups,\n        dupMembers: this.dupMembers,\n        singletonGroups: this.groupCount - this.dupGroups,\n        buildMs: Math.round(this.buildMs),\n        hasMask: !!this.mask,\n      };\n    }\n\n    /** 块位置是否合法且有效（未被掩膜剔除） */\n    isValidPos(x, y) {\n      if (x < 0 || y < 0 || x >= this.nx || y >= this.ny) return false;\n      return this.posGroup[y * this.width + x] >= 0;\n    }\n\n    _dupGroupOrder() {\n      if (this.dupSorted) return this.dupSorted;\n      const ids = new Int32Array(this.dupGroups);\n      let k = 0;\n      for (let g = 0; g < this.groupCount; g++) {\n        if (this.groupSize[g] >= 2) ids[k++] = g;\n      }\n      const size = this.groupSize;\n      Array.prototype.sort.call(ids, function (a, b) {\n        const d = size[b] - size[a];\n        return d !== 0 ? d : a - b;\n      });\n      this.dupSorted = ids;\n      return ids;\n    }\n\n    /** 总览：成员数 >=2 的组按成员数降序分页 */\n    overview(offset, limit) {\n      offset = Math.max(0, offset | 0);\n      limit = Math.max(1, limit | 0);\n      const ids = this._dupGroupOrder();\n      offset = Math.min(offset, ids.length);\n      const end = Math.min(ids.length, offset + limit);\n      const rows = new Array(Math.max(0, end - offset));\n      for (let i = offset; i < end; i++) {\n        const g = ids[i];\n        const p = this.groupFirst[g];\n        rows[i - offset] = {\n          groupId: g,\n          size: this.groupSize[g],\n          firstX: p % this.width,\n          firstY: (p / this.width) | 0,\n          min: this.groupMin[g],\n          max: this.groupMax[g],\n        };\n      }\n      return { rows: rows, total: ids.length, offset: offset, limit: limit };\n    }\n\n    _membersOf(g) {\n      let members = this.memberCache.get(g);\n      if (members) return members;\n      members = new Int32Array(this.groupSize[g]);\n      const pg = this.posGroup;\n      let k = 0;\n      for (let p = 0; p < pg.length; p++) {\n        if (pg[p] === g) members[k++] = p;\n      }\n      this.memberCache.set(g, members);\n      return members;\n    }\n\n    /**\n     * 查询一个块：列出同组中与它不重叠（刚好共边也算不重叠）的成员，\n     * 以及每个成员可对齐的全部顺时针旋转角度与亮度差（min(本块)-min(成员)）。\n     */\n    query(x, y, offset, limit) {\n      const W = this.width, s = this.size;\n      offset = Math.max(0, (offset | 0) || 0);\n      limit = Math.max(1, (limit | 0) || 200);\n      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||\n          x >= this.nx || y >= this.ny) {\n        return { ok: false, reason: '坐标超出可选范围（0..' + (this.nx - 1) +\n          ', 0..' + (this.ny - 1) + '）' };\n      }\n      const p = y * W + x;\n      const g = this.posGroup[p];\n      if (g < 0) {\n        return { ok: true, invalid: true, x: x, y: y, size: s,\n          reason: '该块覆盖了无效像素，未参与索引' };\n      }\n      const members = this._membersOf(g);\n      const mnP = this.winMin[p], mxP = this.winMax[p];\n      const H = this.H;\n      const tabs = this.tabs;\n      const pixels = this.pixels;\n      const ss = s * s;\n      const sa = this.scratchA, sb = this.scratchB;\n      const baseP = p;\n\n      const all = [];\n      let overlapCount = 0;\n      for (let i = 0; i < members.length; i++) {\n        const q = members[i];\n        const qx = q % W, qy = (q / W) | 0;\n        const dx = Math.abs(qx - x), dy = Math.abs(qy - y);\n        if (dx < s && dy < s) { overlapCount++; continue; } // 含自身；共边 dx|dy==s 放行\n        const mnQ = this.winMin[q];\n        const baseQ = q;\n        const tab0 = tabs[0];\n        const rotations = [];\n        for (let r = 0; r < 4; r++) {\n          if (H[r][p] !== H[0][q]) continue; // 哈希线索不符，必然不相等\n          // 哈希相符仍逐值精确复核，杜绝碰撞误报\n          const tab = tabs[r];\n          let equal = true;\n          for (let k = 0; k < ss; k++) {\n            sa[k] = pixels[baseP + tab[k]];\n            sb[k] = pixels[baseQ + tab0[k]];\n          }\n          for (let k = 0; k < ss; k++) {\n            if ((sa[k] - mnP) !== (sb[k] - mnQ)) { equal = false; break; }\n          }\n          if (equal) {\n            rotations.push({ rotation: r * 90, delta: mnP - mnQ, memberMin: mnQ, selfMin: mnP });\n          }\n        }\n        all.push({ x: qx, y: qy, rotations: rotations });\n      }\n      all.sort(function (a, b) { return a.y - b.y || a.x - b.x; });\n\n      const end = Math.min(all.length, offset + limit);\n      const page = new Array(end - offset);\n      for (let i = offset; i < end; i++) page[i - offset] = all[i];\n      return {\n        ok: true,\n        invalid: false,\n        x: x, y: y, size: s,\n        groupId: g,\n        groupSize: this.groupSize[g],\n        overlapCount: overlapCount,\n        totalMatches: all.length,\n        offset: offset, limit: limit,\n        min: mnP, max: mxP,\n        matches: page,\n      };\n    }\n\n    /**\n     * 导出：每个组只列一次，每个成员坐标只出现一次。\n     * 生成器分块产出字符串，避免一次性拼接超大文本。\n     */\n    *exportChunks(opts) {\n      opts = opts || {};\n      const includeSingletons = !!opts.includeSingletons;\n      const format = opts.format === 'csv' ? 'csv' : 'txt';\n      const W = this.width;\n      const ids = includeSingletons\n        ? (function (idx) {\n            const a = new Int32Array(idx.groupCount);\n            for (let g = 0; g < idx.groupCount; g++) a[g] = g;\n            const size = idx.groupSize;\n            Array.prototype.sort.call(a, function (u, v) {\n              const d = size[v] - size[u];\n              return d !== 0 ? d : u - v;\n            });\n            return a;\n          })(this)\n        : this._dupGroupOrder();\n\n      if (format === 'csv') {\n        yield 'group_id,members,x,y,block_min,block_max\\n';\n        const buf = [];\n        for (let i = 0; i < ids.length; i++) {\n          const g = ids[i];\n          const members = this._membersOf(g);\n          const n = this.groupSize[g];\n          for (let k = 0; k < members.length; k++) {\n            const p = members[k];\n            buf.push(g + ',' + n + ',' + (p % W) + ',' + ((p / W) | 0) + ',' +\n              this.groupMin[g] + ',' + this.groupMax[g] + '\\n');\n            if (buf.length >= 4096) { yield buf.join(''); buf.length = 0; }\n          }\n        }\n        if (buf.length) yield buf.join('');\n        return;\n      }\n\n      yield '# 重复图块分组导出\\n' +\n        '# 图像尺寸: ' + this.width + 'x' + this.height + '\\n' +\n        '# 方块边长: ' + this.size + '\\n' +\n        '# 有效候选块: ' + this.validBlocks + '\\n' +\n        '# 导出组数: ' + ids.length +\n        (includeSingletons ? '（含单成员组）' : '（仅成员数 >= 2）') + '\\n' +\n        '# 坐标为块左上角像素，亮度差比较基准为块内最小值\\n\\n';\n      const buf = [];\n      for (let i = 0; i < ids.length; i++) {\n        const g = ids[i];\n        const members = this._membersOf(g);\n        buf.push('[组 ' + g + '] 成员数=' + this.groupSize[g] +\n          ' 块内最小值=' + this.groupMin[g] + ' 最大值=' + this.groupMax[g] + '\\n');\n        for (let k = 0; k < members.length; k++) {\n          const p = members[k];\n          buf.push('(' + (p % W) + ', ' + ((p / W) | 0) + ')\\n');\n          if (buf.length >= 4096) { yield buf.join(''); buf.length = 0; }\n        }\n        buf.push('\\n');\n      }\n      if (buf.length) yield buf.join('');\n    }\n\n    dispose() {\n      this.disposed = true;\n      const keys = ['winMin', 'winMax', 'H', 'posGroup', 'posCanRot', 'groupMin',\n        'groupMax', 'groupSize', 'groupFirst', 'memberCache', 'dupSorted',\n        'scratchA', 'scratchB', 'exemplarCache', 'tabs', '_hMin', '_hMax',\n        '_scratchBuild', 'pixels', 'mask'];\n      for (const k of keys) this[k] = null;\n    }\n  }\n\n  const API = {\n    MAX_SIDE: MAX_SIDE,\n    MIN_SIZE: MIN_SIZE,\n    MAX_SIZE: MAX_SIZE,\n    PGMError: PGMError,\n    CancelledError: CancelledError,\n    parsePGM: parsePGM,\n    parseMask: parseMask,\n    TileIndex: TileIndex,\n    buildRotationTables: buildRotationTables,\n  };\n  if (typeof module !== 'undefined' && module.exports) module.exports = API;\n  if (global) global.TileEngine = API;\n})(typeof globalThis !== 'undefined' ? globalThis : this);\n\n/*\n * Worker 封装：在后台线程跑 TileEngine，避免大图像索引阻塞 UI。\n * 索引版本 token 单调递增——换边长或掩膜触发新 build 后，旧 token 的\n * 查询/导出请求一律拒绝，保证查询与导出不会混用旧分组。\n *\n * 单文件构建时本文件与 engine.js 被拼接进同一个 Blob，TileEngine 已存在；\n * 独立文件部署（dist 同目录或开发服务器）时才走 importScripts。\n */\nif (typeof self.TileEngine === 'undefined' && typeof importScripts === 'function') {\n  importScripts('engine.js');\n}\nconst engine = self.TileEngine;\nlet index = null;\nlet indexToken = 0; // 0 表示尚无索引\nlet buildGeneration = 0;\nlet exportSeq = 0;\n\nfunction makeProgress(generation) {\n  let last = 0;\n  return function (phase, frac) {\n    const now = Date.now();\n    if (now - last > 120 || frac >= 1) {\n      last = now;\n      self.postMessage({\n        type: 'progress',\n        generation: generation,\n        phase: phase,\n        frac: Math.max(0, Math.min(1, frac)),\n      });\n    }\n  };\n}\n\nself.onmessage = function (ev) {\n  const msg = ev.data;\n  try {\n    if (msg.type === 'build') {\n      const gen = ++buildGeneration;\n      const next = new engine.TileIndex();\n      next.build({\n        width: msg.width,\n        height: msg.height,\n        size: msg.size,\n        pixels: msg.pixels,\n        mask: msg.mask || null,\n        onProgress: makeProgress(gen),\n        shouldCancel: function () { return buildGeneration !== gen; },\n      });\n      // 只有最新一次 build 生效\n      if (gen !== buildGeneration) {\n        next.dispose();\n        return;\n      }\n      if (index) index.dispose();\n      index = next;\n      indexToken++;\n      self.postMessage({\n        type: 'built',\n        token: indexToken,\n        generation: gen,\n        stats: index.stats(),\n      });\n      return;\n    }\n\n    if (msg.type === 'cancel') {\n      // 提升代际：进行中的 build 下一次 shouldCancel 检查时抛 CancelledError\n      buildGeneration++;\n      return;\n    }\n\n    if (msg.type === 'dispose') {\n      if (index) { index.dispose(); index = null; }\n      indexToken = 0;\n      self.postMessage({ type: 'disposed' });\n      return;\n    }\n\n    if (!index) {\n      self.postMessage({ type: 'error', reqId: msg.reqId, message: '尚未建立索引' });\n      return;\n    }\n    if (msg.token !== indexToken) {\n      self.postMessage({\n        type: 'stale',\n        reqId: msg.reqId,\n        message: '索引已过期（边长或掩膜已变更），请重新建立索引',\n      });\n      return;\n    }\n\n    if (msg.type === 'query') {\n      const res = index.query(msg.x, msg.y, msg.offset || 0, msg.limit || 200);\n      self.postMessage({ type: 'result', reqId: msg.reqId, token: indexToken, result: res });\n    } else if (msg.type === 'overview') {\n      const res = index.overview(msg.offset || 0, msg.limit || 100);\n      self.postMessage({ type: 'result', reqId: msg.reqId, token: indexToken, result: res });\n    } else if (msg.type === 'export') {\n      const seq = ++exportSeq;\n      const chunks = [];\n      let bytes = 0;\n      for (const part of index.exportChunks({\n        format: msg.format || 'txt',\n        includeSingletons: !!msg.includeSingletons,\n      })) {\n        if (seq !== exportSeq) return; // 新导出任务取代旧任务\n        chunks.push(part);\n        bytes += part.length;\n        if (bytes >= 512 * 1024) {\n          self.postMessage({ type: 'export-chunk', reqId: msg.reqId, seq: seq, text: chunks.join('') });\n          chunks.length = 0;\n          bytes = 0;\n        }\n      }\n      self.postMessage({\n        type: 'export-done',\n        reqId: msg.reqId,\n        seq: seq,\n        text: chunks.join(''),\n        token: indexToken,\n      });\n    } else {\n      self.postMessage({ type: 'error', reqId: msg.reqId, message: '未知请求类型: ' + msg.type });\n    }\n  } catch (err) {\n    if (err && err.cancelled) {\n      self.postMessage({ type: 'cancelled', generation: buildGeneration });\n    } else {\n      self.postMessage({\n        type: 'error',\n        reqId: msg.reqId,\n        generation: msg.generation,\n        message: (err && err.message) ? err.message : String(err),\n      });\n    }\n  }\n};\n";
+  const blob = new Blob([workerSource], { type: 'application/javascript' });
+  const workerUrl = URL.createObjectURL(blob);
+  const RealWorker = window.Worker;
+  window.Worker = function (ignoredUrl, opts) {
+    return new RealWorker(workerUrl, opts);
+  };
+  window.Worker.prototype = RealWorker.prototype;
+  // 让 app.js 能直接访问 TileEngine（解析主图/掩膜在主线程完成）
+  /*
+ * TileEngine — 扫描图重复图块排查核心算法
+ *
+ * 纯 JavaScript，无 DOM / Worker 依赖，可同时在 Node（module.exports）
+ * 与浏览器 Worker（globalThis.TileEngine）中运行。
+ *
+ * 索引规则（与需求逐条对应）：
+ *  - 支持单边 <=1536 的 8/16 位二进制 PGM（P5），可选同尺寸 P5 有效掩膜
+ *  - 边长 4..32，每个整数像素位置都是候选；覆盖任一无效像素的整块剔除
+ *  - 块内各自减去自身最小值后再比较，因此整体亮度差不影响同组判定
+ *  - 比较 0/90/180/270 四种顺时针旋转；只有逐值精确相等才并入同组
+ *  - 哈希仅作分桶线索，桶内一律做逐值复核，哈希碰撞不会导致错误合并
+ */
+(function (global) {
+  'use strict';
+
+  const MAX_SIDE = 1536;
+  const MIN_SIZE = 4;
+  const MAX_SIZE = 32;
+  const EMPTY = 0xffffffff;
+  const FNV_OFFSET = 0x811c9dc5;
+  const FNV_PRIME = 0x01000193;
+
+  class PGMError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = 'PGMError';
+    }
+  }
+
+  class CancelledError extends Error {
+    constructor() {
+      super('索引已取消');
+      this.name = 'CancelledError';
+      this.cancelled = true;
+    }
+  }
+
+  function isWS(b) {
+    return b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d;
+  }
+
+  /**
+   * 解析 P5 二进制 PGM。返回 { width, height, maxval, pixels, bytesPerSample }。
+   * pixels 为 Uint8Array（8 位）或 Uint16Array（16 位，大端解码）。
+   */
+  function parsePGM(bytes, label) {
+    label = label || 'PGM';
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let i = 0;
+
+    function readToken() {
+      while (i < u8.length && isWS(u8[i])) i++;
+      while (i < u8.length && u8[i] === 0x23) {
+        while (i < u8.length && u8[i] !== 0x0a) i++;
+        while (i < u8.length && isWS(u8[i])) i++;
+      }
+      if (i >= u8.length) throw new PGMError(label + ' 文件头不完整');
+      const start = i;
+      while (i < u8.length && !isWS(u8[i])) i++;
+      // 必须显式按 latin1 解码；直接 parseInt(Uint8Array) 会把数组强转成
+      // 逗号分隔字符串并误读第一个字节下标
+      let str = '';
+      for (let k = start; k < i; k++) str += String.fromCharCode(u8[k]);
+      return str;
+    }
+
+    const magic = readToken();
+    if (magic.length !== 2 || magic.charCodeAt(0) !== 0x50 || magic.charCodeAt(1) !== 0x35) {
+      throw new PGMError(label + ' 仅支持二进制 P5 格式的 PGM');
+    }
+    const width = parseInt(readToken(), 10);
+    const height = parseInt(readToken(), 10);
+    const maxval = parseInt(readToken(), 10);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      throw new PGMError(label + ' 的宽高无效');
+    }
+    if (width > MAX_SIDE || height > MAX_SIDE) {
+      throw new PGMError(label + ' 单边尺寸 ' + Math.max(width, height) +
+        ' 超过上限 ' + MAX_SIDE + ' 像素');
+    }
+    if (!Number.isFinite(maxval) || maxval <= 0 || maxval > 65535) {
+      throw new PGMError(label + ' 的最大灰度值无效（允许 1..65535）');
+    }
+    // 规范规定 maxval 后恰好一个空白字符，随后是二进制数据
+    if (i >= u8.length || !isWS(u8[i])) {
+      throw new PGMError(label + ' 文件头格式错误');
+    }
+    i++;
+
+    const bps = maxval > 255 ? 2 : 1;
+    const need = width * height * bps;
+    if (u8.length - i < need) {
+      throw new PGMError(label + ' 像素数据长度不足，需要 ' + need + ' 字节，实际 ' +
+        (u8.length - i));
+    }
+    let pixels;
+    if (bps === 1) {
+      pixels = u8.slice(i, i + need);
+    } else {
+      pixels = new Uint16Array(width * height);
+      for (let k = 0; k < pixels.length; k++) {
+        pixels[k] = (u8[i] << 8) | u8[i + 1];
+        i += 2;
+      }
+    }
+    return { width: width, height: height, maxval: maxval, pixels: pixels, bytesPerSample: bps };
+  }
+
+  /**
+   * 解析可选有效掩膜（P5，尺寸必须与主图一致）。非零像素为有效。
+   * 返回 Uint8Array，1 = 有效，0 = 无效。
+   */
+  function parseMask(bytes, width, height) {
+    const m = parsePGM(bytes, '掩膜');
+    if (m.width !== width || m.height !== height) {
+      throw new PGMError('掩膜尺寸 ' + m.width + 'x' + m.height +
+        ' 与主图 ' + width + 'x' + height + ' 不一致');
+    }
+    const out = new Uint8Array(width * height);
+    const src = m.pixels;
+    for (let i = 0; i < out.length; i++) out[i] = src[i] !== 0 ? 1 : 0;
+    return out;
+  }
+
+  /** 对 s×s 块建立四种顺时针旋转的取数下标表（块内扁平下标） */
+  function buildRotationTables(s) {
+    const n = s * s;
+    const tabs = [new Int32Array(n), new Int32Array(n), new Int32Array(n), new Int32Array(n)];
+    let k = 0;
+    for (let y = 0; y < s; y++) {
+      for (let x = 0; x < s; x++) {
+        tabs[0][k] = y * s + x;           // 0°
+        tabs[1][k] = (s - 1 - x) * s + y; // 顺时针 90°
+        tabs[2][k] = (s - 1 - y) * s + (s - 1 - x); // 180°
+        tabs[3][k] = x * s + (s - 1 - y); // 顺时针 270°
+        k++;
+      }
+    }
+    return tabs;
+  }
+
+  /** FNV-1a（32 位），按值的小端两字节逐字节混合；仅用于分桶 */
+  function fnvStep(h, v) {
+    h = Math.imul(h ^ (v & 0xff), FNV_PRIME);
+    h = Math.imul(h ^ (v >>> 8), FNV_PRIME);
+    return h >>> 0;
+  }
+
+  function hashKey(h) {
+    h = h >>> 0;
+    return h === EMPTY ? 0 : h;
+  }
+
+  /**
+   * TileIndex：一次 build 对应一组不可变的索引结果。
+   * 换边长 / 换掩膜必须重新 build，旧查询结果由上层 token 机制隔离。
+   */
+  class TileIndex {
+    constructor() {
+      this.disposed = false;
+    }
+
+    build(opts) {
+      const pixels = opts.pixels;
+      const W = opts.width;
+      const H = opts.height;
+      const s = opts.size;
+      const mask = opts.mask || null;
+      const onProgress = opts.onProgress || function () {};
+      const shouldCancel = opts.shouldCancel || function () { return false; };
+
+      if (!Number.isInteger(s) || s < MIN_SIZE || s > MAX_SIZE) {
+        throw new Error('方块边长必须是 ' + MIN_SIZE + '..' + MAX_SIZE + ' 之间的整数');
+      }
+      if (W < s || H < s) {
+        throw new Error('图像尺寸小于方块边长，无法建立索引');
+      }
+      this.dispose();
+      this.disposed = false;
+
+      const N = W * H;
+      const nx = W - s + 1;
+      const ny = H - s + 1;
+      const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+
+      // ---------- 1. 无效像素前缀和 ----------
+      onProgress('validity', 0.02);
+      let invPrefix = null;
+      let validBlocks = 0;
+      if (mask) {
+        const S = W + 1;
+        invPrefix = new Int32Array(S * (H + 1));
+        for (let y = 0; y < H; y++) {
+          const rowBase = y * W;
+          const outBase = (y + 1) * S;
+          const prevBase = y * S;
+          let rowAcc = 0;
+          for (let x = 0; x < W; x++) {
+            rowAcc += mask[rowBase + x] ? 0 : 1;
+            invPrefix[outBase + x + 1] = invPrefix[prevBase + x + 1] + rowAcc;
+          }
+          if (shouldCancel()) throw new CancelledError();
+        }
+      }
+
+      // ---------- 2. 滑窗最小值 / 最大值（两次一维单调队列，O(WH)） ----------
+      onProgress('sliding', 0.15);
+      const hMin = new Uint16Array(N);
+      const hMax = new Uint16Array(N);
+      const deqA = new Int32Array(Math.max(W, H));
+      const deqB = new Int32Array(Math.max(W, H));
+      for (let y = 0; y < H; y++) {
+        const row = y * W;
+        let aHead = 0, aTail = 0, bHead = 0, bTail = 0;
+        for (let x = 0; x < W; x++) {
+          const v = pixels[row + x];
+          while (aTail > aHead && pixels[row + deqA[aTail - 1]] >= v) aTail--;
+          deqA[aTail++] = x;
+          if (deqA[aHead] <= x - s) aHead++;
+          while (bTail > bHead && pixels[row + deqB[bTail - 1]] <= v) bTail--;
+          deqB[bTail++] = x;
+          if (deqB[bHead] <= x - s) bHead++;
+          if (x >= s - 1) {
+            const ox = x - s + 1;
+            hMin[row + ox] = pixels[row + deqA[aHead]];
+            hMax[row + ox] = pixels[row + deqB[bHead]];
+          }
+        }
+        if ((y & 31) === 0 && shouldCancel()) throw new CancelledError();
+      }
+      const winMin = new Uint16Array(N);
+      const winMax = new Uint16Array(N);
+      for (let x = 0; x < nx; x++) {
+        let aHead = 0, aTail = 0, bHead = 0, bTail = 0;
+        for (let y = 0; y < H; y++) {
+          const idx = y * W + x;
+          const vMin = hMin[idx];
+          const vMax = hMax[idx];
+          while (aTail > aHead && hMin[deqA[aTail - 1] * W + x] >= vMin) aTail--;
+          deqA[aTail++] = y;
+          if (deqA[aHead] <= y - s) aHead++;
+          while (bTail > bHead && hMax[deqB[bTail - 1] * W + x] <= vMax) bTail--;
+          deqB[bTail++] = y;
+          if (deqB[bHead] <= y - s) bHead++;
+          if (y >= s - 1) {
+            const oy = y - s + 1;
+            winMin[oy * W + x] = hMin[deqA[aHead] * W + x];
+            winMax[oy * W + x] = hMax[deqB[bHead] * W + x];
+          }
+        }
+        if ((x & 31) === 0 && shouldCancel()) throw new CancelledError();
+      }
+      hMin.fill(0); hMax.fill(0); // 提示引擎可尽快回收
+      this._hMin = hMin; this._hMax = hMax; // 显式保活到 dispose
+
+      // ---------- 3. 每个候选块的四旋转哈希 ----------
+      onProgress('index', 0.35);
+      const localTabs = buildRotationTables(s);
+      const ss = s * s;
+      // 旋转表给的是块内扁平下标（行跨度 s），像素数组行跨度为 W：
+      // 把块内下标换算成相对块左上角的像素数组偏移 ly*W + lx
+      const tabs = new Array(4);
+      for (let r = 0; r < 4; r++) {
+        const lt = localTabs[r];
+        const img = new Int32Array(ss);
+        for (let k = 0; k < ss; k++) {
+          const li = lt[k];
+          const ly = (li / s) | 0;
+          const lx = li % s;
+          img[k] = ly * W + lx;
+        }
+        tabs[r] = img;
+      }
+      const H0 = new Uint32Array(N), H1 = new Uint32Array(N),
+            H2 = new Uint32Array(N), H3 = new Uint32Array(N);
+      const posGroup = new Int32Array(N).fill(-1);
+      const posCanRot = new Uint8Array(N);
+
+      // 常量块（块内值全相等）减最小值后全为 0，哈希可预算
+      let constHash = FNV_OFFSET;
+      for (let k = 0; k < ss; k++) constHash = fnvStep(constHash, 0);
+      constHash = hashKey(constHash);
+
+      // 开放寻址哈希表：负载因子 <= 0.5
+      let cap = 1;
+      while (cap < nx * ny * 2) cap <<= 1;
+      const slotMask = cap - 1;
+      const slotHash = new Uint32Array(cap).fill(EMPTY);
+      const slotGroup = new Int32Array(cap).fill(-1);
+
+      let groupCount = 0;
+      const groupMin = new Uint16Array(nx * ny);
+      const groupMax = new Uint16Array(nx * ny);
+      const groupSize = new Uint32Array(nx * ny);
+      const groupFirst = new Int32Array(nx * ny);
+
+      // 逐值复核用的块缓存（FIFO，上限按字节数控制）
+      const exemplarCache = new Map();
+      let exemplarBytes = 0;
+      const EXEMPLAR_BYTE_BUDGET = 16 * 1024 * 1024;
+      const scratchA = new Uint16Array(ss);
+      const scratchB = new Uint16Array(ss);
+
+      function extractCanon(p, rot, out) {
+        const base = p;
+        const tab = tabs[rot];
+        for (let k = 0; k < ss; k++) out[k] = pixels[base + tab[k]];
+      }
+
+      function lexLess(a, b) {
+        for (let k = 0; k < ss; k++) {
+          if (a[k] !== b[k]) return a[k] < b[k];
+        }
+        return false;
+      }
+
+      function getExemplar(g) {
+        let ex = exemplarCache.get(g);
+        if (ex) return ex;
+        const fp = groupFirst[g];
+        const data = new Uint16Array(ss);
+        extractCanon(fp, posCanRot[fp], data);
+        ex = { mn: winMin[fp], data: data };
+        exemplarCache.set(g, ex);
+        exemplarBytes += data.byteLength;
+        while (exemplarBytes > EXEMPLAR_BYTE_BUDGET && exemplarCache.size > 1) {
+          const oldest = exemplarCache.keys().next().value;
+          const old = exemplarCache.get(oldest);
+          exemplarBytes -= old.data.byteLength;
+          exemplarCache.delete(oldest);
+        }
+        return ex;
+      }
+
+      // 精确复核：候选块与组代表块减各自最小值后逐值相等
+      function verify(g, p, mn, mx, canRot) {
+        const gmin = groupMin[g], gmax = groupMax[g];
+        if (gmin === gmax) {
+          return mn === mx && mn === gmin;
+        }
+        if (mn === mx) return false;
+        const ex = getExemplar(g);
+        extractCanon(p, canRot, scratchA);
+        const exd = ex.data;
+        const exmn = ex.mn;
+        for (let k = 0; k < ss; k++) {
+          if ((scratchA[k] - mn) !== (exd[k] - exmn)) return false;
+        }
+        return true;
+      }
+
+      const tieScratch = new Uint16Array(ss);
+      for (let y = 0; y < ny; y++) {
+        const row = y * W;
+        for (let x = 0; x < nx; x++) {
+          const p = row + x;
+          if (invPrefix) {
+            const bad = invPrefix[(y + s) * (W + 1) + (x + s)] -
+              invPrefix[y * (W + 1) + (x + s)] -
+              invPrefix[(y + s) * (W + 1) + x] +
+              invPrefix[y * (W + 1) + x];
+            if (bad > 0) continue;
+          }
+          validBlocks++;
+          const mn = winMin[p], mx = winMax[p];
+          let canRot = 0;
+          let h;
+          if (mn === mx) {
+            h = constHash;
+            H0[p] = h; H1[p] = h; H2[p] = h; H3[p] = h;
+          } else {
+            let h0 = FNV_OFFSET, h1 = FNV_OFFSET, h2 = FNV_OFFSET, h3 = FNV_OFFSET;
+            const t01 = tabs[0], t11 = tabs[1], t21 = tabs[2], t31 = tabs[3];
+            const base = p;
+            for (let k = 0; k < ss; k++) {
+              const v0 = pixels[base + t01[k]] - mn;
+              const v1 = pixels[base + t11[k]] - mn;
+              const v2 = pixels[base + t21[k]] - mn;
+              const v3 = pixels[base + t31[k]] - mn;
+              h0 = fnvStep(h0, v0);
+              h1 = fnvStep(h1, v1);
+              h2 = fnvStep(h2, v2);
+              h3 = fnvStep(h3, v3);
+            }
+            h0 = hashKey(h0); h1 = hashKey(h1); h2 = hashKey(h2); h3 = hashKey(h3);
+            H0[p] = h0; H1[p] = h1; H2[p] = h2; H3[p] = h3;
+            // 规范旋转取最小哈希；哈希并列时退化为逐值字典序（极少发生）
+            let best = h0;
+            canRot = 0;
+            if (h1 < best) { best = h1; canRot = 1; }
+            if (h2 < best) { best = h2; canRot = 2; }
+            if (h3 < best) { best = h3; canRot = 3; }
+            const ties = [];
+            if (h0 === best) ties.push(0);
+            if (h1 === best) ties.push(1);
+            if (h2 === best) ties.push(2);
+            if (h3 === best) ties.push(3);
+            if (ties.length > 1) {
+              extractCanon(p, ties[0], scratchA);
+              let bestRot = ties[0];
+              for (let ti = 1; ti < ties.length; ti++) {
+                extractCanon(p, ties[ti], tieScratch);
+                if (lexLess(tieScratch, scratchA)) {
+                  scratchA.set(tieScratch);
+                  bestRot = ties[ti];
+                }
+              }
+              canRot = bestRot;
+            }
+            h = best;
+          }
+          posCanRot[p] = canRot;
+
+          // 沿探测序列找内容精确相等的已有组；同哈希不同内容会落到后续槽位
+          let idx = h & slotMask;
+          let assigned = -1;
+          while (slotHash[idx] !== EMPTY) {
+            if (slotHash[idx] === h) {
+              const g = slotGroup[idx];
+              if (verify(g, p, mn, mx, canRot)) { assigned = g; break; }
+            }
+            idx = (idx + 1) & slotMask;
+          }
+          if (assigned < 0) {
+            const g = groupCount++;
+            slotHash[idx] = h;
+            slotGroup[idx] = g;
+            groupMin[g] = mn;
+            groupMax[g] = mx;
+            groupSize[g] = 1;
+            groupFirst[g] = p;
+            assigned = g;
+          } else {
+            groupSize[assigned]++;
+          }
+          posGroup[p] = assigned;
+        }
+        if ((y & 15) === 0) {
+          onProgress('index', 0.35 + 0.55 * (y / ny));
+          if (shouldCancel()) throw new CancelledError();
+        }
+      }
+
+      // ---------- 4. 汇总 ----------
+      onProgress('finalize', 0.94);
+      let dupGroups = 0;
+      let dupMembers = 0;
+      for (let g = 0; g < groupCount; g++) {
+        if (groupSize[g] >= 2) {
+          dupGroups++;
+          dupMembers += groupSize[g];
+        }
+      }
+
+      Object.assign(this, {
+        width: W, height: H, size: s, mask: mask,
+        pixels: pixels,
+        nx: nx, ny: ny,
+        winMin: winMin, winMax: winMax,
+        tabs: tabs,
+        H: [H0, H1, H2, H3],
+        posGroup: posGroup,
+        posCanRot: posCanRot,
+        groupMin: groupMin, groupMax: groupMax,
+        groupSize: groupSize, groupFirst: groupFirst,
+        groupCount: groupCount,
+        validBlocks: validBlocks,
+        dupGroups: dupGroups,
+        dupMembers: dupMembers,
+        memberCache: new Map(),
+        dupSorted: null,
+        scratchA: new Uint16Array(ss),
+        scratchB: new Uint16Array(ss),
+        exemplarCache: exemplarCache,
+      });
+      this._scratchBuild = scratchA;
+      const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      this.buildMs = t1 - t0;
+      onProgress('done', 1);
+      return this;
+    }
+
+    stats() {
+      return {
+        width: this.width,
+        height: this.height,
+        size: this.size,
+        candidateBlocks: this.nx * this.ny,
+        validBlocks: this.validBlocks,
+        groupCount: this.groupCount,
+        dupGroups: this.dupGroups,
+        dupMembers: this.dupMembers,
+        singletonGroups: this.groupCount - this.dupGroups,
+        buildMs: Math.round(this.buildMs),
+        hasMask: !!this.mask,
+      };
+    }
+
+    /** 块位置是否合法且有效（未被掩膜剔除） */
+    isValidPos(x, y) {
+      if (x < 0 || y < 0 || x >= this.nx || y >= this.ny) return false;
+      return this.posGroup[y * this.width + x] >= 0;
+    }
+
+    _dupGroupOrder() {
+      if (this.dupSorted) return this.dupSorted;
+      const ids = new Int32Array(this.dupGroups);
+      let k = 0;
+      for (let g = 0; g < this.groupCount; g++) {
+        if (this.groupSize[g] >= 2) ids[k++] = g;
+      }
+      const size = this.groupSize;
+      Array.prototype.sort.call(ids, function (a, b) {
+        const d = size[b] - size[a];
+        return d !== 0 ? d : a - b;
+      });
+      this.dupSorted = ids;
+      return ids;
+    }
+
+    /** 总览：成员数 >=2 的组按成员数降序分页 */
+    overview(offset, limit) {
+      offset = Math.max(0, offset | 0);
+      limit = Math.max(1, limit | 0);
+      const ids = this._dupGroupOrder();
+      offset = Math.min(offset, ids.length);
+      const end = Math.min(ids.length, offset + limit);
+      const rows = new Array(Math.max(0, end - offset));
+      for (let i = offset; i < end; i++) {
+        const g = ids[i];
+        const p = this.groupFirst[g];
+        rows[i - offset] = {
+          groupId: g,
+          size: this.groupSize[g],
+          firstX: p % this.width,
+          firstY: (p / this.width) | 0,
+          min: this.groupMin[g],
+          max: this.groupMax[g],
+        };
+      }
+      return { rows: rows, total: ids.length, offset: offset, limit: limit };
+    }
+
+    _membersOf(g) {
+      let members = this.memberCache.get(g);
+      if (members) return members;
+      members = new Int32Array(this.groupSize[g]);
+      const pg = this.posGroup;
+      let k = 0;
+      for (let p = 0; p < pg.length; p++) {
+        if (pg[p] === g) members[k++] = p;
+      }
+      this.memberCache.set(g, members);
+      return members;
+    }
+
+    /**
+     * 查询一个块：列出同组中与它不重叠（刚好共边也算不重叠）的成员，
+     * 以及每个成员可对齐的全部顺时针旋转角度与亮度差（min(本块)-min(成员)）。
+     */
+    query(x, y, offset, limit) {
+      const W = this.width, s = this.size;
+      offset = Math.max(0, (offset | 0) || 0);
+      limit = Math.max(1, (limit | 0) || 200);
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
+          x >= this.nx || y >= this.ny) {
+        return { ok: false, reason: '坐标超出可选范围（0..' + (this.nx - 1) +
+          ', 0..' + (this.ny - 1) + '）' };
+      }
+      const p = y * W + x;
+      const g = this.posGroup[p];
+      if (g < 0) {
+        return { ok: true, invalid: true, x: x, y: y, size: s,
+          reason: '该块覆盖了无效像素，未参与索引' };
+      }
+      const members = this._membersOf(g);
+      const mnP = this.winMin[p], mxP = this.winMax[p];
+      const H = this.H;
+      const tabs = this.tabs;
+      const pixels = this.pixels;
+      const ss = s * s;
+      const sa = this.scratchA, sb = this.scratchB;
+      const baseP = p;
+
+      const all = [];
+      let overlapCount = 0;
+      for (let i = 0; i < members.length; i++) {
+        const q = members[i];
+        const qx = q % W, qy = (q / W) | 0;
+        const dx = Math.abs(qx - x), dy = Math.abs(qy - y);
+        if (dx < s && dy < s) { overlapCount++; continue; } // 含自身；共边 dx|dy==s 放行
+        const mnQ = this.winMin[q];
+        const baseQ = q;
+        const tab0 = tabs[0];
+        const rotations = [];
+        for (let r = 0; r < 4; r++) {
+          if (H[r][p] !== H[0][q]) continue; // 哈希线索不符，必然不相等
+          // 哈希相符仍逐值精确复核，杜绝碰撞误报
+          const tab = tabs[r];
+          let equal = true;
+          for (let k = 0; k < ss; k++) {
+            sa[k] = pixels[baseP + tab[k]];
+            sb[k] = pixels[baseQ + tab0[k]];
+          }
+          for (let k = 0; k < ss; k++) {
+            if ((sa[k] - mnP) !== (sb[k] - mnQ)) { equal = false; break; }
+          }
+          if (equal) {
+            rotations.push({ rotation: r * 90, delta: mnP - mnQ, memberMin: mnQ, selfMin: mnP });
+          }
+        }
+        all.push({ x: qx, y: qy, rotations: rotations });
+      }
+      all.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+
+      const end = Math.min(all.length, offset + limit);
+      const page = new Array(end - offset);
+      for (let i = offset; i < end; i++) page[i - offset] = all[i];
+      return {
+        ok: true,
+        invalid: false,
+        x: x, y: y, size: s,
+        groupId: g,
+        groupSize: this.groupSize[g],
+        overlapCount: overlapCount,
+        totalMatches: all.length,
+        offset: offset, limit: limit,
+        min: mnP, max: mxP,
+        matches: page,
+      };
+    }
+
+    /**
+     * 导出：每个组只列一次，每个成员坐标只出现一次。
+     * 生成器分块产出字符串，避免一次性拼接超大文本。
+     */
+    *exportChunks(opts) {
+      opts = opts || {};
+      const includeSingletons = !!opts.includeSingletons;
+      const format = opts.format === 'csv' ? 'csv' : 'txt';
+      const W = this.width;
+      const ids = includeSingletons
+        ? (function (idx) {
+            const a = new Int32Array(idx.groupCount);
+            for (let g = 0; g < idx.groupCount; g++) a[g] = g;
+            const size = idx.groupSize;
+            Array.prototype.sort.call(a, function (u, v) {
+              const d = size[v] - size[u];
+              return d !== 0 ? d : u - v;
+            });
+            return a;
+          })(this)
+        : this._dupGroupOrder();
+
+      if (format === 'csv') {
+        yield 'group_id,members,x,y,block_min,block_max\n';
+        const buf = [];
+        for (let i = 0; i < ids.length; i++) {
+          const g = ids[i];
+          const members = this._membersOf(g);
+          const n = this.groupSize[g];
+          for (let k = 0; k < members.length; k++) {
+            const p = members[k];
+            buf.push(g + ',' + n + ',' + (p % W) + ',' + ((p / W) | 0) + ',' +
+              this.groupMin[g] + ',' + this.groupMax[g] + '\n');
+            if (buf.length >= 4096) { yield buf.join(''); buf.length = 0; }
+          }
+        }
+        if (buf.length) yield buf.join('');
+        return;
+      }
+
+      yield '# 重复图块分组导出\n' +
+        '# 图像尺寸: ' + this.width + 'x' + this.height + '\n' +
+        '# 方块边长: ' + this.size + '\n' +
+        '# 有效候选块: ' + this.validBlocks + '\n' +
+        '# 导出组数: ' + ids.length +
+        (includeSingletons ? '（含单成员组）' : '（仅成员数 >= 2）') + '\n' +
+        '# 坐标为块左上角像素，亮度差比较基准为块内最小值\n\n';
+      const buf = [];
+      for (let i = 0; i < ids.length; i++) {
+        const g = ids[i];
+        const members = this._membersOf(g);
+        buf.push('[组 ' + g + '] 成员数=' + this.groupSize[g] +
+          ' 块内最小值=' + this.groupMin[g] + ' 最大值=' + this.groupMax[g] + '\n');
+        for (let k = 0; k < members.length; k++) {
+          const p = members[k];
+          buf.push('(' + (p % W) + ', ' + ((p / W) | 0) + ')\n');
+          if (buf.length >= 4096) { yield buf.join(''); buf.length = 0; }
+        }
+        buf.push('\n');
+      }
+      if (buf.length) yield buf.join('');
+    }
+
+    dispose() {
+      this.disposed = true;
+      const keys = ['winMin', 'winMax', 'H', 'posGroup', 'posCanRot', 'groupMin',
+        'groupMax', 'groupSize', 'groupFirst', 'memberCache', 'dupSorted',
+        'scratchA', 'scratchB', 'exemplarCache', 'tabs', '_hMin', '_hMax',
+        '_scratchBuild', 'pixels', 'mask'];
+      for (const k of keys) this[k] = null;
+    }
+  }
+
+  const API = {
+    MAX_SIDE: MAX_SIDE,
+    MIN_SIZE: MIN_SIZE,
+    MAX_SIZE: MAX_SIZE,
+    PGMError: PGMError,
+    CancelledError: CancelledError,
+    parsePGM: parsePGM,
+    parseMask: parseMask,
+    TileIndex: TileIndex,
+    buildRotationTables: buildRotationTables,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  if (global) global.TileEngine = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+})();
+</script>
+<script>/*
+ * 主界面逻辑：PGM 载入、Worker 通信、画布渲染与交互、查询/总览/导出。
+ * 索引版本 token 由 worker 单调发放；任何边长或掩膜变更都会令 token 失效，
+ * 查询与导出在重新索引前一律拒绝，杜绝新旧分组混用。
+ */
+(function () {
+  'use strict';
+
+  const $ = function (id) { return document.getElementById(id); };
+  const els = {
+    fileInput: $('fileInput'), maskInput: $('maskInput'),
+    fileName: $('fileName'), maskName: $('maskName'),
+    sizeInput: $('sizeInput'), buildBtn: $('buildBtn'), cancelBtn: $('cancelBtn'),
+    themeToggle: $('themeToggle'),
+    progressWrap: $('progressWrap'), progressFill: $('progressFill'),
+    progressLabel: $('progressLabel'), statusText: $('statusText'),
+    staleBanner: $('staleBanner'), rebuildBtn: $('rebuildBtn'),
+    errorBanner: $('errorBanner'), errorText: $('errorText'), dismissError: $('dismissError'),
+    canvas: $('viewCanvas'), zoomOut: $('zoomOut'), zoomIn: $('zoomIn'),
+    zoomReset: $('zoomReset'), zoomLabel: $('zoomLabel'),
+    coordX: $('coordX'), coordY: $('coordY'), jumpBtn: $('jumpBtn'),
+    tileValid: $('tileValid'), tileGroups: $('tileGroups'),
+    tileDup: $('tileDup'), tileMembers: $('tileMembers'),
+    tabBtns: document.querySelectorAll('.tabs button'),
+    tabPanes: document.querySelectorAll('.tabpane'),
+    ovTableBody: $('ovTableBody'), ovTotal: $('ovTotal'),
+    ovPrev: $('ovPrev'), ovNext: $('ovNext'), ovRange: $('ovRange'), ovPager: $('ovPager'),
+    detailEmpty: $('detailEmpty'), detailBody: $('detailBody'),
+    detailTitle: $('detailTitle'), detailMeta: $('detailMeta'),
+    matchList: $('matchList'), matchPager: $('matchPager'),
+    matchPrev: $('matchPrev'), matchNext: $('matchNext'), matchRange: $('matchRange'),
+    exportFmt: $('exportFmt'), exportSingles: $('exportSingles'),
+    exportRun: $('exportRun'), exportCopy: $('exportCopy'),
+    exportPreview: $('exportPreview'), exportStatus: $('exportStatus'),
+    toast: $('toast'),
+  };
+
+  const PAGE_OVERVIEW = 25;
+  const PAGE_MATCH = 40;
+
+  const state = {
+    image: null,          // parsePGM 结果
+    maskPixels: null,     // Uint8Array 或 null
+    maskName: '',
+    token: 0,
+    stats: null,
+    selected: null,       // {x, y}
+    hover: null,
+    zoom: 1,
+    ovOffset: 0,
+    ovRows: [],
+    ovTotal: 0,
+    matchOffset: 0,
+    matchTotal: 0,
+    lastQuery: null,
+    dirty: false,
+    building: false,
+    exportSeq: 0,
+  };
+
+  let worker = null;
+  let reqSeq = 0;
+  const pending = new Map();
+
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { els.toast.classList.remove('show'); }, 2200);
+  }
+
+  function showError(msg) {
+    els.errorText.textContent = msg;
+    els.errorBanner.hidden = false;
+  }
+  function clearError() { els.errorBanner.hidden = true; }
+
+  // ---------------- Worker ----------------
+  function ensureWorker() {
+    if (worker) return worker;
+    worker = new Worker('worker.js');
+    worker.onmessage = function (ev) {
+      const m = ev.data;
+      if (m.type === 'progress') {
+        const phaseName = {
+          validity: '统计有效像素', sliding: '滑窗极值',
+          index: '建立旋转索引', finalize: '汇总分组', done: '完成',
+        }[m.phase] || m.phase;
+        els.progressFill.style.width = Math.round(m.frac * 100) + '%';
+        els.progressLabel.textContent = phaseName + ' · ' + Math.round(m.frac * 100) + '%';
+        return;
+      }
+      if (m.type === 'built') {
+        finishBuild(m);
+        return;
+      }
+      if (m.type === 'cancelled') {
+        state.building = false;
+        els.statusText.textContent = '索引已取消';
+        setBuildButtons();
+        return;
+      }
+      if (m.type === 'error') {
+        if (m.reqId && pending.has(m.reqId)) {
+          pending.get(m.reqId).reject(new Error(m.message));
+          pending.delete(m.reqId);
+        } else {
+          state.building = false;
+          setBuildButtons();
+          showError(m.message);
+        }
+        return;
+      }
+      if (m.type === 'stale') {
+        const p = pending.get(m.reqId);
+        if (p) { p.reject(new Error(m.message)); pending.delete(m.reqId); }
+        markDirty();
+        return;
+      }
+      if (m.type === 'export-chunk' || m.type === 'export-done') {
+        const p = pending.get('export-' + m.reqId);
+        if (!p) return;
+        if (m.type === 'export-chunk') {
+          p.chunks.push(m.text);
+        } else {
+          if (m.text) p.chunks.push(m.text);
+          pending.delete('export-' + m.reqId);
+          p.resolve(p.chunks.join(''));
+        }
+        return;
+      }      if (m.type === 'result') {
+        const p = pending.get(m.reqId);
+        if (p) { p.resolve(m.result); pending.delete(m.reqId); }
+      }
+    };
+    worker.onerror = function (e) {
+      showError('Worker 错误: ' + (e.message || '未知错误'));
+    };
+    return worker;
+  }
+
+  function send(msg) {
+    const reqId = ++reqSeq;
+    return new Promise(function (resolve, reject) {
+      pending.set(reqId, { resolve: resolve, reject: reject });
+      ensureWorker().postMessage(Object.assign({ reqId: reqId, token: state.token }, msg));
+    });
+  }
+
+  // ---------------- 文件载入 ----------------
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onload = function () { resolve(new Uint8Array(fr.result)); };
+      fr.onerror = function () { reject(new Error('文件读取失败: ' + file.name)); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  els.fileInput.addEventListener('change', async function (e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    clearError();
+    try {
+      const bytes = await readFile(file);
+      const img = self.TileEngine.parsePGM(bytes, '主图');
+      state.image = img;
+      els.fileName.textContent = file.name + ' · ' + img.width + '×' + img.height +
+        ' · ' + (img.bytesPerSample * 8) + '位';
+      state.maskPixels = null;
+      els.maskName.textContent = '未选择';
+      els.maskInput.value = '';
+      markDirty();
+      renderImage();
+      autoBuild();
+    } catch (err) {
+      showError(err.message);
+    }
+  });
+
+  els.maskInput.addEventListener('change', async function (e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (!state.image) { showError('请先载入主图'); return; }
+    clearError();
+    try {
+      const bytes = await readFile(file);
+      const mask = self.TileEngine.parseMask(bytes, state.image.width, state.image.height);
+      state.maskPixels = mask;
+      state.maskName = file.name;
+      els.maskName.textContent = file.name;
+      markDirty();
+      renderImage();
+      autoBuild();
+    } catch (err) {
+      state.maskPixels = null;
+      els.maskName.textContent = '未选择';
+      showError(err.message);
+    }
+  });
+
+  els.sizeInput.addEventListener('change', function () {
+    let v = parseInt(els.sizeInput.value, 10);
+    if (!Number.isFinite(v)) v = 8;
+    v = Math.max(self.TileEngine.MIN_SIZE, Math.min(self.TileEngine.MAX_SIZE, v));
+    els.sizeInput.value = v;
+    if (state.image) { markDirty(); autoBuild(); }
+  });
+
+  function markDirty() {
+    state.dirty = true;
+    state.token = 0;
+    state.stats = null;
+    state.selected = null;
+    state.ovRows = [];
+    state.matchTotal = 0;
+    els.staleBanner.hidden = false;
+    resetTiles();
+    renderOverviewEmpty('参数已变更，等待重新索引');
+    renderDetailEmpty('参数已变更，请先重新建立索引');
+    els.exportPreview.value = '';
+    drawOverlay();
+  }
+
+  function autoBuild() {
+    if (state.image) els.buildBtn.click();
+  }
+
+  // ---------------- 索引构建 ----------------
+  els.buildBtn.addEventListener('click', function () {
+    if (!state.image) { showError('请先载入 PGM 主图'); return; }
+    clearError();
+    state.dirty = false;
+    state.building = true;
+    setBuildButtons();
+    els.progressWrap.hidden = false;
+    els.progressFill.style.width = '2%';
+    els.progressLabel.textContent = '开始索引…';
+    els.statusText.textContent = '索引中…';
+    ensureWorker().postMessage({
+      type: 'build',
+      width: state.image.width,
+      height: state.image.height,
+      size: parseInt(els.sizeInput.value, 10),
+      pixels: state.image.pixels,
+      mask: state.maskPixels,
+    });
+  });
+
+  els.cancelBtn.addEventListener('click', function () {
+    if (!state.building) return;
+    ensureWorker().postMessage({ type: 'cancel' });
+    state.building = false;
+    setBuildButtons();
+    els.statusText.textContent = '正在取消…';
+    els.progressLabel.textContent = '取消中';
+  });
+
+  function setBuildButtons() {
+    els.buildBtn.disabled = state.building;
+    els.cancelBtn.hidden = !state.building;
+    els.buildBtn.hidden = state.building;
+  }
+
+  function finishBuild(m) {
+    state.building = false;
+    state.dirty = false;
+    state.token = m.token;
+    state.stats = m.stats;
+    state.ovOffset = 0;
+    state.matchOffset = 0;
+    state.selected = null;
+    els.staleBanner.hidden = true;
+    els.progressFill.style.width = '100%';
+    els.progressLabel.textContent = '完成 · 耗时 ' + m.stats.buildMs + ' ms';
+    els.statusText.textContent = '索引就绪 · ' + m.stats.buildMs + ' ms';
+    setBuildButtons();
+    fillTiles(m.stats);
+    loadOverview();
+    renderDetailEmpty('在图上点击任意图块，或从总览中选择一个组');
+    drawOverlay();
+  }
+
+  els.rebuildBtn.addEventListener('click', function () { els.buildBtn.click(); });
+
+  function resetTiles() {
+    els.tileValid.textContent = '–';
+    els.tileGroups.textContent = '–';
+    els.tileDup.textContent = '–';
+    els.tileMembers.textContent = '–';
+  }
+  function fillTiles(s) {
+    els.tileValid.textContent = s.validBlocks.toLocaleString();
+    els.tileGroups.textContent = s.groupCount.toLocaleString();
+    els.tileDup.textContent = s.dupGroups.toLocaleString();
+    els.tileMembers.textContent = s.dupMembers.toLocaleString();
+  }
+
+  // ---------------- 画布渲染 ----------------
+  const ctx = els.canvas.getContext('2d');
+  let baseImageData = null;
+
+  function renderImage() {
+    const img = state.image;
+    if (!img) return;
+    const W = img.width, H = img.height;
+    els.canvas.width = W;
+    els.canvas.height = H;
+    const id = ctx.createImageData(W, H);
+    const px = img.pixels;
+    let lo = px[0], hi = px[0];
+    for (let i = 1; i < px.length; i++) {
+      if (px[i] < lo) lo = px[i];
+      if (px[i] > hi) hi = px[i];
+    }
+    const span = Math.max(1, hi - lo);
+    const d = id.data;
+    for (let i = 0; i < px.length; i++) {
+      const g = Math.round(((px[i] - lo) / span) * 255);
+      d[i * 4] = g; d[i * 4 + 1] = g; d[i * 4 + 2] = g; d[i * 4 + 3] = 255;
+    }
+    baseImageData = id;
+    applyZoom();
+    drawOverlay();
+  }
+
+  function applyZoom() {
+    if (!state.image) return;
+    const z = state.zoom;
+    els.zoomLabel.textContent = z + '×';
+    els.canvas.style.width = Math.round(state.image.width * z) + 'px';
+    els.canvas.style.height = Math.round(state.image.height * z) + 'px';
+  }
+
+  function drawOverlay() {
+    if (!baseImageData) return;
+    const img = state.image;
+    const W = img.width, H = img.height;
+    ctx.putImageData(baseImageData, 0, 0);
+
+    // 掩膜：无效像素叠青色斜纹感（半透明覆盖）
+    if (state.maskPixels) {
+      ctx.fillStyle = 'rgba(21,168,148,0.28)';
+      const m = state.maskPixels;
+      ctx.beginPath();
+      for (let i = 0; i < m.length; i++) {
+        if (!m[i]) ctx.rect(i % W, (i / W) | 0, 1, 1);
+      }
+      ctx.fill();
+    }
+
+    const s = parseInt(els.sizeInput.value, 10) || 8;
+    const sel = state.selected;
+
+    // 选中块：蓝色
+    if (sel) {
+      strokeRect(sel.x, sel.y, s, getCss('--accent'), 2);
+    }
+    // 悬停候选块：细线
+    if (state.hover && (!sel || state.hover.x !== sel.x || state.hover.y !== sel.y)) {
+      strokeRect(state.hover.x, state.hover.y, s, getCss('--fg-3'), 1);
+    }
+  }
+
+  function strokeRect(x, y, s, color, lw) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+    ctx.restore();
+  }
+
+  function getCss(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function highlightMatches(matches) {
+    drawOverlay();
+    const s = parseInt(els.sizeInput.value, 10) || 8;
+    ctx.save();
+    ctx.strokeStyle = getCss('--match');
+    ctx.lineWidth = 1.5;
+    for (const m of matches) {
+      ctx.strokeRect(m.x + 0.5, m.y + 0.5, s - 1, s - 1);
+    }
+    ctx.restore();
+  }
+
+  els.zoomIn.addEventListener('click', function () { setZoom(state.zoom * 1.5); });
+  els.zoomOut.addEventListener('click', function () { setZoom(state.zoom / 1.5); });
+  els.zoomReset.addEventListener('click', function () { setZoom(1); });
+  function setZoom(z) {
+    state.zoom = Math.max(1, Math.min(24, z));
+    applyZoom();
+  }
+
+  function eventToBlock(e) {
+    const rect = els.canvas.getBoundingClientRect();
+    const cssX = (e.clientX - rect.left) / rect.width * state.image.width;
+    const cssY = (e.clientY - rect.top) / rect.height * state.image.height;
+    const s = parseInt(els.sizeInput.value, 10) || 8;
+    const x = Math.max(0, Math.min(state.image.width - s, Math.floor(cssX)));
+    const y = Math.max(0, Math.min(state.image.height - s, Math.floor(cssY)));
+    return { x: x, y: y };
+  }
+
+  els.canvas.addEventListener('mousemove', function (e) {
+    if (!state.image) return;
+    state.hover = eventToBlock(e);
+    drawOverlay();
+    if (state.lastQuery) highlightMatches(state.lastQuery.matches || []);
+  });
+  els.canvas.addEventListener('mouseleave', function () {
+    state.hover = null;
+    drawOverlay();
+    if (state.lastQuery) highlightMatches(state.lastQuery.matches || []);
+  });
+  els.canvas.addEventListener('click', function (e) {
+    if (!state.image || !state.token) return;
+    const b = eventToBlock(e);
+    selectBlock(b.x, b.y);
+  });
+
+  els.jumpBtn.addEventListener('click', function () {
+    if (!state.image || !state.token) return;
+    const x = parseInt(els.coordX.value, 10);
+    const y = parseInt(els.coordY.value, 10);
+    if (Number.isFinite(x) && Number.isFinite(y)) selectBlock(x, y);
+  });
+
+  async function selectBlock(x, y) {
+    state.selected = { x: x, y: y };
+    state.matchOffset = 0;
+    els.coordX.value = x;
+    els.coordY.value = y;
+    switchTab('detail');
+    drawOverlay();
+    await runQuery(x, y, 0);
+  }
+
+  // ---------------- 查询 ----------------
+  async function runQuery(x, y, offset) {
+    if (!state.token) { markDirty(); return; }
+    try {
+      const r = await send({ type: 'query', x: x, y: y, offset: offset, limit: PAGE_MATCH });
+      if (state.selected && state.selected.x === x && state.selected.y === y) {
+        state.lastQuery = r;
+        state.matchTotal = r.totalMatches || 0;
+        state.matchOffset = offset;
+        renderDetail(r);
+        highlightMatches(r.matches || []);
+      }
+    } catch (err) {
+      showError(err.message);
+      markDirty();
+    }
+  }
+
+  function renderDetailEmpty(msg) {
+    els.detailEmpty.hidden = false;
+    els.detailBody.hidden = true;
+    els.detailEmpty.textContent = msg;
+    els.matchPager.hidden = true;
+  }
+
+  function renderDetail(r) {
+    els.detailEmpty.hidden = true;
+    els.detailBody.hidden = false;
+    if (r.invalid) {
+      renderDetailEmpty('该块覆盖了无效像素，未参与索引（坐标 ' + r.x + ', ' + r.y + '）');
+      return;
+    }
+    els.detailTitle.textContent = '块 (' + r.x + ', ' + r.y + ') · 组 #' + r.groupId;
+    els.detailMeta.innerHTML =
+      metaHtml('组内成员', r.groupSize) +
+      metaHtml('块内最小/最大', r.min + ' / ' + r.max) +
+      metaHtml('不重叠匹配', r.totalMatches) +
+      metaHtml('重叠已排除', r.overlapCount);
+
+    if (!r.totalMatches) {
+      els.matchList.innerHTML = '<div class="empty-note">同组其余成员都与该块窗口重叠，<br>没有不重叠的匹配位置</div>';
+      els.matchPager.hidden = true;
+      return;
+    }
+    els.matchList.innerHTML = '';
+    for (const m of r.matches) {
+      const card = document.createElement('div');
+      card.className = 'match-card';
+      const badges = m.rotations.map(function (rr) {
+        return '<span class="rot-badge">' + rr.rotation + '°</span>';
+      }).join('');
+      const deltas = m.rotations.map(function (rr) {
+        const cls = rr.delta === 0 ? '' : (rr.delta < 0 ? 'neg' : 'pos');
+        return '<span class="delta ' + cls + '">Δ=' + formatSigned(rr.delta) + '</span>';
+      }).join(' ');
+      card.innerHTML =
+        '<div class="top"><span class="coord">(' + m.x + ', ' + m.y + ')</span>' +
+        '<span class="rot-badges">' + badges + '</span></div>' +
+        '<div class="top"><span class="delta">顺时针旋转对齐</span>' + deltas + '</div>';
+      card.addEventListener('click', function () {
+        selectBlock(m.x, m.y);
+      });
+      els.matchList.appendChild(card);
+    }
+    renderPager(els.matchPager, els.matchPrev, els.matchNext, els.matchRange,
+      state.matchOffset, PAGE_MATCH, r.totalMatches, function (next) {
+        state.matchOffset = next;
+        runQuery(r.x, r.y, next);
+      });
+  }
+
+  function metaHtml(k, v) {
+    return '<div class="meta-item"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  }
+  function formatSigned(v) { return (v > 0 ? '+' : '') + v; }
+
+  // ---------------- 总览 ----------------
+  async function loadOverview() {
+    if (!state.token) return;
+    try {
+      const r = await send({ type: 'overview', offset: state.ovOffset, limit: PAGE_OVERVIEW });
+      state.ovRows = r.rows;
+      state.ovTotal = r.total;
+      renderOverview(r);
+    } catch (err) {
+      showError(err.message);
+    }
+  }
+
+  function renderOverviewEmpty(msg) {
+    els.ovTableBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--fg-3)">' +
+      msg + '</td></tr>';
+    els.ovTotal.textContent = '0';
+    els.ovRange.textContent = '–';
+    els.ovPrev.disabled = true;
+    els.ovNext.disabled = true;
+    els.ovPager.hidden = true;
+  }
+
+  function renderOverview(r) {
+    els.ovTotal.textContent = r.total.toLocaleString();
+    els.ovTableBody.innerHTML = '';
+    if (!r.rows.length) {
+      renderOverviewEmpty('没有成员数 ≥ 2 的重复组');
+      return;
+    }
+    const maxSize = r.rows[0].size;
+    for (const row of r.rows) {
+      const tr = document.createElement('tr');
+      if (state.selected && state.lastQuery && state.lastQuery.groupId === row.groupId) {
+        tr.className = 'selected';
+      }
+      const w = Math.max(3, Math.round((row.size / maxSize) * 70));
+      tr.innerHTML =
+        '<td>#' + row.groupId + '</td>' +
+        '<td><span class="size-bar" style="width:' + w + 'px"></span>' + row.size + '</td>' +
+        '<td>(' + row.firstX + ', ' + row.firstY + ')</td>' +
+        '<td>' + row.min + '…' + row.max + '</td>';
+      tr.addEventListener('click', function () {
+        selectBlock(row.firstX, row.firstY);
+      });
+      els.ovTableBody.appendChild(tr);
+    }
+    renderPager(els.ovPager, els.ovPrev, els.ovNext, els.ovRange,
+      r.offset, PAGE_OVERVIEW, r.total, function (next) {
+        state.ovOffset = next;
+        loadOverview();
+      });
+  }
+
+  function renderPager(wrap, prev, next, rangeEl, offset, limit, total, onPage) {
+    wrap.hidden = false;
+    const start = total === 0 ? 0 : offset + 1;
+    const end = Math.min(total, offset + limit);
+    rangeEl.textContent = start + '–' + end + ' / ' + total;
+    prev.disabled = offset <= 0;
+    next.disabled = offset + limit >= total;
+    prev.onclick = function () { if (offset > 0) onPage(offset - limit); };
+    next.onclick = function () { if (offset + limit < total) onPage(offset + limit); };
+  }
+
+  // ---------------- 导出 ----------------
+  els.exportRun.addEventListener('click', async function () {
+    if (!state.token) { showError('索引已过期，请先重新建立索引'); return; }
+    const reqId = ++reqSeq;
+    state.exportSeq = reqId;
+    els.exportStatus.textContent = '正在生成导出…';
+    els.exportPreview.value = '';
+    try {
+      const text = await new Promise(function (resolve, reject) {
+        pending.set('export-' + reqId, { chunks: [], resolve: resolve, reject: reject });
+        ensureWorker().postMessage({
+          type: 'export',
+          reqId: reqId,
+          token: state.token,
+          format: els.exportFmt.value,
+          includeSingletons: els.exportSingles.checked,
+        });
+      });
+      if (state.exportSeq !== reqId) return;
+      els.exportPreview.value = text.slice(0, 200000);
+      els.exportStatus.textContent = '已生成 ' + text.length.toLocaleString() + ' 字符；预览截断到 20 万字符，复制可获得完整内容';
+      els.exportPreview.dataset.full = text;
+    } catch (err) {
+      els.exportStatus.textContent = '导出失败';
+      showError(err.message);
+    }
+  });
+
+  els.exportCopy.addEventListener('click', async function () {
+    const full = els.exportPreview.dataset.full || els.exportPreview.value;
+    if (!full) { toast('没有可复制的导出内容'); return; }
+    try {
+      await navigator.clipboard.writeText(full);
+      toast('完整导出已复制到剪贴板');
+    } catch (err) {
+      els.exportPreview.select();
+      toast('剪贴板不可用，已选中文本，请手动复制');
+    }
+  });
+
+  // ---------------- 标签页 / 主题 ----------------
+  function switchTab(name) {
+    els.tabBtns.forEach(function (b) {
+      b.classList.toggle('active', b.dataset.tab === name);
+    });
+    els.tabPanes.forEach(function (p) {
+      p.classList.toggle('active', p.id === 'tab-' + name);
+    });
+  }
+  els.tabBtns.forEach(function (b) {
+    b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+  });
+
+  els.themeToggle.addEventListener('click', function () {
+    const root = document.documentElement;
+    const cur = root.dataset.theme ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    root.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('ics-theme', root.dataset.theme); } catch (e) { /* 忽略 */ }
+    drawOverlay();
+    if (state.lastQuery) highlightMatches(state.lastQuery.matches || []);
+  });
+  try {
+    const saved = localStorage.getItem('ics-theme');
+    if (saved) document.documentElement.dataset.theme = saved;
+  } catch (e) { /* 忽略 */ }
+
+  els.dismissError.addEventListener('click', clearError);
+
+  // ---------------- 启动：尝试自动载入随包样图 ----------------
+  async function loadSample() {
+    try {
+      const res = await fetch('samples/isometric-copies.pgm');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const buf = await res.arrayBuffer();
+      const img = self.TileEngine.parsePGM(new Uint8Array(buf), '样图');
+      state.image = img;
+      els.fileName.textContent = 'isometric-copies.pgm · ' + img.width + '×' + img.height + ' · 16位';
+      renderImage();
+      els.buildBtn.click();
+    } catch (e) {
+      // file:// 等环境禁止 fetch 本地文件属正常情况，静默回退到手动上传
+      renderDetailEmpty('请通过左上角“载入 PGM”选择扫描图');
+    }
+  }
+
+  setBuildButtons();
+  renderOverviewEmpty('尚未建立索引');
+  renderDetailEmpty('载入图像并建立索引后，点击图块查看匹配');
+  loadSample();
+})();
+</script>
+</body>
+</html>
