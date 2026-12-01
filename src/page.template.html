@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>GPU 屏障风险校验台</title>
+<meta name="description" content="多队列 GPU 同步与管线屏障风险校验：图形/计算/传输三泳道、链式屏障传递、布局逐子资源核对、时间线信号量死锁检出与最少插入修补。">
+<style>
+/*__STYLES__*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="1" y="1" width="38" height="38" rx="10" fill="var(--accent-soft)" stroke="var(--accent-line)"/>
+      <path d="M9 12h22M9 20h22M9 28h22" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="14" cy="12" r="3.2" fill="var(--graphics)"/>
+      <circle cx="26" cy="20" r="3.2" fill="var(--compute)"/>
+      <circle cx="18" cy="28" r="3.2" fill="var(--transfer)"/>
+      <path d="M14 12 C 20 12, 20 20, 26 20 M26 20 C 22 20, 22 28, 18 28" fill="none" stroke="var(--critical)" stroke-width="1.8" stroke-dasharray="3 2"/>
+    </svg>
+    <div>
+      <h1>多队列 GPU 同步与管线屏障风险校验台</h1>
+      <p>图形 / 计算 / 传输三队列 · 自研校验引擎 · 不依赖 Vulkan 校验层 · 约定见 samples/barrier-hazard-cases.zip</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <select id="sample-select" aria-label="选择内置案例">
+      <option value="layout_and_raw_hazards">样例：布局与 RAW 风险（2 风险）</option>
+      <option value="valid_chained_frame">样例：合法链式帧（零风险）</option>
+      <option value="out_of_order_timeline">样例：乱序时间线等待（零风险）</option>
+      <option value="demo_violations">演示：各类非法输入大全</option>
+      <option value="demo_deadlock">演示：信号量三环死锁</option>
+      <option value="stress">压力：4000 命令 / 256 资源 / 10000 访存</option>
+      <option value="blank">空白画布</option>
+    </select>
+    <button class="btn" id="btn-sample-load" type="button">载入</button>
+    <span class="top-sep"></span>
+    <button class="btn" id="btn-import" type="button">导入 JSON</button>
+    <input type="file" id="file-input" accept=".json,application/json" hidden>
+    <button class="btn" id="btn-export" type="button">导出 JSON</button>
+    <button class="btn primary" id="btn-analyze" type="button">重新校验</button>
+    <button class="btn repair" id="btn-repair" type="button">一键修补（最少屏障）</button>
+    <span class="top-sep"></span>
+    <span class="hist-group">
+      <button class="btn icon" id="btn-undo" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销">↶</button>
+      <button class="btn icon" id="btn-redo" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做">↷</button>
+    </span>
+    <button class="btn icon" id="btn-theme" type="button" title="切换浅色/深色主题">🌓</button>
+  </div>
+</header>
+
+<section class="statbar" aria-label="规模与结果统计">
+  <div class="tile"><div class="t-label">队列</div><div class="t-value" id="stat-queues">3</div><div class="t-sub">graphics/compute/transfer</div></div>
+  <div class="tile"><div class="t-label">命令</div><div class="t-value" id="stat-cmds">–</div><div class="t-sub" id="stat-cmds-sub">上限 4000</div></div>
+  <div class="tile"><div class="t-label">资源</div><div class="t-value" id="stat-res">–</div><div class="t-sub" id="stat-res-sub">贴图子资源 ≤64/个</div></div>
+  <div class="tile"><div class="t-label">访存记录</div><div class="t-value" id="stat-acc">–</div><div class="t-sub">上限 10000</div></div>
+  <div class="tile"><div class="t-label">屏障</div><div class="t-value" id="stat-barriers">–</div><div class="t-sub">barrier 命令数</div></div>
+  <div class="tile time"><div class="t-label">分析耗时</div><div class="t-value" id="stat-time">–</div><div class="t-sub">满额目标 &lt; 1.5s</div></div>
+  <div class="tile risk" id="tile-risk"><div class="t-label">风险 / 问题</div><div class="t-value" id="stat-risk">–</div><div class="t-sub" id="stat-risk-sub">校验结果</div></div>
+</section>
+
+<main class="layout">
+  <section class="lane-panel" aria-label="多队列泳道图">
+    <div class="lane-toolbar">
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--critical)"></span>RAW/WAW/别名</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--warning)"></span>WAR/布局</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--input)"></span>输入非法</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--info)"></span>信号量环</span>
+      </div>
+      <label class="toggle"><input type="checkbox" id="chk-links" checked> 风险连线</label>
+      <label class="toggle"><input type="checkbox" id="chk-chains"> 已覆盖同步链</label>
+      <button class="btn small" id="btn-add-barrier" type="button">＋ 新增屏障</button>
+      <span class="pick-hint" id="pick-hint" hidden>点击泳道中的命令，新屏障将插入到它之前；按 Esc 取消</span>
+      <span class="spacer"></span>
+      <span class="lane-meta" id="lane-meta"></span>
+    </div>
+    <div class="lane-scroll" id="lane-scroll">
+      <div class="lane-canvas" id="lane-canvas">
+        <svg id="risk-svg" aria-hidden="true">
+          <defs>
+            <marker id="arrow-critical" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="mk-critical" d="M0,0 L10,5 L0,10 z"></path>
+            </marker>
+            <marker id="arrow-warning" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="mk-warning" d="M0,0 L10,5 L0,10 z"></path>
+            </marker>
+            <marker id="arrow-input" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="mk-input" d="M0,0 L10,5 L0,10 z"></path>
+            </marker>
+            <marker id="arrow-info" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="mk-info" d="M0,0 L10,5 L0,10 z"></path>
+            </marker>
+            <marker id="arrow-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="mk-ok" d="M0,0 L10,5 L0,10 z"></path>
+            </marker>
+          </defs>
+          <g id="link-layer"></g>
+        </svg>
+        <div class="lanes" id="lanes"></div>
+        <div class="loading-mask" id="lane-loading" hidden><span class="spinner"></span><span id="lane-loading-text">正在分析…</span></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="sidebar" aria-label="检查与编辑面板">
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="findings" type="button" role="tab">风险 <span class="tab-count" id="tab-findings-count">0</span></button>
+      <button class="tab-btn" data-tab="barrier" type="button" role="tab">屏障编辑</button>
+      <button class="tab-btn" data-tab="resources" type="button" role="tab">资源 / 信号量</button>
+      <button class="tab-btn" data-tab="report" type="button" role="tab">报告</button>
+    </nav>
+    <div class="tab-panel" data-panel="findings" id="panel-findings">
+      <div class="filter-row" id="issue-filters">
+        <button class="filter-chip active" data-filter="all" type="button">全部</button>
+        <button class="filter-chip" data-filter="risk" type="button">数据风险</button>
+        <button class="filter-chip" data-filter="input" type="button">输入非法</button>
+        <button class="filter-chip" data-filter="sem" type="button">信号量</button>
+        <button class="filter-chip" data-filter="fixable" type="button">可队内修补</button>
+      </div>
+      <div id="findings-list"></div>
+    </div>
+    <div class="tab-panel" data-panel="barrier" id="panel-barrier" hidden>
+      <div id="barrier-editor"></div>
+    </div>
+    <div class="tab-panel" data-panel="resources" id="panel-resources" hidden>
+      <div id="resources-panel"></div>
+    </div>
+    <div class="tab-panel" data-panel="report" id="panel-report" hidden>
+      <div class="report-toolbar">
+        <button class="btn small" id="btn-copy-report" type="button">复制报告 JSON</button>
+        <button class="btn small" id="btn-roundtrip" type="button">导出→导入往返校验</button>
+      </div>
+      <pre id="report-json">尚未分析。</pre>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+/*__SAMPLES__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
