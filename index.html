@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KFR1 关键帧压包工作台 · 二维骨骼姿势</title>
+  <meta name="description" content="导入二维整数骨骼姿势，按 KFR1 规范自研编解码，求字节最优关键帧分段，时间轴比对原姿与解码姿、点骨查误差、下载重开压包。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23257de0'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='15' font-weight='bold' fill='white' text-anchor='middle'%3EK1%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">KFR<span>1</span></div>
+      <div class="brand-text">
+        <h1>关键帧压包工作台</h1>
+        <p class="subtitle">KFR1 · 二维整数姿势 · 旋转原样保留 · 仅压局部平移 · 浏览器内自研编解码</p>
+      </div>
+    </div>
+    <div class="status-pills" aria-live="polite">
+      <span class="pill" id="pillSource" data-kind="muted">未载入数据</span>
+      <span class="pill" id="pillFrames" data-kind="muted">帧 —</span>
+      <span class="pill" id="pillBytes" data-kind="muted">包 — B</span>
+      <span class="pill" id="pillTime" data-kind="muted">求解 —</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ================= 左侧控制栏 ================= -->
+    <aside class="sidebar">
+      <section class="card" aria-labelledby="h-data">
+        <h2 id="h-data" class="card-title"><span class="step-no">1</span>姿势数据</h2>
+        <div class="dropzone" id="jsonDrop" tabindex="0" role="button" aria-label="导入姿势 JSON 文件，可点击或拖入">
+          <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          </div>
+          <p class="dropzone-text"><strong>点击选择</strong> 或拖入 <code>pose-key-budget.json</code></p>
+          <p class="hint">最多 1200 帧 · 48 骨 · 整数平移 ±1000000</p>
+        </div>
+        <div class="btn-row">
+          <button class="btn ghost" id="btnLoadSample" type="button">载入 samples 样例</button>
+        </div>
+        <p class="source-line" id="sourceInfo">尚未载入；页面打开后会尝试自动载入样例。</p>
+      </section>
+
+      <section class="card" aria-labelledby="h-params">
+        <h2 id="h-params" class="card-title"><span class="step-no">2</span>误差限值与锁帧</h2>
+        <label class="field">
+          <span class="field-label">世界骨点横 / 纵误差整数限值 <em>tol</em></span>
+          <input type="number" id="tolInput" min="0" max="100000000" step="1" value="1" inputmode="numeric" aria-describedby="tolHint">
+        </label>
+        <p class="hint" id="tolHint">每个原始帧、每根骨的两个方向误差都不得超过该值。</p>
+        <label class="field">
+          <span class="field-label">锁帧编号（逗号分隔，可留空）</span>
+          <input type="text" id="lockedInput" placeholder="例如：3 或 3,120,600" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="lock-quick">
+          <button class="btn tiny" id="btnClearLocks" type="button">清空锁帧</button>
+          <button class="btn tiny" id="btnLockCurrent" type="button">锁定当前帧</button>
+        </div>
+        <button class="btn primary block" id="btnCompress" type="button" disabled>重新求最小 KFR1</button>
+        <div class="progress" id="progressWrap" hidden>
+          <div class="progress-track"><div class="progress-bar" id="progressBar" style="width:0%"></div></div>
+          <p class="hint" id="progressText">正在构建分段误差画像… 0%</p>
+        </div>
+        <p class="compute-status" id="computeStatus" role="status">等待数据…</p>
+      </section>
+
+      <section class="card" aria-labelledby="h-output">
+        <h2 id="h-output" class="card-title"><span class="step-no">3</span>压包与重开</h2>
+        <dl class="stat-grid">
+          <div class="stat"><dt>KFR1 字节</dt><dd id="statBytes">—</dd></div>
+          <div class="stat"><dt>段 / 关键帧</dt><dd id="statSegs">—</dd></div>
+          <div class="stat"><dt>最大世界误差</dt><dd id="statWorst">—</dd></div>
+          <div class="stat"><dt>改参求解</dt><dd id="statMs">—</dd></div>
+        </dl>
+        <button class="btn success block" id="btnDownload" type="button" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
+          下载 .kfr1 压包
+        </button>
+        <div class="btn-row">
+          <button class="btn ghost" id="btnOpenKfr" type="button">重新打开压包</button>
+          <input type="file" id="kfrFile" accept=".kfr1,application/octet-stream,application/octet-stream" hidden>
+        </div>
+        <p class="hint">可把 <code>.kfr1</code> 拖到页面任意位置重新解析；坏包会标出字节偏移并保留当前预览。</p>
+        <div class="error-banner" id="errorBanner" hidden role="alert">
+          <div class="error-head">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            <strong id="errorTitle">压包解析失败</strong>
+          </div>
+          <p class="error-msg" id="errorMsg"></p>
+          <div class="error-actions">
+            <button class="btn tiny" id="btnDismissError" type="button">关闭提示</button>
+          </div>
+        </div>
+        <div class="notice-banner" id="noticeBanner" hidden>
+          <p id="noticeMsg"></p>
+        </div>
+      </section>
+
+      <section class="card spec-card" aria-labelledby="h-spec">
+        <h2 id="h-spec" class="card-title">KFR1 规则</h2>
+        <ul class="spec-list">
+          <li>魔数 <code>KFR1</code> · 帧数 u16LE · 骨数 u8 · 父编号 i8</li>
+          <li>旋转 u8/帧/骨原样写入；位移 zigzag + 规范 ULEB128</li>
+          <li>段记录：模式 <code>0 保持 / 1 线性</code> · 段长 ULEB128 · 逐骨段尾横纵差</li>
+          <li>段长 ≤ 36，首尾必留；半数远离零舍入；到最后帧结束、无尾字节</li>
+          <li>目标：包字节数最小；同大小按 <strong>段尾帧 → 模式号</strong> 逐段字典序破平</li>
+        </ul>
+      </section>
+    </aside>
+
+    <!-- ================= 右侧主舞台 ================= -->
+    <section class="stage-col">
+      <div class="card stage-card">
+        <div class="stage-toolbar">
+          <div class="seg-control" role="group" aria-label="显示模式" id="viewMode">
+            <button type="button" data-view="overlay" class="active">叠加对比</button>
+            <button type="button" data-view="original">仅原姿势</button>
+            <button type="button" data-view="decoded">仅解码姿势</button>
+          </div>
+          <div class="playback">
+            <button class="btn icon" id="btnPrev" type="button" title="上一帧（←）" aria-label="上一帧">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+            </button>
+            <button class="btn icon primary" id="btnPlay" type="button" title="播放/暂停（空格）" aria-label="播放">
+              <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+            </button>
+            <button class="btn icon" id="btnNext" type="button" title="下一帧（→）" aria-label="下一帧">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5l11 7-11 7z"/></svg>
+            </button>
+            <input type="number" id="frameNum" class="frame-num" min="0" step="1" value="0" aria-label="当前帧编号">
+            <span class="frame-total">/ <span id="frameTotal">0</span></span>
+            <select id="speedSel" class="speed-sel" aria-label="播放速度">
+              <option value="67">12 fps</option>
+              <option value="42" selected>24 fps</option>
+              <option value="21">48 fps</option>
+            </select>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="stageCanvas" aria-label="骨骼姿势对比画布，点击骨头查看误差"></canvas>
+          <div class="cam-tools" id="camTools" role="group" aria-label="视图缩放平移">
+            <button class="btn cam-btn" id="camZoomIn" type="button" title="放大" aria-label="放大视图">+</button>
+            <button class="btn cam-btn" id="camZoomOut" type="button" title="缩小" aria-label="缩小视图">−</button>
+            <button class="btn cam-btn cam-reset" id="camReset" type="button" title="复位视图（也可双击画布）">复位</button>
+          </div>
+          <div class="canvas-legend" id="canvasLegend">
+            <span class="legend-item"><i class="swatch swatch-orig"></i>原始姿势</span>
+            <span class="legend-item"><i class="swatch swatch-dec"></i>解码姿势</span>
+            <span class="legend-item"><i class="swatch swatch-lock"></i>锁帧</span>
+            <span class="legend-hint">滚轮缩放 · 拖拽平移 · 双击复位</span>
+            <span class="legend-hint" id="hoverBone"></span>
+          </div>
+          <div class="canvas-empty" id="canvasEmpty">
+            <p>导入姿势 JSON 后，这里会绘制层级骨骼</p>
+            <p class="hint">可直接拖入 <code>samples/pose-key-budget.json</code></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card timeline-card">
+        <div class="timeline-head">
+          <h2 class="card-title">时间轴与误差曲线</h2>
+          <div class="timeline-legend">
+            <span class="legend-item"><i class="band band-hold"></i>保持段</span>
+            <span class="legend-item"><i class="band band-lin"></i>线性段</span>
+            <span class="legend-item"><i class="tick-kf"></i>关键帧</span>
+            <span class="legend-item"><i class="lock-dot"></i>锁帧（点击锁泳道切换）</span>
+          </div>
+        </div>
+        <input type="range" id="scrub" min="0" max="0" value="0" step="1" class="scrub" aria-label="时间轴拖帧">
+        <canvas id="timelineCanvas" class="timeline-canvas" aria-label="分段、关键帧、锁帧与逐帧最大误差曲线；点击跳转"></canvas>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="card bone-card">
+          <h2 class="card-title">骨头误差检查 <span class="hint" id="boneSelectHint">点击画布中的关节或骨段</span></h2>
+          <div id="bonePanel" class="bone-panel">
+            <p class="hint">尚未选中骨头。在上方骨骼图点击任意关节 / 骨段，查看该骨当前帧与全片的横纵世界误差。</p>
+          </div>
+          <canvas id="boneChart" class="bone-chart" height="132" aria-label="选中骨头的逐帧误差曲线"></canvas>
+        </div>
+        <div class="card segments-card">
+          <h2 class="card-title">分段方案 <span class="hint" id="segCountHint"></span></h2>
+          <div class="table-wrap">
+            <table id="segTable">
+              <thead>
+              <tr><th>#</th><th>段 [a,b)</th><th>模式</th><th>长</th><th>记录字节</th><th>段内峰值误差</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>KFR1 关键帧压包工作台 — 编解码与字节最优 DP 全部在本机浏览器内完成（<code>kfr-engine.js</code>），未使用任何动画压缩库。</span>
+  </footer>
+</div>
+
+<script src="sample-embedded.js"></script>
+<script src="kfr-engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
