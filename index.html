@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>社团联赛 · 轮次排桌台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f7a4d'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E桌%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">桌</div>
+      <div>
+        <h1>社团联赛 · 轮次排桌台</h1>
+        <p class="brand-sub">导入积分 / 社团 / 轮空 / 席差 / 席位 / 交手与禁配，精确排整轮</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-sample" class="btn btn-ghost" type="button">载入示例</button>
+      <label class="btn btn-primary" for="file-input">
+        导入 JSON
+        <input id="file-input" type="file" accept=".json,application/json" hidden>
+      </label>
+      <button id="btn-download" class="btn btn-accent" type="button" disabled>下载排程 JSON</button>
+    </div>
+  </header>
+
+  <div id="global-alert" class="global-alert" hidden></div>
+
+  <main class="layout">
+    <section class="main-col" aria-label="排程结果">
+      <div id="status-banner" class="status-banner" aria-live="polite"></div>
+      <div id="lock-error-panel" class="lock-error-panel" hidden></div>
+
+      <div id="cost-cards" class="cost-cards"></div>
+
+      <div class="section-head">
+        <h2>本轮桌次 <span id="tables-count" class="count-pill"></span></h2>
+        <p class="section-hint">点击桌卡上的「锁定此桌」可固定主客方向；已锁定的桌不会被拆散或重排。</p>
+      </div>
+      <div id="tables" class="tables-grid"></div>
+      <div id="tables-empty" class="empty-state" hidden>暂无排程，请导入数据。</div>
+    </section>
+
+    <aside class="side-col" aria-label="名册与约束">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>选手名册</h2>
+          <span id="roster-count" class="count-pill"></span>
+        </div>
+        <div class="roster-wrap">
+          <table class="roster-table">
+            <thead>
+              <tr><th>编号</th><th>社团</th><th>积分</th><th>轮空</th><th>席差</th><th>可坐</th><th>本轮</th></tr>
+            </thead>
+            <tbody id="roster-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>对阵限制</h2></div>
+        <div class="constraint-block">
+          <h3>已交手（禁止重赛）</h3>
+          <div id="played-chips" class="chips"></div>
+        </div>
+        <div class="constraint-block">
+          <h3>禁配记录</h3>
+          <div id="blocked-chips" class="chips"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>锁桌</h2>
+          <button id="btn-clear-locks" class="btn btn-ghost btn-mini" type="button">全部解除</button>
+        </div>
+        <p class="panel-hint">锁桌按 <code>[主席编号, 客席编号]</code> 固定方向；坏锁会单独报错且不参与排程。</p>
+        <ul id="lock-list" class="lock-list"></ul>
+        <form id="lock-form" class="lock-form">
+          <div class="lock-form-row">
+            <label>主席
+              <select id="lock-home" required></select>
+            </label>
+            <span class="lock-arrow" aria-hidden="true">→</span>
+            <label>客席
+              <select id="lock-away" required></select>
+            </label>
+            <button class="btn btn-primary btn-mini" type="submit">加锁</button>
+          </div>
+          <p id="lock-form-msg" class="form-msg" role="alert"></p>
+        </form>
+      </section>
+
+      <section class="panel panel-rules">
+        <details>
+          <summary>排序与求解规则</summary>
+          <ol class="rules-list">
+            <li>偶数人全配；奇数人恰好一人轮空。</li>
+            <li>已交手与禁配对一律不同桌；主客席位必须在选手「可坐席位」内。</li>
+            <li>完整排法按字典序依次最小化：① 轮空者历史轮空数；② 积分差总和；③ 同社团桌数；④ 赛后全体席差绝对值之和（主席 +1、客席 −1、轮空不变）。</li>
+            <li>仍并列时按包内编号破平：先比轮空编号（无轮空记 0），再把每桌写成 <code>(较小编号, 较大编号, 主席编号)</code> 三元组，排序后按整数序列比较。</li>
+            <li>无完整排法时，保留全部合法锁桌求最大合法桌数并给出见证；见证不是正式排程。</li>
+            <li>求解为自建回溯 + 分支限界（非配对求解器），上限 24 人；每次改锁后即时重算并显示耗时。</li>
+          </ol>
+        </details>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>Club Round Pairing · 本地精确排桌 · 数据不出浏览器</span>
+  </footer>
+
+  <script src="js/solver.js"></script>
+  <script src="js/sample-data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
