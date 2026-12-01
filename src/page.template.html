@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>词缀票号铸造所 · Affix Ticket Foundry</title>
+<meta name="description" content="游戏装备词缀家族限制下的精确出货校验：家族序列 BigInt DP 求总票数与每条词缀入选票数，票号反查半开区间，见证导出不丢位。">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#1c1305" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 8.3l6.1-.7z"/>
+        <path d="M8 17.5c0 2.2 1.8 3.5 4 3.5s4-1.3 4-3.5"/>
+      </svg>
+    </div>
+    <div>
+      <h1>词缀票号铸造所</h1>
+      <p class="tagline">家族限制 · 整件权重乘积 · BigInt 精确票账 · 票号反查与见证导出</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button type="button" id="loadSampleBtn" class="btn">载入样例</button>
+    <button type="button" id="importBtn" class="btn btn-primary">导入词缀 JSON</button>
+    <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    <button type="button" id="resetData" class="btn btn-ghost">清空页面</button>
+  </div>
+</header>
+
+<div id="alertBox" class="alert" role="alert" aria-live="assertive"></div>
+
+<main class="layout">
+
+  <!-- 左列：条件 / 票号 / 见证 -->
+  <div class="col-controls">
+
+    <section class="card" id="conditionsCard" aria-labelledby="condTitle">
+      <h2 id="condTitle">条件设置</h2>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="pickMin">选取条数下限</label>
+          <input id="pickMin" data-field="pickMin" type="text" inputmode="numeric" autocomplete="off" value="2" aria-describedby="pickHint">
+        </div>
+        <div class="field-sep" aria-hidden="true">–</div>
+        <div class="field">
+          <label for="pickMax">选取条数上限</label>
+          <input id="pickMax" data-field="pickMax" type="text" inputmode="numeric" autocomplete="off" value="2" aria-describedby="pickHint">
+        </div>
+      </div>
+      <p class="hint" id="pickHint">每件整件选 1–8 条词缀；每个家族至多选 1 条（也可整族不选）。导入文件里的标量 <code>pick</code> 会同时填入上下限。</p>
+
+      <div class="field-grid" style="margin-top:13px">
+        <div class="field">
+          <label for="pointMin">合计点数下限（闭区间）</label>
+          <input id="pointMin" data-field="pointsMin" type="text" inputmode="numeric" autocomplete="off" value="2">
+        </div>
+        <div class="field-sep" aria-hidden="true">–</div>
+        <div class="field">
+          <label for="pointMax">合计点数上限（≤128）</label>
+          <input id="pointMax" data-field="pointsMax" type="text" inputmode="numeric" autocomplete="off" value="5">
+        </div>
+      </div>
+      <p class="hint">每条词缀点数为 0–128 的整数；区间为闭区间，端点都合法。数字按精确整数解析（支持 1e2 这类数值写法，等价 100）。</p>
+
+      <div class="field" style="margin-top:14px">
+        <label>必备标签（所选词缀标签并集必须全部包含）</label>
+        <div id="requireChips" class="chips" aria-live="polite"></div>
+        <div class="tag-add">
+          <input id="requireInput" type="text" placeholder="输入标签名，按回车添加" autocomplete="off" aria-label="添加必备标签">
+          <button type="button" id="addRequireBtn" class="btn btn-small">添加</button>
+        </div>
+        <div id="tagPalette" class="palette" aria-label="标签字典快捷添加"></div>
+      </div>
+
+      <div id="lockedField" class="locked-field" tabindex="-1" aria-label="当前锁定与禁用的词缀"></div>
+    </section>
+
+    <section class="card" id="ticketCard" aria-labelledby="ticketTitle">
+      <h2 id="ticketTitle">票号查验</h2>
+      <div id="lookupPanel">
+        <div class="ticket-row">
+          <span class="ticket-prefix">#</span>
+          <input id="ticketInput" data-field="ticket" type="text" inputmode="numeric" autocomplete="off" value="5" placeholder="从 0 起的十进制票号（可超大）" aria-label="十进制票号">
+          <button type="button" id="lookupBtn" class="btn btn-primary">查验</button>
+        </div>
+        <p class="hint">输入票号即时反查：显示对应整件、构成与半开票号区间 <code>[start, end)</code>。票号越界会在输入框与错误条中指出合法范围。</p>
+        <div id="lookupResult" class="lookup-result" aria-live="polite"></div>
+      </div>
+      <div id="noSolution" class="empty-state" hidden></div>
+    </section>
+
+    <section class="card" id="witnessCard" aria-labelledby="witnessTitle">
+      <h2 id="witnessTitle">出货见证导出</h2>
+      <p class="hint">见证文本包含总数、每条词缀分子与当前票号的查验结果；「复制见证」的剪贴板内容与下方文本框逐字一致。所有票号均为十进制字符串，超过安全整数也不丢位。</p>
+      <textarea id="witnessText" class="witness-text" readonly spellcheck="false" aria-label="见证文本"></textarea>
+      <div class="btn-row">
+        <button type="button" id="copyWitness" class="btn btn-primary">复制见证</button>
+        <button type="button" id="downloadWitness" class="btn">下载见证 .txt</button>
+        <button type="button" id="exportJsonBtn" class="btn">导出结构化 JSON</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 右列：统计 / 空态 / 词缀账本 / 算法说明 -->
+  <div class="col-main">
+
+    <section class="card stats-card" aria-label="计算结果统计">
+      <div class="stat">
+        <span class="stat-label">合法整件数</span>
+        <strong id="statsItems" class="stat-value">—</strong>
+      </div>
+      <div class="stat big-stat">
+        <span class="stat-label">合法整件总票数 = 分母（每件票数=权重乘积）</span>
+        <strong id="totalTickets" class="stat-value bigint">—</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">本次计算耗时</span>
+        <strong id="statsMs" class="stat-value">—</strong>
+      </div>
+      <div id="computeMeta" class="compute-meta" aria-live="polite"></div>
+    </section>
+
+    <div id="emptyState" class="empty-state">
+      <div class="empty-icon" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M4 12h16M4 17h10"/>
+          <circle cx="18" cy="17" r="2.4"/>
+        </svg>
+      </div>
+      <h2>尚未导入词缀数据</h2>
+      <p>页面会自动载入内置的 <code>samples/affix-tickets.json</code> 副本；也可以点「导入词缀 JSON」选择仓库中的样例或同构文件（至多 12 个家族、48 条词缀）。</p>
+      <button type="button" id="emptyImportBtn" class="btn btn-primary">导入 samples/affix-tickets.json</button>
+    </div>
+
+    <section class="card affix-card" id="affixCard" aria-labelledby="affixTitle">
+      <h2 id="affixTitle">词缀账本与每条词缀分子 <span id="sourceInfo" class="source-info"></span></h2>
+      <p class="hint">按家族编号分组、组内按全局词缀编号排序（这也是票号字典序）。<b>锁定</b>＝强制入选；<b>禁用</b>＝不得入选；右侧「入选票数」即该词缀的分子（含它的合法整件票数之和）。零票时本卡片与按钮仍保留，可直接解除锁定/禁用。</p>
+      <div id="affixList" class="affix-list"></div>
+    </section>
+
+    <details class="card method-card">
+      <summary>算法、排序与见证约定（为什么不用「逐条加权抽取后剔除」）</summary>
+      <div class="method-body">
+        <p>旧做法先对每条词缀按权抽取、再剔掉违反家族限制/点数/标签的整件，得到的分布是「条件分布」，与策划按<b>整件</b>设定的权重（所选词缀权重乘积）不一致。本页直接把每件合法装备作为一等公民计数：</p>
+        <ul>
+          <li><b>排序与票号</b>：家族按编号整数升序；每个家族的选项顺序为「不选」→ 词缀按全局编号升序。合法整件保持该字典序，第 i 件占据连续半开段 <code>[start_i, start_i + W_i)</code>，<code>W_i = ∏ 所选词缀权重</code>。</li>
+          <li><b>精确总数与分子</b>：在家族序列上做状态 DP，状态为 <code>(已选条数, 合计点数, 必备标签位掩码)</code>；反向后缀表求总票数 <code>T</code>，正向前缀 × 反向后缀求每条词缀的入选票数 <code>N_a</code>。全程 <code>BigInt</code>，无抽样、无现成组合计数库。</li>
+          <li><b>票号反查</b>：输入 0 起十进制票号（任意长度），沿字典序票块用各级块大小下钻，O(家族数 × 选项数) 定位整件与区间；<code>n ≥ T</code> 时标红票号框并给出合法闭区间 <code>[0, T-1]</code>。</li>
+          <li><b>边界与错误</b>：导入校验 12 家族 / 48 词缀 / 点数 0–128 / 权重 1–1048575 / 标签字典 ≤6；同家族锁定两条报「互斥」并定位到两行与锁定栏；锁定与禁用同条、编号不存在、条数/区间越界都会指到具体输入框或词缀行。</li>
+          <li><b>零合法整件</b>：总数与全部分子为 0，不生成票号、隐藏反查面板，但保留词缀管理按钮以便解除条件。</li>
+          <li><b>见证</b>：<code>#witnessText</code> 文本即复制内容；「导出结构化 JSON」另给机器可读见证，所有大整数以十进制字符串保存。</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</main>
+
+<div id="dropOverlay" class="drop-overlay" aria-hidden="true"><div>松开鼠标，导入 JSON 词缀数据</div></div>
+
+<footer class="page-footer">
+  词缀票号铸造所 · 纯前端零依赖 · 引擎见 <code>src/engine.js</code>（UMD，Node 测试与浏览器同一份代码）·
+  本地运行：<code>python3 -m http.server 26121 --directory web</code> 后打开 <code>http://localhost:26121/</code>；
+  测试：<code>npm test</code>（含样例黄金值、随机暴力对拍、满额性能与 BigInt 位数断言）。
+</footer>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+/*__SAMPLE__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
