@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>LSF 共振峰声码器</title>
+<style>
+/* layout: control rail + analysis canvas, stacking to one column on phones */
+:root {
+  --bg: #0e1116;
+  --panel: #161b22;
+  --panel-2: #1d242e;
+  --fg: #e6edf3;
+  --muted: #9aa7b4;
+  --axis: #7d8894;
+  --accent: #4cc2ff;
+  --accent-2: #ff5d73;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --err: #f85149;
+  --line: #2a323d;
+  --empty: #5b6672;
+  --radius: 10px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef1f5; --fg: #1a2230;
+    --muted: #5a6675; --axis: #6b7684; --accent: #0864c7; --accent-2: #d12f4f;
+    --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --line: #d4dae1; --empty: #9aa5b1;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef1f5; --fg: #1a2230;
+  --muted: #5a6675; --axis: #6b7684; --accent: #0864c7; --accent-2: #d12f4f;
+  --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --line: #d4dae1; --empty: #9aa5b1;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: max(14px, env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-bottom, 0px));
+}
+h1 { font-size: 18px; margin: 0 0 2px; letter-spacing: .2px; }
+.subtitle { color: var(--muted); font-size: 12px; margin: 0 0 16px; }
+.layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 880px) { .layout { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.card + .card { margin-top: 14px; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 12px; }
+.field { margin-bottom: 12px; min-width: 0; }
+.field label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.field label .val { color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+select, input[type="number"] {
+  width: 100%; background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 9px; font-size: 13px;
+}
+input[type="file"] { width: 100%; font-size: 12px; color: var(--muted); }
+input[type="file"]::file-selector-button {
+  background: var(--panel-2); color: var(--fg); border: 1px solid var(--line); border-radius: 7px;
+  padding: 5px 10px; margin-right: 8px; cursor: pointer;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button {
+  background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer; flex: 1 1 auto;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary { background: var(--accent); color: #06121c; border-color: var(--accent); font-weight: 600; }
+button.danger { color: var(--accent-2); }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check input { accent-color: var(--accent); width: auto; }
+.status { font-size: 12px; padding: 9px 11px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); word-break: break-word; }
+.status.ok { border-color: var(--ok); }
+.status.error { border-color: var(--err); color: var(--err); }
+#trackInfo, #metrics, #rangeInfo { font-size: 12px; color: var(--muted); display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+#metrics { color: var(--fg); }
+.canvas-wrap { background: #06090d; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+canvas { width: 100%; height: 420px; display: block; border-radius: 6px; }
+@media (max-width: 880px) { canvas { height: 300px; } }
+.legend { display: flex; gap: 16px; font-size: 11px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+.range-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hint { font-size: 11px; color: var(--axis); margin-top: 6px; }
+.hidden-input { display: none; }
+</style>
+</head>
+<body>
+<h1>LSF 共振峰声码器</h1>
+<p class="subtitle">线谱频率分析与重合成 · Levinson-Durbin / 切比雪夫-Sturm 求根 / Schur-Cohn 稳定核对 · 16 kHz PCM</p>
+
+<div class="layout">
+  <div class="rail">
+    <div class="card">
+      <h2>音频输入</h2>
+      <div class="field">
+        <label>主轨 A（必选）</label>
+        <input type="file" id="fileA" accept=".wav,audio/wav">
+      </div>
+      <div class="field">
+        <label>副轨 B（可选，用于双轨插值）</label>
+        <input type="file" id="fileB" accept=".wav,audio/wav">
+      </div>
+      <div class="row">
+        <button id="clearB" class="danger">移除副轨 B</button>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label>LPC 阶数 p</label>
+        <select id="order">
+          <option value="8">8 阶</option>
+          <option value="10">10 阶</option>
+          <option value="12" selected>12 阶</option>
+          <option value="16">16 阶</option>
+        </select>
+      </div>
+      <div id="trackInfo"></div>
+    </div>
+
+    <div class="card">
+      <h2>变换参数</h2>
+      <div class="field">
+        <label>共振峰频偏 warp A <span class="val" id="warpAVal">1.00</span></label>
+        <input type="range" id="warpA" min="0.6" max="1.5" step="0.01" value="1">
+      </div>
+      <div class="field">
+        <label>共振峰频偏 warp B <span class="val" id="warpBVal">1.00</span></label>
+        <input type="range" id="warpB" min="0.6" max="1.5" step="0.01" value="1">
+      </div>
+      <div class="field">
+        <label>双轨插值 morph <span class="val" id="morphVal">0.00</span></label>
+        <input type="range" id="morph" min="0" max="1" step="0.01" value="0">
+      </div>
+      <label class="check"><input type="checkbox" id="secondary"> 副轨 B 激励（默认主轨残差）</label>
+      <div class="row" style="margin-top:12px">
+        <button id="undo">撤销 (0)</button>
+        <button id="redo">重做 (0)</button>
+      </div>
+      <p class="hint">快捷键 Ctrl/⌘+Z 撤销，Ctrl/⌘+Y 或 +Shift+Z 重做</p>
+    </div>
+
+    <div class="card">
+      <h2>区间与试听</h2>
+      <div class="range-grid">
+        <div class="field" style="margin:0">
+          <label>起始帧</label>
+          <input type="number" id="rangeStart" min="0" value="0">
+        </div>
+        <div class="field" style="margin:0">
+          <label>结束帧（不含）</label>
+          <input type="number" id="rangeEnd" min="0" value="0">
+        </div>
+      </div>
+      <div id="rangeInfo" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="render" class="primary">重新渲染</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="playFull">试听整轨</button>
+        <button id="playRange">试听区间</button>
+        <button id="stop">停止</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>导入 / 导出</h2>
+      <div class="row">
+        <button id="exportWav">导出区间 WAV</button>
+        <button id="exportLsf1">导出 LSF1 流</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="importLsf1">导入 LSF1 流</button>
+      </div>
+      <input type="file" id="lsf1File" class="hidden-input" accept=".lsf1,application/octet-stream">
+      <p class="hint">LSF1 为自带 CRC-32 的二进制流；坏魔数、坏 CRC、非法阶数、乱序或截断都会报字节偏移且不覆盖当前状态。</p>
+    </div>
+
+    <div class="card">
+      <h2>状态与核对</h2>
+      <div id="status" class="status">就绪</div>
+      <div id="metrics" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <h2>声谱图与 LSF 轨迹（0–4 kHz）</h2>
+      <div class="canvas-wrap">
+        <canvas id="canvas" width="900" height="420"></canvas>
+      </div>
+      <div class="legend">
+        <span><span class="sw" style="background:#ff5d73"></span>奇数位 LSF（P'）</span>
+        <span><span class="sw" style="background:#57c7ff"></span>偶数位 LSF（Q'）</span>
+        <span>热力：对数幅度谱（手工 FFT，512 点）</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/crc32.js"></script>
+<script src="js/dsp.js"></script>
+<script src="js/wav.js"></script>
+<script src="js/lsf1.js"></script>
+<script src="js/vocoder.js"></script>
+<script src="js/app.js"></script>
+<script>
+  window.__app = new globalThis.VC.App();
+  window.__app.init();
+</script>
+</body>
+</html>
