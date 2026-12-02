@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>加权直骨架 · 三维坡屋顶生成器</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◈</span>
+    <div>
+      <div class="title">加权直骨架 · 三维坡屋顶</div>
+      <div class="subtitle">Weighted Straight Skeleton &amp; Roof — 自研波前事件引擎</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <label class="ctl">样例
+      <select id="sampleSelect" class="select"></select>
+    </label>
+    <button id="btnImport" class="btn" title="导入约定格式 JSON（外环 + holes）">导入 JSON</button>
+    <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    <button id="btnUndo" class="btn icon" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+    <button id="btnRedo" class="btn icon" title="重做 (Ctrl+Shift+Z)">↷ 重做</button>
+    <span class="sep"></span>
+    <button id="btnOBJ" class="btn primary" title="导出与三维网格逐顶点一致的 Wavefront OBJ">导出 OBJ</button>
+    <button id="btnJSON" class="btn primary" title="导出骨架 JSON（nodes/skeleton_edges/faces/stats）">导出骨架 JSON</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main class="layout">
+  <!-- 左：二维波前 -->
+  <section class="pane pane-2d">
+    <div class="pane-head">
+      <h2>二维波前 / 骨架</h2>
+      <div class="pane-tools">
+        <button id="btnFit2d" class="mini" title="适应视图">⤢ 适应</button>
+        <span class="hint">拖拽白色顶点改点 · 点击边/节点查询 · 滚轮缩放 · 拖空白平移</span>
+      </div>
+    </div>
+    <div id="view2d" class="canvas-wrap">
+      <canvas id="canvas2d"></canvas>
+      <div class="legend" id="legend2d"></div>
+      <div id="dragHint" class="drag-hint hidden"></div>
+    </div>
+  </section>
+
+  <!-- 中：三维屋顶 -->
+  <section class="pane pane-3d">
+    <div class="pane-head">
+      <h2>三维坡屋顶</h2>
+      <div class="pane-tools">
+        <label class="chk"><input type="checkbox" id="chkSlicePlane" checked> 切面平面</label>
+        <label class="chk"><input type="checkbox" id="chkEdges" checked> 骨架着色</label>
+        <button id="btnReset3d" class="mini">重置视角</button>
+        <span class="hint">左键旋转 · 滚轮缩放 · 右键平移 · 点击骨架边/节点联动</span>
+      </div>
+    </div>
+    <div id="view3d" class="canvas-wrap">
+      <canvas id="canvas3d"></canvas>
+      <div class="legend legend-3d" id="legend3d"></div>
+      <div id="hBadge" class="h-badge">h = 0.000</div>
+    </div>
+  </section>
+
+  <!-- 右：控制与检查器 -->
+  <aside class="inspector">
+    <div class="card">
+      <div class="card-title">高度切面 h</div>
+      <div class="h-row">
+        <button id="btnPlay" class="mini" title="播放/暂停波前演化">▶ 播放</button>
+        <input type="range" id="hSlider" min="0" max="1" step="0.0001" value="0.5">
+        <input type="number" id="hNumber" class="h-number" min="0" step="0.01" value="0">
+      </div>
+      <div class="h-meta" id="hMeta"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">计算统计</div>
+      <div class="stats-grid" id="statsGrid"></div>
+    </div>
+
+    <div class="card" id="selectionCard">
+      <div class="card-title">选中对象</div>
+      <div id="selectionBody" class="selection-body">
+        <div class="muted">在二维或三维视图中点击底图边、骨架边或事件节点。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">骨架边分类 <span class="count" id="edgeCount"></span></div>
+      <div class="table-scroll">
+        <table class="edge-table" id="edgeTable">
+          <thead><tr><th>ID</th><th>类型</th><th>左/右源边</th><th>h</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">事件节点 <span class="count" id="nodeCount"></span></div>
+      <div class="table-scroll nodes-scroll">
+        <table class="edge-table" id="nodeTable">
+          <thead><tr><th>ID</th><th>类型</th><th>x</th><th>y</th><th>h</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">合法性与约定</div>
+      <ul class="notes">
+        <li>外环 CCW、孔洞 CW，最多 16 孔 / 256 顶点；slope ∈ [0.1, 10]。</li>
+        <li>相邻边不得同时为山墙；每环至少一条坡面边。</li>
+        <li>非法编辑会被拦截并指出环号/边号，保留上一次有效结果。</li>
+        <li>快捷键：Ctrl+Z 撤销，Ctrl+Shift+Z 重做。</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script src="vendor/three.min.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/samples.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
