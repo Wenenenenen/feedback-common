@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冲量岛 · 接触冲量调试台</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>冲量岛</h1>
+      <p class="sub">接触冲量调试台</p>
+    </div>
+  </div>
+
+  <div class="project-id">
+    <label for="projectLabel" class="sr-only">工程名称</label>
+    <input id="projectLabel" class="label-input" value="未命名工程" spellcheck="false">
+    <span id="projectMeta" class="meta">—</span>
+  </div>
+
+  <div class="toolbar">
+    <button id="btnSample" class="btn" type="button" title="重新载入内置示例工程">示例</button>
+    <button id="btnImport" class="btn" type="button" title="从 JSON 导入工程">导入</button>
+    <button id="btnExportProject" class="btn" type="button" title="导出可再次导入的工程 JSON">导出工程</button>
+    <button id="btnExportReplay" class="btn btn-primary" type="button" title="导出逐拍求解记录 JSON">导出逐拍</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="btnUndo" class="btn btn-icon" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销">↶</button>
+    <button id="btnRedo" class="btn btn-icon" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做">↷</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="btnStress" class="btn" type="button" title="生成 64 体 / 128 行 / 240 拍的整链挤压测试">整链挤压测试</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main class="layout">
+  <!-- ---------------------------------------------------------------- -->
+  <aside class="col col-left">
+    <section class="panel" id="timelinePanel">
+      <div class="panel-head">
+        <h2>时间轴</h2>
+        <span id="stepCount" class="tag">0 拍</span>
+      </div>
+      <div class="transport">
+        <button id="btnFirst" class="btn btn-icon" type="button" title="第一拍" aria-label="第一拍">⏮</button>
+        <button id="btnPrev" class="btn btn-icon" type="button" title="上一拍 (←)" aria-label="上一拍">◀</button>
+        <div class="step-readout">
+          <label for="stepInput" class="sr-only">当前拍</label>
+          <input id="stepInput" type="number" min="0" value="0" step="1">
+          <span class="of">/ <span id="stepMax">0</span></span>
+        </div>
+        <button id="btnNext" class="btn btn-icon" type="button" title="下一拍 (→)" aria-label="下一拍">▶</button>
+        <button id="btnLast" class="btn btn-icon" type="button" title="最后一拍" aria-label="最后一拍">⏭</button>
+      </div>
+      <input id="scrubber" class="scrubber" type="range" min="0" max="0" value="0" step="1" aria-label="拍滑动条">
+      <div id="stepStrip" class="step-strip" role="list" aria-label="拍列表"></div>
+    </section>
+
+    <section class="panel" id="bodiesPanel">
+      <div class="panel-head">
+        <h2>刚体</h2>
+        <span id="bodyCount" class="tag">0</span>
+      </div>
+      <div id="bodyList" class="body-list"></div>
+    </section>
+
+    <section class="panel" id="diagnosticsPanel">
+      <div class="panel-head">
+        <h2>求解诊断</h2>
+      </div>
+      <dl id="diagnostics" class="diag"></dl>
+    </section>
+  </aside>
+
+  <!-- ---------------------------------------------------------------- -->
+  <section class="col col-main">
+    <div class="step-head">
+      <div>
+        <h2 id="stepTitle">尚未载入工程</h2>
+        <p id="stepSub" class="sub">导入 <code>samples/impulse-islands.json</code> 或用「整链挤压测试」生成一个工程</p>
+      </div>
+      <div class="step-head-actions">
+        <span id="solveStatus" class="status-pill" hidden></span>
+      </div>
+    </div>
+
+    <div class="tables" id="tables">
+      <section class="panel table-panel" id="deltaPanel">
+        <div class="panel-head">
+          <h2>本拍冲击 <span class="hint">可编辑</span></h2>
+          <span class="tag" id="deltaCount">0 项</span>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="deltaTable">
+            <thead>
+              <tr>
+                <th class="col-name">刚体</th>
+                <th>vx</th><th>vy</th><th>ω</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" id="velocityPanel">
+        <div class="panel-head">
+          <h2>速度</h2>
+          <div class="legend">
+            <span class="lg"><i class="sw sw-free"></i>自由速度 z</span>
+            <span class="lg"><i class="sw sw-solved"></i>求解结果 v</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="velocityTable">
+            <thead>
+              <tr>
+                <th class="col-name">刚体</th>
+                <th colspan="3">自由速度</th>
+                <th colspan="3">求解结果</th>
+              </tr>
+              <tr class="sub-head">
+                <th></th>
+                <th>vx</th><th>vy</th><th>ω</th>
+                <th>vx</th><th>vy</th><th>ω</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" id="impulsePanel">
+        <div class="panel-head">
+          <h2>该体获得冲量</h2>
+          <div class="legend">
+            <span class="lg">线冲量 Jx, Jy</span>
+            <span class="lg">角冲量 L</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="impulseTable">
+            <thead>
+              <tr>
+                <th class="col-name">刚体</th>
+                <th>Jx</th><th>Jy</th><th>L</th><th>|J|</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel table-panel-wide" id="rowPanel">
+        <div class="panel-head">
+          <h2>约束</h2>
+          <span class="tag" id="rowCount">0 行</span>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="rowTable">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th class="col-expr">表达式</th>
+                <th>左端·自由</th>
+                <th>左端·结果</th>
+                <th>右端</th>
+                <th>残差</th>
+                <th>乘子 λ</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------------- -->
+  <aside class="col col-right">
+    <section class="panel" id="issuesPanel">
+      <div class="panel-head">
+        <h2>校验</h2>
+        <span id="issueCount" class="tag">0</span>
+      </div>
+      <div id="issues" class="issues"></div>
+    </section>
+  </aside>
+</main>
+
+<input id="fileInput" type="file" accept="application/json,.json" hidden>
+
+<div id="dropOverlay" class="drop-overlay" hidden><div>松开以导入 JSON</div></div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/sample-data.js"></script>
+<script src="js/qp.js"></script>
+<script src="js/model.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/session.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/stress.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
