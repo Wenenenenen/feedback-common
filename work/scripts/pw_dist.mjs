@@ -1,0 +1,18 @@
+import pw from '/home/wendy/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.js';
+const { chromium } = pw;
+const url = 'file:///home/wendy/jianzhi/feedback-tasks/truetype-outline-raster/dist/truetype-raster-checker.html';
+const browser = await chromium.launch({ executablePath: '/home/wendy/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome', headless: true, args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+const errs = [];
+page.on('pageerror', e => errs.join ? errs.push(String(e)) : errs.push(String(e)));
+page.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+await page.goto(url, { waitUntil: 'load' });
+await page.waitForFunction(() => (document.getElementById('renderStats')?.textContent || '').includes('ms'), { timeout: 15000 });
+await page.waitForTimeout(1200);
+console.log('stats:', (await page.textContent('#renderStats')).slice(0, 160));
+console.log('sha:', (await page.textContent('#covSha')).slice(0, 80));
+console.log('banner hidden:', await page.locator('#errorBanner').isHidden());
+console.log('errors:', errs);
+await page.screenshot({ path: '/home/wendy/jianzhi/feedback-tasks/truetype-outline-raster/work/refpng/ui-dist-file.png' });
+await browser.close();
+console.log('DIST_OK');

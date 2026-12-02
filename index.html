@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f8cff'/%3E%3Ctext x='16' y='24' font-family='monospace' font-size='20' font-weight='bold' fill='%2306101f' text-anchor='middle'%3ET%3C/text%3E%3C/svg%3E">
+<title>TrueType 解析 · 排版 · 光栅化校验台</title>
+<link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">T</span>
+    <div>
+      <h1>TrueType 解析 · 排版 · 光栅化校验台</h1>
+      <p class="brand-sub">SFNT 表校验 · 复合展开 · kern/GPOS 排版 · 非零绕数解析覆盖 · 3× LCD · 合规导出</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btnUndo" class="btn" title="撤销 (Ctrl+Z)" disabled>↶ 撤销</button>
+    <button id="btnRedo" class="btn" title="重做 (Ctrl+Shift+Z)" disabled>↷ 重做</button>
+    <span class="sep"></span>
+    <button id="btnLoadCompact" class="btn btn-sample">样例 compact_short</button>
+    <button id="btnLoadBench" class="btn btn-sample">样例 bench_sans</button>
+    <button id="btnUpload" class="btn btn-primary">上传 .ttf</button>
+    <input id="fileInput" type="file" accept=".ttf,font/ttf,application/octet-stream" hidden>
+    <span class="sep"></span>
+    <button id="btnExportTtf" class="btn btn-accent">导出 .ttf</button>
+    <button id="btnReimport" class="btn">导出并回导校验</button>
+    <button id="btnExportJson" class="btn">导出 JSON 报告</button>
+  </div>
+</header>
+
+<div id="errorBanner" class="error-banner" hidden>
+  <span class="error-icon">⚠</span>
+  <div class="error-body"><strong id="errorTitle">字体错误</strong><span id="errorMsg"></span></div>
+  <button id="errorClose" class="icon-btn" aria-label="关闭">×</button>
+</div>
+
+<main class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <h2>字体</h2>
+      <div id="fontMeta" class="font-meta">尚未加载字体</div>
+      <div class="load-hint">可拖入 .ttf（≤16 MiB、≤4096 字形），或点击顶部样例。解析全程本地完成，不上传。</div>
+      <div id="tableChecks" class="table-checks"></div>
+    </section>
+
+    <section class="card">
+      <h2>排版与渲染</h2>
+      <label class="field">
+        <span>样例文本</span>
+        <textarea id="textInput" rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="grid-2">
+        <label class="field"><span>字号 px</span><input id="pxSize" type="number" min="8" max="400" step="1" value="44"></label>
+        <label class="field"><span>行高倍数</span><input id="lineHeight" type="number" min="0.8" max="3" step="0.05" value="1.25"></label>
+        <label class="field"><span>画布宽</span><input id="canvasW" type="number" min="64" max="4096" step="8" value="1024"></label>
+        <label class="field"><span>画布高</span><input id="canvasH" type="number" min="64" max="4096" step="8" value="512"></label>
+      </div>
+      <label class="field"><span>光栅模式</span>
+        <select id="renderMode">
+          <option value="rgb">3× RGB 子像素（5 抽头 + 线性光）</option>
+          <option value="bgr">3× BGR 子像素</option>
+          <option value="gray">灰度解析覆盖</option>
+        </select>
+      </label>
+      <label class="field"><span>字距优先级</span>
+        <select id="kernMode">
+          <option value="gpos-first">GPOS 优先（未命中回退 kern）</option>
+          <option value="kern-only">仅 kern Format 0</option>
+          <option value="none">禁用字距</option>
+        </select>
+      </label>
+      <div class="grid-2 color-row">
+        <label class="field color-field"><span>前景</span><input id="fgColor" type="color" value="#181c2a"><input id="fgHex" class="hex" type="text" value="#181c2a" maxlength="7"></label>
+        <label class="field color-field"><span>背景</span><input id="bgColor" type="color" value="#ffffff"><input id="bgHex" class="hex" type="text" value="#ffffff" maxlength="7"></label>
+      </div>
+      <button id="btnBench" class="btn btn-block">▶ 性能基准：512 字 / 1024×512</button>
+      <div id="benchResult" class="bench-result"></div>
+    </section>
+
+    <section class="card">
+      <h2>校验结论</h2>
+      <div id="verdict" class="verdict">—</div>
+    </section>
+  </aside>
+
+  <section class="mainpanel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="render">渲染预览</button>
+      <button class="tab" data-tab="inspect">轮廓检查器</button>
+      <button class="tab" data-tab="kern">字距编辑</button>
+      <button class="tab" data-tab="report">JSON 报告</button>
+    </nav>
+
+    <div class="tabpane active" data-pane="render">
+      <div class="canvas-card">
+        <div class="canvas-toolbar">
+          <div id="renderStats" class="stats">等待渲染…</div>
+          <div class="canvas-legend"><span class="dot dot-cov"></span>自有解析光栅（非浏览器文字接口）</div>
+        </div>
+        <div class="canvas-wrap" id="mainCanvasWrap">
+          <canvas id="mainCanvas" width="1024" height="512"></canvas>
+          <div id="renderLoading" class="canvas-loading" hidden>渲染中…</div>
+        </div>
+        <div class="canvas-foot">
+          <span id="covSha" class="mono">coverage_sha256: —</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="inspect">
+      <div class="inspect-grid">
+        <div class="canvas-card">
+          <div class="canvas-toolbar">
+            <select id="glyphSelect" class="glyph-select"></select>
+            <div id="glyphInfo" class="stats"></div>
+          </div>
+          <div class="inspect-canvas-stack">
+            <canvas id="inspectBase" width="460" height="460"></canvas>
+            <canvas id="inspectOverlay" width="460" height="460"></canvas>
+          </div>
+          <div class="canvas-foot">
+            <span id="hoverCov" class="mono">移动鼠标查看像素覆盖率</span>
+            <span class="legend-inline"><i class="lg on"></i>在曲线点 <i class="lg off"></i>离曲线控制点 <i class="lg path"></i>展开轮廓</span>
+          </div>
+        </div>
+        <div class="inspect-side">
+          <div id="componentEditor" class="card subcard"></div>
+          <div id="glyphPoints" class="card subcard"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="kern">
+      <div class="kern-priority card subcard">
+        <strong>当前生效模式：</strong>
+        <span id="kernModeReadout">GPOS 优先</span>
+        <span class="muted">编辑任意字距值后即时重排；撤销/重做可回退；导出时写入对应表并重建校验和。</span>
+      </div>
+      <div class="card subcard">
+        <h3>当前文本相邻字距（点击数值直接改来源表条目）</h3>
+        <div class="table-scroll"><table id="textKernTable" class="data-table"></table></div>
+      </div>
+      <div class="card subcard">
+        <h3>kern 表 Format 0（<span id="kernCount">0</span> 对）</h3>
+        <div class="table-scroll"><table id="kernTable" class="data-table"></table></div>
+      </div>
+      <div class="card subcard">
+        <h3>GPOS PairPos Lookup Type 2（<span id="gposCount">0</span> 个可编辑 xAdvance）</h3>
+        <div class="table-scroll"><table id="gposTable" class="data-table"></table></div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="report">
+      <div class="report-actions">
+        <button id="btnCopyJson" class="btn">复制 JSON</button>
+        <button id="btnDownloadJson" class="btn btn-primary">下载 report.json</button>
+        <span id="reimportResult" class="reimport-result"></span>
+      </div>
+      <pre id="reportJson" class="report-json">加载字体后生成报告…</pre>
+    </div>
+  </section>
+</main>
+
+<div id="dropOverlay" class="drop-overlay" hidden><div>松开以载入 .ttf</div></div>
+
+<footer class="footer">
+  全部解析 / 展开 / 排版 / 光栅 / 导出均为自有实现（src/core），未使用 opentype.js、fontkit、freetype 或浏览器文字绘制接口。
+  精度对照：与独立 GEOS 逐单元裁剪参考最大误差 &lt; 1/512（直线/LCD 用例为 0）。
+</footer>
+
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>

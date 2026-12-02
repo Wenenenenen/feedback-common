@@ -1,0 +1,3099 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f8cff'/%3E%3Ctext x='16' y='24' font-family='monospace' font-size='20' font-weight='bold' fill='%2306101f' text-anchor='middle'%3ET%3C/text%3E%3C/svg%3E">
+<title>TrueType 解析 · 排版 · 光栅化校验台</title>
+<style>
+:root {
+  --bg: #0e1118;
+  --bg-elev: #151a24;
+  --bg-card: #171d29;
+  --bg-card-2: #1c2331;
+  --border: #2a3345;
+  --border-soft: #232c3d;
+  --text: #e6ebf5;
+  --text-dim: #9aa7bd;
+  --text-faint: #6b7891;
+  --accent: #4f8cff;
+  --accent-2: #22d3ee;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --cyan: #38e1ff;
+  --amber: #ffb454;
+  --mono: "SFMono-Regular", ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --radius: 10px;
+  --shadow: 0 8px 28px rgba(0, 0, 0, .38);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: radial-gradient(1200px 600px at 70% -10%, #1a2336 0%, var(--bg) 55%) fixed;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  min-height: 100vh;
+}
+h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+h2 { font-size: 13px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-dim); }
+h3 { font-size: 13px; margin: 0 0 8px; color: var(--text); font-weight: 650; }
+.mono { font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); word-break: break-all; }
+.muted { color: var(--text-faint); font-size: 12px; }
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 20px; border-bottom: 1px solid var(--border);
+  background: rgba(14, 17, 24, .86); backdrop-filter: blur(10px);
+  position: sticky; top: 0; z-index: 40; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand-mark {
+  width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center;
+  font-family: var(--mono); font-weight: 800; font-size: 20px; color: #06101f;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  box-shadow: 0 4px 14px rgba(79, 140, 255, .4); flex: none;
+}
+.brand-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--text-faint); }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+
+.btn {
+  appearance: none; border: 1px solid var(--border); background: var(--bg-card-2); color: var(--text);
+  padding: 8px 12px; border-radius: 8px; font-size: 13px; font-family: var(--sans); cursor: pointer;
+  transition: border-color .15s, background .15s, transform .05s, box-shadow .15s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: #3d4c68; background: #232c3e; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn-primary { background: linear-gradient(135deg, #2f6bff, #4f8cff); border-color: #3f78f5; color: #fff; font-weight: 650; }
+.btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #3a76ff, #5d97ff); }
+.btn-accent { background: linear-gradient(135deg, #0e9bb4, #22d3ee); border-color: #1fb6cf; color: #04222b; font-weight: 700; }
+.btn-accent:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-sample { border-style: dashed; color: var(--accent-2); border-color: #2c5b6b; }
+.btn-block { width: 100%; margin-top: 10px; }
+.icon-btn { background: none; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+.icon-btn:hover { color: var(--bad); }
+
+/* ---------- error banner ---------- */
+.error-banner {
+  display: flex; align-items: flex-start; gap: 12px; margin: 14px 20px 0; padding: 12px 16px;
+  border: 1px solid #7f2d3a; background: linear-gradient(180deg, rgba(127,45,58,.28), rgba(127,45,58,.12));
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.error-icon { color: var(--bad); font-size: 18px; line-height: 1.4; }
+.error-body { flex: 1; font-size: 13px; }
+.error-body strong { color: #ffb4bd; margin-right: 8px; }
+.error-body span { color: #f3c6cc; font-family: var(--mono); font-size: 12.5px; }
+
+/* ---------- layout ---------- */
+.layout {
+  display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 16px;
+  padding: 16px 20px 28px; align-items: start; max-width: 1720px; margin: 0 auto;
+}
+.sidebar { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; padding-right: 2px; }
+.mainpanel { min-width: 0; }
+.card {
+  background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius);
+  padding: 14px 16px; box-shadow: var(--shadow);
+}
+.subcard { padding: 12px 14px; margin-bottom: 12px; box-shadow: none; background: var(--bg-card-2); }
+.subcard:last-child { margin-bottom: 0; }
+
+.font-meta { font-size: 12.5px; color: var(--text-dim); }
+.font-meta .fname { color: var(--text); font-weight: 650; font-size: 13.5px; word-break: break-all; }
+.font-meta .kv { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.kv-chip { background: var(--bg-card-2); border: 1px solid var(--border-soft); border-radius: 6px; padding: 2px 8px; font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); }
+.load-hint { font-size: 11.5px; color: var(--text-faint); margin: 8px 0 10px; }
+
+.table-checks { display: flex; flex-direction: column; gap: 3px; max-height: 240px; overflow-y: auto; }
+.tc-row { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; font-family: var(--mono); font-size: 11.5px; padding: 3px 6px; border-radius: 6px; }
+.tc-row:nth-child(odd) { background: rgba(255,255,255,.025); }
+.tc-tag { color: var(--accent-2); font-weight: 700; }
+.tc-detail { color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-ok { color: var(--good); }
+.tc-bad { color: var(--bad); font-weight: 700; }
+
+/* ---------- form fields ---------- */
+.field { display: block; margin-bottom: 10px; }
+.field > span { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+.field input[type="number"], .field input[type="text"], .field select, .field textarea {
+  width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; color: var(--text);
+  padding: 7px 9px; font-size: 13px; font-family: var(--sans); outline: none; transition: border-color .15s;
+}
+.field textarea { font-family: var(--mono); font-size: 12.5px; resize: vertical; line-height: 1.5; }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79,140,255,.18); }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.color-row { align-items: end; }
+.color-field { display: grid; grid-template-columns: 34px 1fr; gap: 6px; align-items: center; }
+.color-field > span { grid-column: 1 / -1; margin: 0; }
+.color-field input[type="color"] { width: 34px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); cursor: pointer; }
+.color-field .hex { font-family: var(--mono); font-size: 12px; padding: 7px 8px; }
+.bench-result { margin-top: 8px; font-size: 12.5px; min-height: 20px; }
+.bench-pass { color: var(--good); font-weight: 650; }
+.bench-fail { color: var(--bad); font-weight: 700; }
+.verdict { font-size: 13px; color: var(--text-dim); }
+.verdict .big { font-size: 15px; font-weight: 750; }
+.verdict.ok .big { color: var(--good); }
+.verdict.bad .big { color: var(--bad); }
+
+/* ---------- tabs ---------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; flex-wrap: wrap; }
+.tab {
+  appearance: none; background: none; border: none; color: var(--text-dim); font-size: 14px; font-family: var(--sans);
+  padding: 10px 16px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent-2); border-bottom-color: var(--accent-2); }
+.tabpane { display: none; }
+.tabpane.active { display: block; animation: fade .18s ease; }
+@keyframes fade { from { opacity: .4; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* ---------- canvas cards ---------- */
+.canvas-card { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+.canvas-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.stats { font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+.canvas-legend { font-size: 11.5px; color: var(--text-faint); display: flex; align-items: center; gap: 6px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.dot-cov { background: linear-gradient(135deg, var(--accent-2), var(--accent)); }
+.canvas-wrap { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+#mainCanvas { display: block; width: 100%; height: auto; }
+.canvas-loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(10,13,20,.55); color: #fff; font-size: 14px; letter-spacing: 1px; }
+.canvas-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+
+/* ---------- inspector ---------- */
+.inspect-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); gap: 14px; align-items: start; }
+.glyph-select { width: auto; min-width: 190px; padding: 6px 8px; font-family: var(--mono); }
+.inspect-canvas-stack { position: relative; width: 100%; max-width: 480px; margin: 0 auto; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #f8fafc; }
+.inspect-canvas-stack canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#inspectOverlay { cursor: crosshair; }
+.legend-inline { font-size: 11px; color: var(--text-faint); display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lg { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-left: 6px; }
+.lg.on { background: var(--cyan); }
+.lg.off { background: var(--amber); }
+.lg.path { width: 14px; height: 3px; border-radius: 2px; background: var(--cyan); }
+.inspect-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.comp-item { border: 1px solid var(--border-soft); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--bg); }
+.comp-item:last-child { margin-bottom: 0; }
+.comp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.comp-title { font-family: var(--mono); font-size: 12.5px; color: var(--accent-2); font-weight: 700; }
+.badge { font-size: 10.5px; font-family: var(--mono); padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--text-dim); }
+.badge.mirror { color: var(--warn); border-color: #7a5a1e; background: rgba(251,191,36,.1); }
+.badge.edit { color: var(--good); border-color: #1f6b4f; background: rgba(52,211,153,.1); }
+.comp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.comp-grid.two { grid-template-columns: 1fr 1fr; }
+.comp-grid.four { grid-template-columns: repeat(4, 1fr); }
+.comp-grid label { font-size: 10.5px; color: var(--text-faint); display: block; }
+.comp-grid input { width: 100%; margin-top: 2px; background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 5px 6px; font-family: var(--mono); font-size: 12px; }
+.comp-grid input:focus { border-color: var(--accent); outline: none; }
+.comp-flags { font-family: var(--mono); font-size: 10.5px; color: var(--text-faint); margin: 7px 0; word-break: break-all; }
+.comp-actions { display: flex; gap: 6px; }
+.mini-btn { font-size: 11.5px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-card-2); color: var(--text-dim); cursor: pointer; }
+.mini-btn:hover { color: var(--bad); border-color: #7f2d3a; }
+.point-table { max-height: 260px; overflow: auto; }
+.point-table table { font-size: 11.5px; }
+
+/* ---------- tables ---------- */
+.kern-priority { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.table-scroll { max-height: 340px; overflow: auto; border: 1px solid var(--border-soft); border-radius: 8px; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.data-table th { position: sticky; top: 0; background: #202838; color: var(--text-dim); font-weight: 650; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); z-index: 2; white-space: nowrap; }
+.data-table td { padding: 6px 10px; border-bottom: 1px solid var(--border-soft); font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.data-table tr:hover td { background: rgba(79,140,255,.07); }
+.data-table td.char-cell { font-family: var(--sans); font-size: 15px; color: var(--accent-2); text-align: center; }
+.data-table input.kern-edit { width: 74px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--warn); padding: 4px 6px; font-family: var(--mono); font-size: 12px; text-align: right; }
+.data-table input.kern-edit:focus { border-color: var(--warn); outline: none; }
+.src-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); }
+.src-gpos-f1 { color: var(--accent-2); border-color: #2c5b6b; }
+.src-gpos-f2 { color: #7dd3fc; border-color: #274a63; }
+.src-kern { color: var(--good); border-color: #1f6b4f; }
+.src-none { color: var(--text-faint); }
+.val-zero { color: var(--text-faint); }
+
+/* ---------- report ---------- */
+.report-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.reimport-result { font-size: 13px; font-weight: 650; }
+.reimport-result.ok { color: var(--good); }
+.reimport-result.bad { color: var(--bad); }
+.report-json {
+  background: #0b0e15; border: 1px solid var(--border); border-radius: 8px; padding: 16px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.6; color: #c9d6ee; overflow: auto; max-height: 70vh;
+  white-space: pre; margin: 0;
+}
+
+/* ---------- drop overlay / footer ---------- */
+.drop-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(10, 16, 28, .82); display: grid; place-items: center; border: 3px dashed var(--accent-2); }
+.drop-overlay div { font-size: 26px; font-weight: 750; color: var(--accent-2); letter-spacing: 2px; }
+.footer { text-align: center; color: var(--text-faint); font-size: 11.5px; padding: 18px 20px 30px; border-top: 1px solid var(--border-soft); }
+
+/* scrollbars */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2c364b; border-radius: 8px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static; max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  .sidebar .card:last-child { grid-column: 1 / -1; }
+  .inspect-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .topbar { padding: 10px 12px; }
+  .layout { padding: 12px; }
+  .sidebar { grid-template-columns: 1fr; }
+  .top-actions .btn { padding: 7px 9px; font-size: 12px; }
+  .brand-sub { display: none; }
+  .grid-2, .comp-grid.four { grid-template-columns: 1fr 1fr; }
+}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">T</span>
+    <div>
+      <h1>TrueType 解析 · 排版 · 光栅化校验台</h1>
+      <p class="brand-sub">SFNT 表校验 · 复合展开 · kern/GPOS 排版 · 非零绕数解析覆盖 · 3× LCD · 合规导出</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btnUndo" class="btn" title="撤销 (Ctrl+Z)" disabled>↶ 撤销</button>
+    <button id="btnRedo" class="btn" title="重做 (Ctrl+Shift+Z)" disabled>↷ 重做</button>
+    <span class="sep"></span>
+    <button id="btnLoadCompact" class="btn btn-sample">样例 compact_short</button>
+    <button id="btnLoadBench" class="btn btn-sample">样例 bench_sans</button>
+    <button id="btnUpload" class="btn btn-primary">上传 .ttf</button>
+    <input id="fileInput" type="file" accept=".ttf,font/ttf,application/octet-stream" hidden>
+    <span class="sep"></span>
+    <button id="btnExportTtf" class="btn btn-accent">导出 .ttf</button>
+    <button id="btnReimport" class="btn">导出并回导校验</button>
+    <button id="btnExportJson" class="btn">导出 JSON 报告</button>
+  </div>
+</header>
+
+<div id="errorBanner" class="error-banner" hidden>
+  <span class="error-icon">⚠</span>
+  <div class="error-body"><strong id="errorTitle">字体错误</strong><span id="errorMsg"></span></div>
+  <button id="errorClose" class="icon-btn" aria-label="关闭">×</button>
+</div>
+
+<main class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <h2>字体</h2>
+      <div id="fontMeta" class="font-meta">尚未加载字体</div>
+      <div class="load-hint">可拖入 .ttf（≤16 MiB、≤4096 字形），或点击顶部样例。解析全程本地完成，不上传。</div>
+      <div id="tableChecks" class="table-checks"></div>
+    </section>
+
+    <section class="card">
+      <h2>排版与渲染</h2>
+      <label class="field">
+        <span>样例文本</span>
+        <textarea id="textInput" rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="grid-2">
+        <label class="field"><span>字号 px</span><input id="pxSize" type="number" min="8" max="400" step="1" value="44"></label>
+        <label class="field"><span>行高倍数</span><input id="lineHeight" type="number" min="0.8" max="3" step="0.05" value="1.25"></label>
+        <label class="field"><span>画布宽</span><input id="canvasW" type="number" min="64" max="4096" step="8" value="1024"></label>
+        <label class="field"><span>画布高</span><input id="canvasH" type="number" min="64" max="4096" step="8" value="512"></label>
+      </div>
+      <label class="field"><span>光栅模式</span>
+        <select id="renderMode">
+          <option value="rgb">3× RGB 子像素（5 抽头 + 线性光）</option>
+          <option value="bgr">3× BGR 子像素</option>
+          <option value="gray">灰度解析覆盖</option>
+        </select>
+      </label>
+      <label class="field"><span>字距优先级</span>
+        <select id="kernMode">
+          <option value="gpos-first">GPOS 优先（未命中回退 kern）</option>
+          <option value="kern-only">仅 kern Format 0</option>
+          <option value="none">禁用字距</option>
+        </select>
+      </label>
+      <div class="grid-2 color-row">
+        <label class="field color-field"><span>前景</span><input id="fgColor" type="color" value="#181c2a"><input id="fgHex" class="hex" type="text" value="#181c2a" maxlength="7"></label>
+        <label class="field color-field"><span>背景</span><input id="bgColor" type="color" value="#ffffff"><input id="bgHex" class="hex" type="text" value="#ffffff" maxlength="7"></label>
+      </div>
+      <button id="btnBench" class="btn btn-block">▶ 性能基准：512 字 / 1024×512</button>
+      <div id="benchResult" class="bench-result"></div>
+    </section>
+
+    <section class="card">
+      <h2>校验结论</h2>
+      <div id="verdict" class="verdict">—</div>
+    </section>
+  </aside>
+
+  <section class="mainpanel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="render">渲染预览</button>
+      <button class="tab" data-tab="inspect">轮廓检查器</button>
+      <button class="tab" data-tab="kern">字距编辑</button>
+      <button class="tab" data-tab="report">JSON 报告</button>
+    </nav>
+
+    <div class="tabpane active" data-pane="render">
+      <div class="canvas-card">
+        <div class="canvas-toolbar">
+          <div id="renderStats" class="stats">等待渲染…</div>
+          <div class="canvas-legend"><span class="dot dot-cov"></span>自有解析光栅（非浏览器文字接口）</div>
+        </div>
+        <div class="canvas-wrap" id="mainCanvasWrap">
+          <canvas id="mainCanvas" width="1024" height="512"></canvas>
+          <div id="renderLoading" class="canvas-loading" hidden>渲染中…</div>
+        </div>
+        <div class="canvas-foot">
+          <span id="covSha" class="mono">coverage_sha256: —</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="inspect">
+      <div class="inspect-grid">
+        <div class="canvas-card">
+          <div class="canvas-toolbar">
+            <select id="glyphSelect" class="glyph-select"></select>
+            <div id="glyphInfo" class="stats"></div>
+          </div>
+          <div class="inspect-canvas-stack">
+            <canvas id="inspectBase" width="460" height="460"></canvas>
+            <canvas id="inspectOverlay" width="460" height="460"></canvas>
+          </div>
+          <div class="canvas-foot">
+            <span id="hoverCov" class="mono">移动鼠标查看像素覆盖率</span>
+            <span class="legend-inline"><i class="lg on"></i>在曲线点 <i class="lg off"></i>离曲线控制点 <i class="lg path"></i>展开轮廓</span>
+          </div>
+        </div>
+        <div class="inspect-side">
+          <div id="componentEditor" class="card subcard"></div>
+          <div id="glyphPoints" class="card subcard"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="kern">
+      <div class="kern-priority card subcard">
+        <strong>当前生效模式：</strong>
+        <span id="kernModeReadout">GPOS 优先</span>
+        <span class="muted">编辑任意字距值后即时重排；撤销/重做可回退；导出时写入对应表并重建校验和。</span>
+      </div>
+      <div class="card subcard">
+        <h3>当前文本相邻字距（点击数值直接改来源表条目）</h3>
+        <div class="table-scroll"><table id="textKernTable" class="data-table"></table></div>
+      </div>
+      <div class="card subcard">
+        <h3>kern 表 Format 0（<span id="kernCount">0</span> 对）</h3>
+        <div class="table-scroll"><table id="kernTable" class="data-table"></table></div>
+      </div>
+      <div class="card subcard">
+        <h3>GPOS PairPos Lookup Type 2（<span id="gposCount">0</span> 个可编辑 xAdvance）</h3>
+        <div class="table-scroll"><table id="gposTable" class="data-table"></table></div>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="report">
+      <div class="report-actions">
+        <button id="btnCopyJson" class="btn">复制 JSON</button>
+        <button id="btnDownloadJson" class="btn btn-primary">下载 report.json</button>
+        <span id="reimportResult" class="reimport-result"></span>
+      </div>
+      <pre id="reportJson" class="report-json">加载字体后生成报告…</pre>
+    </div>
+  </section>
+</main>
+
+<div id="dropOverlay" class="drop-overlay" hidden><div>松开以载入 .ttf</div></div>
+
+<footer class="footer">
+  全部解析 / 展开 / 排版 / 光栅 / 导出均为自有实现（src/core），未使用 opentype.js、fontkit、freetype 或浏览器文字绘制接口。
+  精度对照：与独立 GEOS 逐单元裁剪参考最大误差 &lt; 1/512（直线/LCD 用例为 0）。
+</footer>
+
+<script type="module">
+// src/core/binary.js
+var FontError = class extends Error {
+  /**
+   * @param {string} message 错误信息
+   * @param {{table?:string, gid?:number, codepoint?:number, offset?:number}} [info]
+   */
+  constructor(message, info = {}) {
+    super(message);
+    this.name = "FontError";
+    this.table = info.table;
+    this.gid = info.gid;
+    this.codepoint = info.codepoint;
+    this.offset = info.offset;
+  }
+};
+var Reader = class {
+  /** @param {Uint8Array|ArrayBuffer} buf */
+  constructor(buf) {
+    this.buf = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    this.dv = new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength);
+    this.p = 0;
+  }
+  get length() {
+    return this.buf.length;
+  }
+  seek(p) {
+    this.p = p;
+    return this;
+  }
+  u8(at) {
+    return this.dv.getUint8(at ?? this.p++);
+  }
+  s8(at) {
+    return this.dv.getInt8(at ?? this.p++);
+  }
+  u16(at) {
+    const v = this.dv.getUint16(at ?? this.p);
+    if (at === void 0) this.p += 2;
+    return v;
+  }
+  s16(at) {
+    const v = this.dv.getInt16(at ?? this.p);
+    if (at === void 0) this.p += 2;
+    return v;
+  }
+  u32(at) {
+    const v = this.dv.getUint32(at ?? this.p);
+    if (at === void 0) this.p += 4;
+    return v;
+  }
+  s32(at) {
+    const v = this.dv.getInt32(at ?? this.p);
+    if (at === void 0) this.p += 4;
+    return v;
+  }
+  bytes(n, at) {
+    const o = at ?? this.p;
+    if (o + n > this.buf.length) throw new FontError(`\u8BFB\u53D6\u8D8A\u754C: \u9700\u8981 ${n} \u5B57\u8282 @${o}, \u6587\u4EF6\u4EC5 ${this.buf.length} \u5B57\u8282`, { offset: o });
+    const out = this.buf.subarray(o, o + n);
+    if (at === void 0) this.p += n;
+    return out;
+  }
+  tag(at) {
+    return String.fromCharCode(...this.bytes(4, at ?? this.p).map((b) => b));
+  }
+  /** 相对某个基址的偏移读取（OpenType 常见的 Offset16/32 都是相对表/子表起点） */
+  at(base, off) {
+    return base + off;
+  }
+};
+function checksum4(data) {
+  const src = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const pad = 4 - (src.length & 3) & 3;
+  const u8 = pad ? new Uint8Array(src.length + pad) : src;
+  if (pad) u8.set(src);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let s = 0;
+  for (let i = 0; i < u8.length; i += 4) s = s + dv.getUint32(i, false) >>> 0;
+  return s >>> 0;
+}
+async function sha256Hex(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return sha256Js(u8);
+}
+var SHA_K = new Uint32Array([1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]);
+function rotr(x, n) {
+  return x >>> n | x << 32 - n;
+}
+function sha256Js(msg) {
+  const H = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+  const len = msg.length;
+  const bitLen = len * 8;
+  const padLen = len % 64 < 56 ? 56 - len % 64 : 120 - len % 64;
+  const buf = new Uint8Array(len + padLen + 8);
+  buf.set(msg);
+  buf[len] = 128;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(buf.length - 8, Math.floor(bitLen / 4294967296), false);
+  dv.setUint32(buf.length - 4, bitLen >>> 0, false);
+  const W = new Uint32Array(64);
+  for (let off = 0; off < buf.length; off += 64) {
+    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + 4 * i, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ W[i - 15] >>> 3;
+      const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ W[i - 2] >>> 10;
+      W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = e & f ^ ~e & g;
+      const t1 = h + S1 + ch + SHA_K[i] + W[i] >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = a & b ^ a & c ^ b & c;
+      const t2 = S0 + maj >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = d + t1 >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = t1 + t2 >>> 0;
+    }
+    H[0] = H[0] + a >>> 0;
+    H[1] = H[1] + b >>> 0;
+    H[2] = H[2] + c >>> 0;
+    H[3] = H[3] + d >>> 0;
+    H[4] = H[4] + e >>> 0;
+    H[5] = H[5] + f >>> 0;
+    H[6] = H[6] + g >>> 0;
+    H[7] = H[7] + h >>> 0;
+  }
+  return [...H].map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+// src/core/sfnt.js
+var MAX_FILE_BYTES = 16 * 1024 * 1024;
+var MAX_GLYPHS = 4096;
+var FILE_CHECK_MAGIC = 2981146554 >>> 0;
+var REQUIRED_TABLES = ["head", "maxp", "hhea", "hmtx", "cmap", "loca", "glyf"];
+function parseSFNT(input, { fileName = "" } = {}) {
+  const u8 = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (u8.length > MAX_FILE_BYTES) {
+    throw new FontError(`\u5B57\u4F53\u6587\u4EF6 ${(u8.length / 1048576).toFixed(2)} MiB \u8D85\u8FC7 16 MiB \u4E0A\u9650`, { table: "SFNT" });
+  }
+  if (u8.length < 12) throw new FontError("\u6587\u4EF6\u8FC7\u77ED\uFF0C\u4E0D\u662F\u6709\u6548\u7684 SFNT \u5B57\u4F53", { table: "SFNT" });
+  const r = new Reader(u8);
+  const sfntVersion = r.u32(0);
+  if (sfntVersion !== 65536 && sfntVersion !== 1953658213) {
+    const tag = String.fromCharCode(sfntVersion >> 24 & 255, sfntVersion >> 16 & 255, sfntVersion >> 8 & 255, sfntVersion & 255);
+    throw new FontError(`\u4E0D\u652F\u6301\u7684 sfnt \u7248\u672C 0x${sfntVersion.toString(16).padStart(8, "0")}\uFF08'${tag}'\uFF09\uFF1A\u672C\u5DE5\u5177\u4EC5\u652F\u6301 TrueType glyf \u8F6E\u5ED3\uFF080x00010000 / true\uFF09`, { table: "SFNT" });
+  }
+  const numTables = r.u16(4);
+  if (numTables === 0 || numTables > 256) throw new FontError(`\u8868\u6570\u91CF\u5F02\u5E38: ${numTables}`, { table: "SFNT" });
+  const tables = /* @__PURE__ */ new Map();
+  const records = [];
+  for (let i = 0; i < numTables; i++) {
+    const o = 12 + 16 * i;
+    if (o + 16 > u8.length) throw new FontError(`\u8868\u76EE\u5F55\u8BB0\u5F55 ${i} \u8D8A\u754C`, { table: "SFNT", offset: o });
+    const tag = r.tag(o);
+    const recordChecksum = r.u32(o + 4);
+    const offset = r.u32(o + 8);
+    const length = r.u32(o + 12);
+    if (offset + length > u8.length || offset > u8.length) {
+      throw new FontError(`\u8868 '${tag}' \u6570\u636E\u8D8A\u754C: offset=${offset} length=${length} \u6587\u4EF6\u957F\u5EA6=${u8.length}`, { table: tag, offset });
+    }
+    if (tables.has(tag)) throw new FontError(`\u8868 '${tag}' \u5728\u76EE\u5F55\u4E2D\u91CD\u590D`, { table: tag });
+    const raw = u8.subarray(offset, offset + length);
+    tables.set(tag, { tag, offset, length, recordChecksum, raw });
+    records.push({ tag, offset, length, recordChecksum });
+  }
+  for (const t of REQUIRED_TABLES) {
+    if (!tables.has(t)) throw new FontError(`\u7F3A\u5C11\u5FC5\u9700\u8868 '${t}'`, { table: t });
+  }
+  const head = tables.get("head").raw;
+  if (head.length < 54) throw new FontError("head \u8868\u957F\u5EA6\u4E0D\u8DB3 54 \u5B57\u8282", { table: "head" });
+  const unitsPerEm = new Reader(head).u16(18);
+  const indexToLocFormat = new Reader(head).s16(50);
+  const checkSumAdjustment = new Reader(head).u32(8);
+  if (unitsPerEm < 16 || unitsPerEm > 16384) throw new FontError(`head.unitsPerEm=${unitsPerEm} \u5F02\u5E38`, { table: "head" });
+  if (indexToLocFormat !== 0 && indexToLocFormat !== 1) {
+    throw new FontError(`head.indexToLocFormat=${indexToLocFormat} \u975E\u6CD5\uFF08\u4EC5\u652F\u6301 0 \u77ED loca / 1 \u957F loca\uFF09`, { table: "head" });
+  }
+  const maxp = tables.get("maxp").raw;
+  if (maxp.length < 6) throw new FontError("maxp \u8868\u957F\u5EA6\u4E0D\u8DB3", { table: "maxp" });
+  const numGlyphs = new Reader(maxp).u16(4);
+  if (numGlyphs === 0) throw new FontError("maxp.numGlyphs=0", { table: "maxp" });
+  if (numGlyphs > MAX_GLYPHS) throw new FontError(`numGlyphs=${numGlyphs} \u8D85\u8FC7 4096 \u5B57\u5F62\u4E0A\u9650`, { table: "maxp", gid: numGlyphs - 1 });
+  const hhea = tables.get("hhea").raw;
+  if (hhea.length < 36) throw new FontError("hhea \u8868\u957F\u5EA6\u4E0D\u8DB3 36 \u5B57\u8282", { table: "hhea" });
+  const numberOfHMetrics = new Reader(hhea).u16(34);
+  if (numberOfHMetrics === 0 || numberOfHMetrics > numGlyphs) {
+    throw new FontError(`hhea.numberOfHMetrics=${numberOfHMetrics} \u4E0E numGlyphs=${numGlyphs} \u77DB\u76FE`, { table: "hhea" });
+  }
+  const loca = tables.get("loca").raw;
+  const locaEntryBytes = indexToLocFormat === 0 ? 2 : 4;
+  const expectedLocaLen = (numGlyphs + 1) * locaEntryBytes;
+  if (loca.length < expectedLocaLen) {
+    throw new FontError(`loca \u8868\u957F\u5EA6 ${loca.length} < \u5E94\u6709 ${expectedLocaLen}\uFF08${numGlyphs}+1 \u9879 \xD7 ${locaEntryBytes}\uFF09`, { table: "loca" });
+  }
+  const doc = {
+    fileName,
+    bytes: u8,
+    // 原始字体字节（永不修改；导出总是生成新缓冲）
+    sfntVersion,
+    numTables,
+    records,
+    tables,
+    unitsPerEm,
+    numGlyphs,
+    numberOfHMetrics,
+    indexToLocFormat,
+    checkSumAdjustment,
+    ascender: new Reader(hhea).s16(4),
+    descender: new Reader(hhea).s16(6),
+    hheaLineGap: new Reader(hhea).s16(8),
+    headBBox: {
+      xMin: new Reader(head).s16(36),
+      yMin: new Reader(head).s16(38),
+      xMax: new Reader(head).s16(40),
+      yMax: new Reader(head).s16(42)
+    },
+    validation: null
+  };
+  doc.validation = verifyChecksums(doc);
+  return doc;
+}
+function verifyChecksums(doc) {
+  const tableReports = [];
+  let allTableOk = true;
+  for (const rec of doc.records) {
+    const t = doc.tables.get(rec.tag);
+    let data = t.raw;
+    let computed;
+    if (rec.tag === "head") {
+      const tmp = new Uint8Array(t.raw);
+      new DataView(tmp.buffer, tmp.byteOffset, tmp.byteLength).setUint32(8, 0, false);
+      computed = checksum4(tmp);
+    } else {
+      computed = checksum4(data);
+    }
+    const ok = computed === rec.recordChecksum;
+    if (!ok) allTableOk = false;
+    tableReports.push({ tag: rec.tag, offset: rec.offset, length: rec.length, expected: rec.recordChecksum, computed, ok });
+  }
+  const fileZeroed = new Uint8Array(doc.bytes);
+  const headRec = doc.tables.get("head");
+  new DataView(fileZeroed.buffer, fileZeroed.byteOffset + headRec.offset + 8, 4).setUint32(0, 0, false);
+  const fileSum = checksum4(fileZeroed);
+  const fileMagic = fileSum + doc.checkSumAdjustment >>> 0;
+  const fileOk = fileMagic === FILE_CHECK_MAGIC;
+  return { tables: tableReports, allTableOk, fileSum, fileMagic, fileOk, checksumValid: allTableOk && fileOk };
+}
+
+// src/core/cmap.js
+function createCmap(doc) {
+  const t = doc.tables.get("cmap");
+  if (!t) throw new FontError("\u7F3A\u5C11 cmap \u8868", { table: "cmap" });
+  const d = t.raw;
+  const r = new Reader(d);
+  const numSub = r.u16(2);
+  const subs = [];
+  for (let i = 0; i < numSub; i++) {
+    const o = 4 + 8 * i;
+    const platformID = r.u16(o);
+    const encodingID = r.u16(o + 2);
+    const offset = r.u32(o + 4);
+    if (offset >= d.length) throw new FontError(`cmap \u5B50\u8868 ${i} \u504F\u79FB\u8D8A\u754C`, { table: "cmap" });
+    const format = new Reader(d).u16(offset);
+    subs.push({ platformID, encodingID, offset, format });
+  }
+  const f12 = subs.filter((s) => s.format === 12).sort((a, b) => score12(b) - score12(a))[0];
+  const f4 = subs.filter((s) => s.format === 4).sort((a, b) => score4(b) - score4(a))[0];
+  const map12 = f12 ? parseFormat12(d, f12.offset) : null;
+  const map4 = f4 ? parseFormat4(d, f4.offset, doc.numGlyphs) : null;
+  function score12(s) {
+    if (s.platformID === 3 && s.encodingID === 10) return 100;
+    if (s.platformID === 0 && s.encodingID === 4) return 90;
+    if (s.platformID === 0) return 80;
+    return 10;
+  }
+  function score4(s) {
+    if (s.platformID === 3 && s.encodingID === 1) return 100;
+    if (s.platformID === 0 && (s.encodingID === 3 || s.encodingID === 1)) return 90;
+    return 10;
+  }
+  function map(cp) {
+    if (map12) {
+      const g = map12.lookup(cp);
+      if (g !== null) return g;
+    }
+    if (map4) {
+      const g = map4.lookup(cp);
+      if (g !== null) return g;
+    }
+    return 0;
+  }
+  return {
+    map,
+    subtableInfo: subs.map((s) => ({ platformID: s.platformID, encodingID: s.encodingID, format: s.format, offset: s.offset, selected: s === f12 || s === f4 })),
+    format4: map4 ? map4.describe() : null,
+    format12: map12 ? map12.describe() : null
+  };
+}
+function parseFormat12(d, o) {
+  const r = new Reader(d);
+  const format = r.u16(o);
+  const reserved = r.u16(o + 2);
+  const length = r.u32(o + 4);
+  const language = r.u32(o + 8);
+  const numGroups = r.u32(o + 12);
+  if (format !== 12) throw new FontError(`cmap Format12 \u6807\u8BB0\u9519\u8BEF format=${format}`, { table: "cmap" });
+  if (o + length > d.length) throw new FontError(`cmap Format12 \u957F\u5EA6 ${length} \u8D8A\u754C\uFF08\u8868\u957F ${d.length}\uFF09`, { table: "cmap" });
+  const groups = [];
+  for (let i = 0; i < numGroups; i++) {
+    const g = o + 16 + 12 * i;
+    if (g + 12 > d.length) throw new FontError(`cmap Format12 group ${i} \u8D8A\u754C`, { table: "cmap" });
+    const startChar = r.u32(g);
+    const endChar = r.u32(g + 4);
+    const startGlyph = r.u32(g + 8);
+    if (endChar < startChar) throw new FontError(`cmap Format12 group ${i} \u7801\u4F4D\u8303\u56F4\u53CD\u8F6C U+${startChar.toString(16)}..U+${endChar.toString(16)}`, { table: "cmap" });
+    groups.push({ startChar, endChar, startGlyph });
+  }
+  groups.sort((a, b) => a.startChar - b.startChar);
+  function lookup(cp) {
+    let lo = 0, hi = groups.length - 1, hit = null;
+    while (lo <= hi) {
+      const mid2 = lo + hi >> 1;
+      const g = groups[mid2];
+      if (cp < g.startChar) hi = mid2 - 1;
+      else if (cp > g.endChar) lo = mid2 + 1;
+      else {
+        hit = g;
+        break;
+      }
+    }
+    if (!hit) return null;
+    return hit.startGlyph + (cp - hit.startChar);
+  }
+  return {
+    lookup,
+    describe: () => ({ format: 12, length, language, numGroups, groups: groups.map((g) => ({ ...g })) })
+  };
+}
+function parseFormat4(d, o, numGlyphs) {
+  const r = new Reader(d);
+  const format = r.u16(o);
+  const length = r.u16(o + 2);
+  const language = r.u16(o + 4);
+  const segCountX2 = r.u16(o + 6);
+  const segCount = segCountX2 / 2;
+  if (format !== 4) throw new FontError(`cmap Format4 \u6807\u8BB0\u9519\u8BEF format=${format}`, { table: "cmap" });
+  if (segCountX2 & 1) throw new FontError(`cmap Format4 segCountX2=${segCountX2} \u4E3A\u5947\u6570`, { table: "cmap" });
+  if (o + length > d.length) throw new FontError(`cmap Format4 \u957F\u5EA6 ${length} \u8D8A\u754C\uFF08cmap \u8868\u957F ${d.length}\uFF09`, { table: "cmap" });
+  const endCodeO = o + 14;
+  const startCodeO = endCodeO + segCountX2 + 2;
+  const idDeltaO = startCodeO + segCountX2;
+  const idRangeOffsetO = idDeltaO + segCountX2;
+  const glyphArrayO = idRangeOffsetO + segCountX2;
+  const segments = [];
+  for (let i = 0; i < segCount; i++) {
+    const endCode = r.u16(endCodeO + 2 * i);
+    const startCode = r.u16(startCodeO + 2 * i);
+    const idDelta = r.s16(idDeltaO + 2 * i);
+    const idRangeOffset = r.u16(idRangeOffsetO + 2 * i);
+    segments.push({ i, startCode, endCode, idDelta, idRangeOffset, fieldAddr: idRangeOffsetO + 2 * i });
+  }
+  function lookup(cp) {
+    if (cp > 65535) return null;
+    for (const s of segments) {
+      if (cp < s.startCode || cp > s.endCode) continue;
+      if (s.idRangeOffset === 0) {
+        return cp + s.idDelta & 65535;
+      }
+      const p = s.fieldAddr + s.idRangeOffset + 2 * (cp - s.startCode);
+      if (p + 2 > d.length) {
+        throw new FontError(
+          `cmap Format4 \u975E\u96F6 idRangeOffset \u67E5\u8868\u8D8A\u754C: \u6BB5 ${s.i} U+${cp.toString(16).toUpperCase()} \u5730\u5740 ${p} \u8D85\u51FA cmap \u8868 ${d.length} \u5B57\u8282`,
+          { table: "cmap", codepoint: cp, offset: p }
+        );
+      }
+      return r.u16(p);
+    }
+    return null;
+  }
+  return {
+    lookup,
+    describe: () => ({
+      format: 4,
+      length,
+      language,
+      segCount,
+      segments: segments.map((s) => ({ startCode: s.startCode, endCode: s.endCode, idDelta: s.idDelta, idRangeOffset: s.idRangeOffset })),
+      glyphArrayO
+    })
+  };
+}
+
+// src/core/glyf.js
+var MAX_COMPOSITE_DEPTH = 8;
+var F_ARG_1_AND_2_ARE_WORDS = 1;
+var F_ARGS_ARE_XY_VALUES = 2;
+var F_WE_HAVE_A_SCALE = 8;
+var F_MORE_COMPONENTS = 32;
+var F_WE_HAVE_AN_X_AND_Y_SCALE = 64;
+var F_WE_HAVE_A_TWO_BY_TWO = 128;
+var F_WE_HAVE_INSTRUCTIONS = 256;
+var F_USE_MY_METRICS = 512;
+var F_OVERLAP_COMPOUND = 1024;
+var F_SCALED_COMPONENT_OFFSET = 2048;
+var F_UNSCALED_COMPONENT_OFFSET = 4096;
+function getLocaOffsets(doc) {
+  if (doc._locaOffsets) return doc._locaOffsets;
+  const loca = doc.tables.get("loca").raw;
+  const r = new Reader(loca);
+  const n = doc.numGlyphs + 1;
+  const offs = new Array(n);
+  if (doc.indexToLocFormat === 0) {
+    for (let i = 0; i < n; i++) offs[i] = r.u16(2 * i) * 2;
+  } else {
+    for (let i = 0; i < n; i++) offs[i] = r.u32(4 * i);
+  }
+  const glyfLen = doc.tables.get("glyf").raw.length;
+  for (let i = 0; i < n; i++) {
+    if (offs[i] > glyfLen) {
+      throw new FontError(`loca[${i}]=${offs[i]} \u8D85\u51FA glyf \u8868\u957F\u5EA6 ${glyfLen}`, { table: "loca", gid: Math.min(i, doc.numGlyphs) });
+    }
+  }
+  doc._locaOffsets = offs;
+  return offs;
+}
+function glyphRange(doc, gid) {
+  if (gid < 0 || gid >= doc.numGlyphs) {
+    throw new FontError(`\u5B57\u5F62\u53F7 gid=${gid} \u8D85\u51FA numGlyphs=${doc.numGlyphs}`, { table: "glyf", gid });
+  }
+  const offs = getLocaOffsets(doc);
+  return { start: offs[gid], end: offs[gid + 1] };
+}
+function glyfRecord(doc, gid) {
+  const { start, end } = glyphRange(doc, gid);
+  const glyf = doc.tables.get("glyf").raw;
+  return { bytes: glyf.subarray(start, end), start, end, empty: start === end };
+}
+function decodeSimpleGlyph(doc, gid) {
+  const rec = glyfRecord(doc, gid);
+  if (rec.empty) return { gid, type: "empty", points: [], contourEnds: [] };
+  const b = rec.bytes;
+  const r = new Reader(b);
+  const numberOfContours = r.s16(0);
+  if (numberOfContours < 0) {
+    return parseComposite(doc, gid, rec);
+  }
+  if (numberOfContours === 0) return { gid, type: "simple", numberOfContours: 0, points: [], contourEnds: [], bbox: readBBox(b) };
+  const contourEnds = [];
+  r.seek(10);
+  for (let i = 0; i < numberOfContours; i++) contourEnds.push(r.u16());
+  const instructionLength = r.u16();
+  const instructions = b.subarray(r.p, r.p + instructionLength);
+  r.p += instructionLength;
+  const numPoints = contourEnds[contourEnds.length - 1] + 1;
+  const flags = [];
+  while (flags.length < numPoints) {
+    const f = r.u8();
+    flags.push(f);
+    if (f & 8) {
+      const rep = r.u8();
+      for (let k = 0; k < rep; k++) flags.push(f);
+    }
+  }
+  if (flags.length !== numPoints) {
+    throw new FontError(`glyf gid=${gid} \u6807\u5FD7\u4F4D\u89E3\u538B\u70B9\u6570 ${flags.length} \u4E0E endPts \u63A8\u65AD ${numPoints} \u4E0D\u7B26`, { table: "glyf", gid });
+  }
+  const xs = new Array(numPoints), ys = new Array(numPoints);
+  for (let i = 0; i < numPoints; i++) {
+    const f = flags[i];
+    if (f & 2) {
+      const v = r.u8();
+      xs[i] = f & 16 ? v : -v;
+    } else if (!(f & 16)) {
+      xs[i] = r.s16();
+    } else xs[i] = 0;
+  }
+  for (let i = 0; i < numPoints; i++) {
+    const f = flags[i];
+    if (f & 4) {
+      const v = r.u8();
+      ys[i] = f & 32 ? v : -v;
+    } else if (!(f & 32)) {
+      ys[i] = r.s16();
+    } else ys[i] = 0;
+  }
+  let ax = 0, ay = 0;
+  const points = new Array(numPoints);
+  for (let i = 0; i < numPoints; i++) {
+    ax += xs[i];
+    ay += ys[i];
+    points[i] = { x: ax, y: ay, on: !!(flags[i] & 1), flag: flags[i] };
+  }
+  return { gid, type: "simple", numberOfContours, bbox: readBBox(b), points, contourEnds, instructions };
+}
+function readBBox(b) {
+  return { xMin: new Reader(b).s16(2), yMin: new Reader(b).s16(4), xMax: new Reader(b).s16(6), yMax: new Reader(b).s16(8) };
+}
+function parseComposite(doc, gid, recIn) {
+  const rec = recIn ?? glyfRecord(doc, gid);
+  if (rec.empty) return { gid, type: "empty", components: [] };
+  const b = rec.bytes;
+  const r = new Reader(b);
+  const numberOfContours = r.s16(0);
+  if (numberOfContours !== -1) {
+    throw new FontError(`glyf gid=${gid} \u6807\u8BB0\u4E3A\u590D\u5408\u4F46 numberOfContours=${numberOfContours}\uFF08\u5E94\u4E3A -1\uFF09`, { table: "glyf", gid });
+  }
+  const bbox = readBBox(b);
+  r.seek(10);
+  const components = [];
+  let lastFlags = 0;
+  for (; ; ) {
+    if (r.p + 4 > b.length) throw new FontError(`glyf gid=${gid} \u590D\u5408\u7EC4\u4EF6\u5934\u8D8A\u754C`, { table: "glyf", gid });
+    const flags = r.u16();
+    const compGid = r.u16();
+    lastFlags = flags;
+    let arg1, arg2, argWords;
+    if (flags & F_ARG_1_AND_2_ARE_WORDS) {
+      argWords = true;
+      arg1 = r.s16();
+      arg2 = r.s16();
+    } else {
+      argWords = false;
+      arg1 = r.u8();
+      arg2 = r.u8();
+    }
+    let scaleKind = "none";
+    let matrix = [1, 0, 0, 1];
+    let scaleRaw = [];
+    if (flags & F_WE_HAVE_A_TWO_BY_TWO) {
+      scaleKind = "2x2";
+      const raw = [r.s16(), r.s16(), r.s16(), r.s16()];
+      scaleRaw = raw;
+      matrix = raw.map((v) => v / 16384);
+    } else if (flags & F_WE_HAVE_AN_X_AND_Y_SCALE) {
+      scaleKind = "xy";
+      const sx = r.s16(), sy = r.s16();
+      scaleRaw = [sx, sy];
+      matrix = [sx / 16384, 0, 0, sy / 16384];
+    } else if (flags & F_WE_HAVE_A_SCALE) {
+      scaleKind = "scale";
+      const sc = r.s16();
+      scaleRaw = [sc];
+      matrix = [sc / 16384, 0, 0, sc / 16384];
+    }
+    components.push({
+      flags,
+      gid: compGid,
+      arg1,
+      arg2,
+      argWords,
+      xy: !!(flags & F_ARGS_ARE_XY_VALUES),
+      scaleKind,
+      matrix,
+      scaleRaw,
+      useMyMetrics: !!(flags & F_USE_MY_METRICS),
+      scaledOffset: !!(flags & F_SCALED_COMPONENT_OFFSET),
+      unscaledOffset: !!(flags & F_UNSCALED_COMPONENT_OFFSET),
+      more: !!(flags & F_MORE_COMPONENTS),
+      overlap: !!(flags & F_OVERLAP_COMPOUND),
+      hasInstructions: !!(flags & F_WE_HAVE_INSTRUCTIONS)
+    });
+    if (!(flags & F_MORE_COMPONENTS)) break;
+    if (components.length > MAX_COMPOSITE_DEPTH * 4 + 16) {
+      throw new FontError(`glyf gid=${gid} \u7EC4\u4EF6\u6570\u91CF\u5F02\u5E38\uFF08\u53EF\u80FD\u635F\u574F\uFF09`, { table: "glyf", gid });
+    }
+  }
+  let instructions = new Uint8Array(0);
+  if (lastFlags & F_WE_HAVE_INSTRUCTIONS) {
+    if (r.p + 2 > b.length) throw new FontError(`glyf gid=${gid} \u590D\u5408\u6307\u4EE4\u957F\u5EA6\u8D8A\u754C`, { table: "glyf", gid });
+    const il = r.u16();
+    instructions = b.subarray(r.p, r.p + il);
+    r.p += il;
+  }
+  return { gid, type: "composite", numberOfContours: -1, bbox, components, instructions, recordLength: b.length };
+}
+var mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, on: true, implicit: true });
+function buildContours(points, contourEnds) {
+  const contours = [];
+  const alignPoints = [];
+  let start = 0;
+  for (let ci = 0; ci < contourEnds.length; ci++) {
+    const end = contourEnds[ci];
+    const cp = points.slice(start, end + 1);
+    start = end + 1;
+    const seq = [];
+    for (let i = 0; i < cp.length; i++) {
+      seq.push(cp[i]);
+      const j = (i + 1) % cp.length;
+      if (!cp[i].on && !cp[j].on) seq.push(mid(cp[i], cp[j]));
+    }
+    const contour = [];
+    const m = seq.length;
+    for (let i = 0; i < m; i++) {
+      if (!seq[i].on) continue;
+      let k = 1;
+      let next = null;
+      const offs = [];
+      while (k <= m) {
+        const j = (i + k) % m;
+        if (seq[j].on) {
+          next = { j, p: seq[j] };
+          break;
+        }
+        offs.push(seq[j]);
+        k++;
+      }
+      if (!next) throw new FontError("\u8F6E\u5ED3\u5C55\u5F00\u5931\u8D25\uFF1A\u627E\u4E0D\u5230\u4E0B\u4E00\u4E2A\u5728\u66F2\u7EBF\u70B9", { table: "glyf" });
+      const a = seq[i];
+      const b = next.p;
+      if (offs.length === 0) {
+        contour.push({ a: [a.x, a.y], c: null, b: [b.x, b.y] });
+      } else if (offs.length === 1) {
+        const c = offs[0];
+        contour.push({ a: [a.x, a.y], c: [c.x, c.y], b: [b.x, b.y] });
+      } else {
+        throw new FontError(`\u8F6E\u5ED3\u5C55\u5F00\u5931\u8D25\uFF1A\u4E24\u4E2A\u5728\u66F2\u7EBF\u70B9\u4E4B\u95F4\u51FA\u73B0 ${offs.length} \u4E2A\u8FDE\u7EED\u79BB\u66F2\u7EBF\u70B9\uFF08\u9690\u5F0F\u4E2D\u70B9\u63D2\u5165\u903B\u8F91\u5F02\u5E38\uFF09`, { table: "glyf" });
+      }
+    }
+    contours.push(contour);
+    for (const p of seq) alignPoints.push([p.x, p.y]);
+  }
+  return { contours, alignPoints };
+}
+function transformPoint(p, M) {
+  return [M[0] * p[0] + M[1] * p[1], M[2] * p[0] + M[3] * p[1]];
+}
+function transformSeg(s, M) {
+  return {
+    a: transformPoint(s.a, M),
+    c: s.c ? transformPoint(s.c, M) : null,
+    b: transformPoint(s.b, M)
+  };
+}
+function translateSeg(s, dx, dy) {
+  return { a: [s.a[0] + dx, s.a[1] + dy], c: s.c ? [s.c[0] + dx, s.c[1] + dy] : null, b: [s.b[0] + dx, s.b[1] + dy] };
+}
+function reverseContour(contour) {
+  const out = new Array(contour.length);
+  for (let i = 0; i < contour.length; i++) {
+    const s = contour[contour.length - 1 - i];
+    out[i] = { a: s.b, c: s.c ? [s.c[0], s.c[1]] : null, b: s.a };
+  }
+  return out;
+}
+function bboxFromContours(contours) {
+  let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
+  const eat = (x, y) => {
+    if (x < xMin) xMin = x;
+    if (y < yMin) yMin = y;
+    if (x > xMax) xMax = x;
+    if (y > yMax) yMax = y;
+  };
+  for (const cnt of contours) for (const s of cnt) {
+    eat(s.a[0], s.a[1]);
+    eat(s.b[0], s.b[1]);
+    if (s.c) eat(s.c[0], s.c[1]);
+  }
+  if (!isFinite(xMin)) return { xMin: 0, yMin: 0, xMax: 0, yMax: 0 };
+  return { xMin, yMin, xMax, yMax };
+}
+function expandGlyph(doc, gid, compositeEdits = {}, chain = null, level = 0) {
+  if (gid < 0 || gid >= doc.numGlyphs) {
+    throw new FontError(`\u590D\u5408\u7EC4\u4EF6\u5F15\u7528\u4E86\u4E0D\u5B58\u5728\u7684\u5B57\u5F62 gid=${gid}\uFF08numGlyphs=${doc.numGlyphs}\uFF09`, { table: "glyf", gid });
+  }
+  const path = chain ? chain.slice() : [];
+  if (path.includes(gid)) {
+    throw new FontError(`\u68C0\u6D4B\u5230\u5FAA\u73AF\u590D\u5408\u5B57\u5F62\uFF1A${[...path, gid].map((g) => "gid=" + g).join(" \u2192 ")}\uFF1B\u539F\u5B57\u4F53\u5B57\u8282\u4FDD\u6301\u4E0D\u53D8`, { table: "glyf", gid });
+  }
+  if (level > MAX_COMPOSITE_DEPTH) {
+    throw new FontError(`\u590D\u5408\u5D4C\u5957\u8D85\u8FC7 ${MAX_COMPOSITE_DEPTH} \u5C42\u9650\u5236\uFF08\u5230\u8FBE glyf \u8868 gid=${gid}\uFF0C\u8DEF\u5F84 ${[...path, gid].join("\u2192")}\uFF09`, { table: "glyf", gid });
+  }
+  const rec = glyfRecord(doc, gid);
+  if (rec.empty) {
+    return { gid, empty: true, contours: [], alignPoints: [], bbox: { xMin: 0, yMin: 0, xMax: 0, yMax: 0 }, kind: "empty", placed: [] };
+  }
+  const nc = new Reader(rec.bytes).s16(0);
+  if (nc >= 0) {
+    const simple = decodeSimpleGlyph(doc, gid, rec);
+    const { contours: contours2, alignPoints } = buildContours(simple.points, simple.contourEnds);
+    return { gid, empty: false, kind: "simple", contours: contours2, alignPoints, bbox: bboxFromContours(contours2), simple, placed: [] };
+  }
+  const model = parseComposite(doc, gid, rec);
+  const nextChain = [...path, gid];
+  const contours = [];
+  const parentPoints = [];
+  const placed = [];
+  let inheritedMetricsGid = null;
+  model.components.forEach((c, ci) => {
+    const edit = compositeEdits[`${gid}:${ci}`] || null;
+    const child = expandGlyph(doc, c.gid, compositeEdits, nextChain, level + 1);
+    const M = edit && edit.m ? edit.m.slice() : c.matrix.slice();
+    const xy = edit && edit.xy !== void 0 ? !!edit.xy : c.xy;
+    const dx = edit && edit.dx !== void 0 ? Number(edit.dx) : c.arg1;
+    const dy = edit && edit.dy !== void 0 ? Number(edit.dy) : c.arg2;
+    const arg1 = edit && edit.arg1 !== void 0 ? Number(edit.arg1) : c.arg1;
+    const arg2 = edit && edit.arg2 !== void 0 ? Number(edit.arg2) : c.arg2;
+    const scaled = edit && edit.scaledOffset !== void 0 ? !!edit.scaledOffset : c.scaledOffset;
+    let childContours = child.contours.map((cnt) => cnt.map((s) => transformSeg(s, M)));
+    let childPoints = child.alignPoints.map((p) => transformPoint(p, M));
+    let tx, ty, alignInfo = null;
+    if (xy) {
+      if (scaled) {
+        tx = M[0] * dx + M[1] * dy;
+        ty = M[2] * dx + M[3] * dy;
+      } else {
+        tx = dx;
+        ty = dy;
+      }
+    } else {
+      if (arg1 < 0 || arg1 >= parentPoints.length) {
+        throw new FontError(`\u70B9\u5BF9\u9F50\u53C2\u6570 arg1=${arg1} \u8D8A\u754C\uFF1Agid=${gid} \u7684\u7B2C ${ci + 1} \u4E2A\u7EC4\u4EF6\u5F15\u7528\u524D\u5E8F\u5DF2\u7EC4\u88C5\u70B9\u6570 ${parentPoints.length}`, { table: "glyf", gid });
+      }
+      if (arg2 < 0 || arg2 >= childPoints.length) {
+        throw new FontError(`\u70B9\u5BF9\u9F50\u53C2\u6570 arg2=${arg2} \u8D8A\u754C\uFF1A\u7EC4\u4EF6 gid=${c.gid} \u5C55\u5F00\u70B9\u6570 ${childPoints.length}`, { table: "glyf", gid: c.gid });
+      }
+      tx = parentPoints[arg1][0] - childPoints[arg2][0];
+      ty = parentPoints[arg1][1] - childPoints[arg2][1];
+      alignInfo = { arg1, arg2, parent: parentPoints[arg1].slice(), child: childPoints[arg2].slice(), tx, ty };
+    }
+    childContours = childContours.map((cnt) => cnt.map((s) => translateSeg(s, tx, ty)));
+    childPoints = childPoints.map((p) => [p[0] + tx, p[1] + ty]);
+    const det = M[0] * M[3] - M[1] * M[2];
+    let reversed = false;
+    if (det < 0) {
+      childContours = childContours.map(reverseContour);
+      reversed = true;
+    }
+    contours.push(...childContours);
+    parentPoints.push(...childPoints);
+    if (c.useMyMetrics) inheritedMetricsGid = c.gid;
+    placed.push({
+      ci,
+      gid: c.gid,
+      flags: c.flags,
+      M,
+      dx: xy ? dx : null,
+      dy: xy ? dy : null,
+      xy,
+      scaledOffset: scaled,
+      tx,
+      ty,
+      det,
+      reversed,
+      align: alignInfo,
+      useMyMetrics: c.useMyMetrics,
+      edit: !!edit
+    });
+  });
+  return {
+    gid,
+    empty: false,
+    kind: "composite",
+    contours,
+    alignPoints: parentPoints,
+    bbox: bboxFromContours(contours),
+    components: model.components,
+    placed,
+    inheritedMetricsGid
+  };
+}
+function f2dot14(v) {
+  const raw = Math.round(v * 16384);
+  return Math.max(-32768, Math.min(32767, raw));
+}
+function encodeGlyfWithEdits(doc, compositeEdits) {
+  const offs = getLocaOffsets(doc);
+  const glyfOrig = doc.tables.get("glyf").raw;
+  const parts = [];
+  const newOffsets = [0];
+  const editedGids = [];
+  let cursor = 0;
+  for (let gid = 0; gid < doc.numGlyphs; gid++) {
+    const s = offs[gid], e = offs[gid + 1];
+    const recBytes = glyfOrig.subarray(s, e);
+    const hasEdit = Object.keys(compositeEdits).some((k) => k.startsWith(gid + ":"));
+    let out;
+    if (recBytes.length === 0) {
+      out = new Uint8Array(0);
+    } else if (hasEdit && new Reader(recBytes).s16(0) === -1) {
+      const model = parseComposite(doc, gid, { bytes: recBytes, empty: false });
+      out = encodeCompositeRecord(doc, gid, model, compositeEdits);
+      editedGids.push(gid);
+    } else {
+      out = new Uint8Array(recBytes);
+    }
+    parts.push(out);
+    cursor += out.length;
+    if (cursor & 1) {
+      parts.push(new Uint8Array([0]));
+      cursor += 1;
+    }
+    newOffsets[gid + 1] = cursor;
+  }
+  const glyf = concat(parts);
+  const loca = new Uint8Array((doc.numGlyphs + 1) * 4);
+  const dv = new DataView(loca.buffer);
+  for (let i = 0; i < newOffsets.length; i++) dv.setUint32(4 * i, newOffsets[i] >>> 0, false);
+  return { glyf, loca, indexToLocFormat: 1, editedGids };
+}
+function concat(parts) {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+function encodeCompositeRecord(doc, gid, model, compositeEdits) {
+  const expanded = expandGlyph(doc, gid, compositeEdits);
+  const bb = expanded.bbox;
+  const out = [];
+  const pushU16 = (v) => {
+    out.push(v >> 8 & 255, v & 255);
+  };
+  const pushS16 = (v) => {
+    v = Math.max(-32768, Math.min(32767, v | 0));
+    out.push(v >> 8 & 255, v & 255);
+  };
+  const pushBytes = (arr) => {
+    for (const b of arr) out.push(b & 255);
+  };
+  pushS16(-1);
+  pushS16(Math.round(bb.xMin));
+  pushS16(Math.round(bb.yMin));
+  pushS16(Math.round(bb.xMax));
+  pushS16(Math.round(bb.yMax));
+  model.components.forEach((c, ci) => {
+    const edit = compositeEdits[`${gid}:${ci}`] || {};
+    let flags = c.flags;
+    flags |= F_ARG_1_AND_2_ARE_WORDS;
+    const xy = edit.xy !== void 0 ? !!edit.xy : c.xy;
+    if (xy) flags |= F_ARGS_ARE_XY_VALUES;
+    else flags &= ~F_ARGS_ARE_XY_VALUES;
+    if (edit.scaledOffset !== void 0) {
+      if (edit.scaledOffset) flags |= F_SCALED_COMPONENT_OFFSET;
+      else flags &= ~F_SCALED_COMPONENT_OFFSET;
+    }
+    const m = edit.m ? edit.m.slice() : c.matrix.slice();
+    const matrixEdited = !!edit.m;
+    if (matrixEdited) {
+      flags &= ~(F_WE_HAVE_A_SCALE | F_WE_HAVE_AN_X_AND_Y_SCALE);
+      flags |= F_WE_HAVE_A_TWO_BY_TWO;
+    }
+    if (ci < model.components.length - 1) flags |= F_MORE_COMPONENTS;
+    else flags &= ~F_MORE_COMPONENTS;
+    pushU16(flags);
+    pushU16(c.gid);
+    if (xy) {
+      const dx = edit.dx !== void 0 ? Math.round(Number(edit.dx)) : c.arg1;
+      const dy = edit.dy !== void 0 ? Math.round(Number(edit.dy)) : c.arg2;
+      pushS16(dx);
+      pushS16(dy);
+    } else {
+      const a1 = edit.arg1 !== void 0 ? Math.round(Number(edit.arg1)) : c.arg1;
+      const a2 = edit.arg2 !== void 0 ? Math.round(Number(edit.arg2)) : c.arg2;
+      pushS16(a1);
+      pushS16(a2);
+    }
+    if (flags & F_WE_HAVE_A_TWO_BY_TWO) {
+      pushS16(f2dot14(m[0]));
+      pushS16(f2dot14(m[1]));
+      pushS16(f2dot14(m[2]));
+      pushS16(f2dot14(m[3]));
+    } else if (flags & F_WE_HAVE_AN_X_AND_Y_SCALE) {
+      pushS16(f2dot14(m[0]));
+      pushS16(f2dot14(m[3]));
+    } else if (flags & F_WE_HAVE_A_SCALE) {
+      pushS16(f2dot14(m[0]));
+    }
+  });
+  if (model.instructions && model.instructions.length) {
+    pushU16(model.instructions.length);
+    pushBytes(model.instructions);
+  }
+  return new Uint8Array(out);
+}
+
+// src/core/kerning.js
+function getMetrics(doc, gid) {
+  const hm = doc.tables.get("hmtx").raw;
+  const r = new Reader(hm);
+  const n = doc.numberOfHMetrics;
+  let advance, lsb;
+  if (gid < n) {
+    advance = r.u16(4 * gid);
+    lsb = r.s16(4 * gid + 2);
+  } else {
+    advance = r.u16(4 * (n - 1));
+    lsb = r.s16(4 * n + 2 * (gid - n));
+  }
+  return { advanceWidth: advance, lsb };
+}
+function valueSize(vf) {
+  let s = 0;
+  if (vf & 1) s += 2;
+  if (vf & 2) s += 2;
+  if (vf & 4) s += 2;
+  if (vf & 8) s += 2;
+  if (vf & 16) s += 2;
+  if (vf & 32) s += 2;
+  if (vf & 64) s += 2;
+  if (vf & 128) s += 2;
+  return s;
+}
+function xAdvOffsetInRecord(vf) {
+  return (vf & 1 ? 2 : 0) + (vf & 2 ? 2 : 0);
+}
+function readXAdvanceAt(d, o, vf) {
+  if (!(vf & 4)) return 0;
+  return new Reader(d).s16(o + xAdvOffsetInRecord(vf));
+}
+function parseCoverage(d, o) {
+  const r = new Reader(d);
+  const fmt = r.u16(o);
+  if (fmt === 1) {
+    const n = r.u16(o + 2);
+    const gids = [];
+    for (let i = 0; i < n; i++) gids.push(r.u16(o + 4 + 2 * i));
+    return { format: 1, gids, has: (g) => gids.includes(g) };
+  }
+  if (fmt === 2) {
+    const n = r.u16(o + 2);
+    const ranges = [];
+    const gids = [];
+    for (let i = 0; i < n; i++) {
+      const g = o + 4 + 6 * i;
+      const start = r.u16(g), end = r.u16(g + 2), idx = r.u16(g + 4);
+      ranges.push({ start, end, startIndex: idx });
+      for (let gid = start; gid <= end; gid++) gids.push(gid);
+    }
+    const set = new Set(gids);
+    return { format: 2, ranges, gids, has: (g) => set.has(g) };
+  }
+  throw new FontError(`Coverage \u683C\u5F0F ${fmt} \u4E0D\u652F\u6301`, { table: "GPOS" });
+}
+function parseClassDef(d, o) {
+  const r = new Reader(d);
+  const fmt = r.u16(o);
+  if (fmt === 1) {
+    const startGid = r.u16(o + 2);
+    const count = r.u16(o + 4);
+    const classes = [];
+    for (let i = 0; i < count; i++) classes.push(r.u16(o + 6 + 2 * i));
+    return {
+      format: 1,
+      startGid,
+      count,
+      classes,
+      classOf: (g) => g >= startGid && g < startGid + count ? classes[g - startGid] : 0,
+      describe: () => ({ format: 1, startGid, classes })
+    };
+  }
+  if (fmt === 2) {
+    const n = r.u16(o + 2);
+    const ranges = [];
+    for (let i = 0; i < n; i++) {
+      const g = o + 4 + 6 * i;
+      ranges.push({ start: r.u16(g), end: r.u16(g + 2), class: r.u16(g + 4) });
+    }
+    return {
+      format: 2,
+      ranges,
+      classOf: (g) => {
+        for (const rg of ranges) if (g >= rg.start && g <= rg.end) return rg.class;
+        return 0;
+      },
+      describe: () => ({ format: 2, ranges })
+    };
+  }
+  throw new FontError(`ClassDef \u683C\u5F0F ${fmt} \u4E0D\u652F\u6301`, { table: "GPOS" });
+}
+function createKerningModel(doc, sources = {}) {
+  const kernBytes = sources.kern || doc.tables.get("kern")?.raw || null;
+  const gposBytes = sources.GPOS || doc.tables.get("GPOS")?.raw || null;
+  const kernPairs = /* @__PURE__ */ new Map();
+  const kernEntries = [];
+  if (kernBytes) parseKern(kernBytes, kernPairs, kernEntries);
+  const gposLookups = [];
+  const gposEntries = [];
+  const gposFeatures = [];
+  if (gposBytes) parseGPOS(gposBytes, gposLookups, gposEntries, gposFeatures, doc);
+  const kernFeatureLookupSet = /* @__PURE__ */ new Set();
+  for (const f of gposFeatures) if (f.tag === "kern") for (const li of f.lookupIndices) kernFeatureLookupSet.add(li);
+  const activeLookups = gposLookups.filter((lk) => kernFeatureLookupSet.size === 0 || kernFeatureLookupSet.has(lk.index));
+  function kernLookup(l, r) {
+    const e = kernPairs.get((l & 65535) << 16 | r & 65535);
+    return e ? { value: e.value, entry: e } : null;
+  }
+  function gposLookup(l, r) {
+    for (const lk of activeLookups) {
+      for (const st of lk.subtables) {
+        if (st.format === 1) {
+          const ci = st.coverage.gids.indexOf(l);
+          if (ci < 0) continue;
+          const ps = st.pairSets[ci];
+          if (!ps) continue;
+          for (const pv of ps.pairs) {
+            if (pv.secondGid === r) return { value: pv.value, entry: pv.entry, subtable: st, lookup: lk };
+          }
+        } else if (st.format === 2) {
+          if (!st.coverage.has(l)) continue;
+          const c1 = st.classDef1.classOf(l);
+          const c2 = st.classDef2.classOf(r);
+          if (c1 >= st.classCount1 || c2 >= st.classCount2) continue;
+          const cell = st.matrix[c1 * st.classCount2 + c2];
+          return { value: cell ? cell.value : 0, entry: cell ? cell.entry : null, subtable: st, lookup: lk };
+        }
+      }
+    }
+    return null;
+  }
+  function resolve(l, r, mode) {
+    if (mode === "none") return { value: 0, source: null, hit: false };
+    if (mode === "kern-only") {
+      const k2 = kernLookup(l, r);
+      return k2 ? { value: k2.value, source: "kern", detail: k2.entry, hit: true } : { value: 0, source: null, hit: false };
+    }
+    const g = gposLookup(l, r);
+    if (g) return { value: g.value, source: g.entry.kind === "gpos-f1" ? "gpos-f1" : "gpos-f2", detail: g.entry, hit: true };
+    const k = kernLookup(l, r);
+    if (k) return { value: k.value, source: "kern", detail: k.entry, hit: true };
+    return { value: 0, source: null, hit: false };
+  }
+  return {
+    resolve,
+    kernLookup,
+    gposLookup,
+    kernEntries,
+    gposEntries,
+    gposLookups,
+    gposFeatures,
+    hasKern: !!kernBytes,
+    hasGPOS: !!gposBytes
+  };
+}
+function parseKern(d, kernPairs, kernEntries) {
+  const r = new Reader(d);
+  if (d.length < 4) return;
+  const version = r.u16(0);
+  const numTables = r.u16(2);
+  let p = 4;
+  for (let t = 0; t < numTables; t++) {
+    if (p + 6 > d.length) throw new FontError("kern \u5B50\u8868\u5934\u8D8A\u754C", { table: "kern" });
+    const subVersion = r.u16(p);
+    const length = r.u16(p + 2);
+    const coverage = r.u16(p + 4);
+    const format = coverage >> 8;
+    const flags = coverage & 255;
+    if (length < 6 || p + length > d.length) throw new FontError(`kern \u5B50\u8868 ${t} \u957F\u5EA6 ${length} \u8D8A\u754C`, { table: "kern" });
+    if (format === 0 && subVersion === 0) {
+      const q = p + 6;
+      const nPairs = r.u16(q);
+      let qq = q + 8;
+      for (let i = 0; i < nPairs; i++) {
+        if (qq + 6 > d.length) throw new FontError(`kern Format0 \u7B2C ${i} \u5BF9\u8D8A\u754C`, { table: "kern" });
+        const left = r.u16(qq), right = r.u16(qq + 2);
+        const valueOffset = qq + 4;
+        const value = r.s16(valueOffset);
+        const entry = { kind: "kern-f0", table: "kern", subtable: t, index: i, left, right, value, valueOffset, flags };
+        kernPairs.set((left & 65535) << 16 | right & 65535, entry);
+        kernEntries.push(entry);
+        qq += 6;
+      }
+    }
+    p += length;
+  }
+}
+function parseGPOS(d, lookupsOut, entriesOut, featuresOut, doc) {
+  const r = new Reader(d);
+  if (d.length < 10) throw new FontError("GPOS \u5934\u8FC7\u77ED", { table: "GPOS" });
+  const version = r.u16(0);
+  const scriptOff = r.u16(4);
+  const featureListOff = r.u16(6);
+  const lookupListOff = r.u16(8);
+  if (featureListOff + 2 <= d.length) {
+    const featCount = r.u16(featureListOff);
+    for (let i = 0; i < featCount; i++) {
+      const rec = featureListOff + 2 + 6 * i;
+      if (rec + 6 > d.length) throw new FontError(`GPOS FeatureRecord ${i} \u8D8A\u754C`, { table: "GPOS" });
+      const tag = String.fromCharCode(...d.subarray(rec, rec + 4));
+      const featOff = r.u16(rec + 4);
+      const fa = featureListOff + featOff;
+      if (fa + 4 > d.length) throw new FontError(`GPOS Feature '${tag}' \u8868\u8D8A\u754C`, { table: "GPOS" });
+      const lookupCount2 = r.u16(fa + 2);
+      const lookupIndices = [];
+      for (let k = 0; k < lookupCount2; k++) lookupIndices.push(r.u16(fa + 4 + 2 * k));
+      featuresOut.push({ tag, index: i, lookupIndices });
+    }
+  }
+  if (lookupListOff + 2 > d.length) throw new FontError("GPOS LookupList \u8D8A\u754C", { table: "GPOS" });
+  const lookupCount = r.u16(lookupListOff);
+  for (let li = 0; li < lookupCount; li++) {
+    const loOff = r.u16(lookupListOff + 2 + 2 * li);
+    const la = lookupListOff + loOff;
+    if (la + 6 > d.length) throw new FontError(`GPOS Lookup[${li}] \u5934\u8D8A\u754C`, { table: "GPOS" });
+    const type = r.u16(la);
+    const flag = r.u16(la + 2);
+    const subCount = r.u16(la + 4);
+    const lookup = { index: li, type, flag, subtables: [] };
+    for (let si = 0; si < subCount; si++) {
+      const so = r.u16(la + 6 + 2 * si);
+      const sa = la + so;
+      if (sa + 2 > d.length) throw new FontError(`GPOS Lookup[${li}] Subtable[${si}] \u8D8A\u754C`, { table: "GPOS" });
+      const fmt = r.u16(sa);
+      if (type !== 2) continue;
+      if (fmt === 1) lookup.subtables.push(parsePairPosF1(d, sa, li, si, entriesOut));
+      else if (fmt === 2) lookup.subtables.push(parsePairPosF2(d, sa, li, si, entriesOut));
+      else throw new FontError(`GPOS PairPos \u5B50\u8868\u683C\u5F0F ${fmt} \u4E0D\u652F\u6301\uFF08Lookup ${li} Subtable ${si}\uFF09`, { table: "GPOS" });
+    }
+    lookupsOut.push(lookup);
+  }
+}
+function parsePairPosF1(d, sa, li, si, entriesOut) {
+  const r = new Reader(d);
+  const coverageOff = r.u16(sa + 2);
+  const vf1 = r.u16(sa + 4);
+  const vf2 = r.u16(sa + 6);
+  const pairSetCount = r.u16(sa + 8);
+  const coverage = parseCoverage(d, sa + coverageOff);
+  const sub = { format: 1, lookup: li, index: si, coverage, valueFormat1: vf1, valueFormat2: vf2, pairSets: [] };
+  const sz1 = valueSize(vf1), sz2 = valueSize(vf2);
+  for (let i = 0; i < pairSetCount; i++) {
+    const psOff = r.u16(sa + 10 + 2 * i);
+    const psa = sa + psOff;
+    if (psa + 2 > d.length) throw new FontError(`GPOS PairSet[${i}] \u8D8A\u754C`, { table: "GPOS" });
+    const count = r.u16(psa);
+    const firstGid = coverage.gids[i];
+    const pairs = [];
+    let q = psa + 2;
+    for (let j = 0; j < count; j++) {
+      if (q + 2 + sz1 + sz2 > d.length) throw new FontError(`GPOS PairSet[${i}] Pair[${j}] \u8D8A\u754C`, { table: "GPOS" });
+      const secondGid = r.u16(q);
+      const rec1 = q + 2;
+      const value = readXAdvanceAt(d, rec1, vf1);
+      const valueOffset = vf1 & 4 ? rec1 + xAdvOffsetInRecord(vf1) : null;
+      const entry = { kind: "gpos-f1", table: "GPOS", lookup: li, subtable: si, pairSet: i, pairIndex: j, firstGid, secondGid, value, valueOffset };
+      pairs.push({ secondGid, value, entry });
+      if (valueOffset !== null) entriesOut.push(entry);
+      q = rec1 + sz1 + sz2;
+    }
+    sub.pairSets.push({ firstGid, pairs });
+  }
+  return sub;
+}
+function parsePairPosF2(d, sa, li, si, entriesOut) {
+  const r = new Reader(d);
+  const coverageOff = r.u16(sa + 2);
+  const vf1 = r.u16(sa + 4);
+  const vf2 = r.u16(sa + 6);
+  const classDef1Off = r.u16(sa + 8);
+  const classDef2Off = r.u16(sa + 10);
+  const classCount1 = r.u16(sa + 12);
+  const classCount2 = r.u16(sa + 14);
+  const coverage = parseCoverage(d, sa + coverageOff);
+  const classDef1 = parseClassDef(d, sa + classDef1Off);
+  const classDef2 = parseClassDef(d, sa + classDef2Off);
+  const sub = { format: 2, lookup: li, index: si, coverage, classDef1, classDef2, classCount1, classCount2, valueFormat1: vf1, valueFormat2: vf2, matrix: [] };
+  const sz1 = valueSize(vf1), sz2 = valueSize(vf2);
+  let q = sa + 16;
+  for (let a = 0; a < classCount1; a++) {
+    for (let b = 0; b < classCount2; b++) {
+      if (q + sz1 + sz2 > d.length) throw new FontError(`GPOS PairPosF2 \u77E9\u9635\u5355\u5143 (${a},${b}) \u8D8A\u754C`, { table: "GPOS" });
+      const rec1 = q;
+      const value = readXAdvanceAt(d, rec1, vf1);
+      const valueOffset = vf1 & 4 ? rec1 + xAdvOffsetInRecord(vf1) : null;
+      const entry = { kind: "gpos-f2", table: "GPOS", lookup: li, subtable: si, class1: a, class2: b, value, valueOffset };
+      sub.matrix.push({ class1: a, class2: b, value, entry });
+      if (valueOffset !== null) entriesOut.push(entry);
+      q += sz1 + sz2;
+    }
+  }
+  return sub;
+}
+function applyValuePatches(bytes, patches) {
+  if (!patches || patches.size === 0) return bytes;
+  const out = new Uint8Array(bytes);
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  for (const [off, val] of patches) {
+    if (off < 0 || off + 2 > out.length) throw new FontError(`\u5B57\u8DDD\u8865\u4E01\u504F\u79FB ${off} \u8D85\u51FA\u8868\u957F ${out.length}`, { table: "kern/GPOS", offset: off });
+    dv.setInt16(off, val | 0, false);
+  }
+  return out;
+}
+
+// src/core/layout.js
+function layoutText(doc, text, cmap, model, opts = {}) {
+  const pxSize = opts.pxSize ?? 48;
+  const width = opts.width ?? 1024;
+  const height = opts.height ?? 512;
+  const kernMode = opts.kernMode ?? "gpos-first";
+  const lineHeightFactor = opts.lineHeightFactor ?? 1.25;
+  const marginX = opts.marginX ?? 0;
+  const topPad = opts.topPad ?? 6;
+  const q = pxSize / doc.unitsPerEm;
+  const linePitch = pxSize * lineHeightFactor;
+  const firstBaseline = topPad + (doc.ascender || 800) * q;
+  const chars = Array.from(text);
+  const lines = [];
+  let cur = [];
+  let cursor = marginX;
+  let prevGid = null;
+  let lineIndex = 0;
+  const pushChar = (cp, ch, gid, kernFu, x, y) => {
+    const m = getMetrics(doc, gid);
+    const item = {
+      char: ch,
+      codepoint: cp,
+      gid,
+      x_px: x,
+      y_px: y,
+      advance_px: m.advanceWidth * q,
+      advance_fu: m.advanceWidth,
+      lsb_fu: m.lsb,
+      kern_fu: kernFu,
+      kern_px: kernFu * q,
+      scale: q
+    };
+    cur.push(item);
+    return item;
+  };
+  const startLine = () => {
+    cur = [];
+    cursor = marginX;
+    prevGid = null;
+  };
+  for (const ch of chars) {
+    const cp = ch.codePointAt(0);
+    const gid = cmap.map(cp);
+    const kernRes = prevGid === null ? { value: 0, source: null, hit: false } : model.resolve(prevGid, gid, kernMode);
+    const kernFu = kernRes.value;
+    const kernPx = kernFu * q;
+    let x = cursor + kernPx;
+    const advPx = getMetrics(doc, gid).advanceWidth * q;
+    const y = firstBaseline + lineIndex * linePitch;
+    if (cur.length > 0 && x + advPx > width + 1e-9) {
+      lines.push(cur);
+      lineIndex++;
+      startLine();
+      x = cursor;
+      pushChar(cp, ch, gid, 0, x, firstBaseline + lineIndex * linePitch);
+      cursor += advPx;
+      prevGid = gid;
+      continue;
+    }
+    pushChar(cp, ch, gid, kernFu, x, y);
+    cursor += advPx;
+    prevGid = gid;
+  }
+  if (cur.length) lines.push(cur);
+  const placements = lines.flat();
+  return { lines, placements, pxSize, scale: q, kernMode, width, height, linePitch, firstBaseline };
+}
+function benchmarkText(count = 512) {
+  const pool = [
+    "A",
+    "V",
+    "O",
+    "e",
+    "\xE9",
+    "\xB4",
+    "[",
+    "]",
+    "\\",
+    " ",
+    "A",
+    "V",
+    "e",
+    "\xE9",
+    "O",
+    "V",
+    "[",
+    "]",
+    "\u{1F700}",
+    " "
+    // U+1F700 → gid10 多层复合图标
+  ];
+  let s = "";
+  let i = 0;
+  while (Array.from(s).length < count) {
+    s += pool[i % pool.length];
+    i++;
+  }
+  return Array.from(s).slice(0, count).join("");
+}
+
+// src/core/raster.js
+function flattenQuad(a, c, b, tol = 15e-4, depth = 0, out = []) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1e-12;
+  const dist = Math.abs((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / len;
+  const sag = dist * 0.5;
+  if (sag <= tol || depth >= 12) {
+    out.push([a[0], a[1], b[0], b[1]]);
+    return out;
+  }
+  const m01 = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+  const m12 = [(c[0] + b[0]) / 2, (c[1] + b[1]) / 2];
+  const m = [(m01[0] + m12[0]) / 2, (m01[1] + m12[1]) / 2];
+  flattenQuad(a, m01, m, tol, depth + 1, out);
+  flattenQuad(m, m12, b, tol, depth + 1, out);
+  return out;
+}
+function segmentsFromExpanded(expanded, q, ox, oy, tol = 2e-3) {
+  const segs = [];
+  const T = (p) => [ox + p[0] * q, oy - p[1] * q];
+  for (const contour of expanded.contours) {
+    for (const s of contour) {
+      const a = T(s.a), b = T(s.b);
+      if (s.c) {
+        const c = T(s.c);
+        const flat = flattenQuad(a, c, b, tol);
+        for (const [x0, y0, x1, y1] of flat) segs.push({ x0, y0, x1, y1 });
+      } else {
+        segs.push({ x0: a[0], y0: a[1], x1: b[0], y1: b[1] });
+      }
+    }
+  }
+  return segs;
+}
+function coverageRegion(segments, region) {
+  const { x0, y0, cols, rows, K } = region;
+  const cov = new Float64Array(cols * rows);
+  if (!segments.length || cols <= 0 || rows <= 0) return cov;
+  const buckets = new Array(rows);
+  for (let r = 0; r < rows; r++) buckets[r] = [];
+  for (const s of segments) {
+    const yLo = Math.min(s.y0, s.y1), yHi = Math.max(s.y0, s.y1);
+    if (yHi <= y0 || yLo >= y0 + rows) continue;
+    const r0 = Math.max(0, Math.floor(yLo - y0));
+    const r1 = Math.min(rows - 1, Math.ceil(yHi - y0) - 1);
+    for (let r = r0; r <= r1; r++) buckets[r].push(s);
+  }
+  for (let r = 0; r < rows; r++) {
+    const yT = y0 + r, yB = yT + 1;
+    const edges = [];
+    for (const s of buckets[r]) {
+      if (s.y0 === s.y1) continue;
+      const lo = Math.max(yT, Math.min(s.y0, s.y1));
+      const hi = Math.min(yB, Math.max(s.y0, s.y1));
+      if (hi - lo <= 1e-12) continue;
+      const dy = s.y1 - s.y0;
+      const dx = s.x1 - s.x0;
+      edges.push({
+        id: edges.length,
+        d: s.y1 > s.y0 ? 1 : -1,
+        // y 向下坐标系中的有向穿越符号
+        lo,
+        hi,
+        xAt: (y) => s.x0 + dx * (y - s.y0) / dy
+      });
+    }
+    if (edges.length < 2) continue;
+    const breaks = [yT, yB];
+    for (const s of buckets[r]) {
+      const yLo = Math.min(s.y0, s.y1), yHi = Math.max(s.y0, s.y1);
+      if (yLo > yT + 1e-12 && yLo < yB - 1e-12) breaks.push(yLo);
+      if (yHi > yT + 1e-12 && yHi < yB - 1e-12) breaks.push(yHi);
+    }
+    breaks.sort((a, b) => a - b);
+    const ub = [];
+    for (const b of breaks) if (!ub.length || b - ub[ub.length - 1] > 1e-10) ub.push(b);
+    for (let b = 0; b < ub.length - 1; b++) {
+      integrateBand(edges, ub[b], ub[b + 1], r, x0, cols, K, cov, 0);
+    }
+  }
+  for (let i = 0; i < cov.length; i++) {
+    if (cov[i] < 0) cov[i] = 0;
+    else if (cov[i] > 1) cov[i] = 1;
+  }
+  return cov;
+}
+function integrateBand(allEdges, ba, bb, row, x0, cols, K, cov, depth) {
+  const L = bb - ba;
+  if (L <= 1e-12) return;
+  const EPS = 1e-9;
+  const active = allEdges.filter((e) => e.lo <= ba + EPS && e.hi >= bb - EPS);
+  if (active.length < 2) return;
+  const yA = ba + L * 1e-4;
+  const yB = bb - L * 1e-4;
+  const xa = /* @__PURE__ */ new Map(), xb = /* @__PURE__ */ new Map();
+  for (const e of active) {
+    xa.set(e.id, e.xAt(yA));
+    xb.set(e.id, e.xAt(yB));
+  }
+  const orderA = [...active].sort((p, q) => xa.get(p.id) - xa.get(q.id) || p.id - q.id);
+  const orderB = [...active].sort((p, q) => xb.get(p.id) - xb.get(q.id) || p.id - q.id);
+  let stable = orderA.length === orderB.length;
+  if (stable) {
+    for (let i = 0; i < orderA.length; i++) if (orderA[i].id !== orderB[i].id) {
+      stable = false;
+      break;
+    }
+  }
+  if (!stable && depth < 10) {
+    const splits = [ba, bb];
+    const x0a = /* @__PURE__ */ new Map(), x0b = /* @__PURE__ */ new Map(), slope = /* @__PURE__ */ new Map();
+    for (const e of active) {
+      x0a.set(e.id, e.xAt(ba));
+      x0b.set(e.id, e.xAt(bb));
+      slope.set(e.id, (x0b.get(e.id) - x0a.get(e.id)) / L);
+    }
+    for (let i = 0; i < active.length; i++) {
+      for (let k = i + 1; k < active.length; k++) {
+        const e1 = active[i], e2 = active[k];
+        const da = x0a.get(e1.id) - x0a.get(e2.id);
+        const dv = slope.get(e1.id) - slope.get(e2.id);
+        if (Math.abs(dv) < 1e-15) continue;
+        const t = -da / dv;
+        if (t > 1e-9 && t < L - 1e-9) splits.push(ba + t);
+      }
+    }
+    splits.sort((a, b) => a - b);
+    const us = [];
+    for (const s of splits) if (!us.length || s - us[us.length - 1] > 1e-10) us.push(s);
+    if (us.length > 2) {
+      for (let i = 0; i < us.length - 1; i++) integrateBand(allEdges, us[i], us[i + 1], row, x0, cols, K, cov, depth + 1);
+      return;
+    }
+  }
+  let cum = 0;
+  let left = null;
+  for (const cr of orderA) {
+    const before = cum;
+    cum += cr.d;
+    if (before === 0 && cum !== 0) left = cr;
+    else if (before !== 0 && cum === 0 && left) {
+      emitInterval(left, cr, ba, bb, row, x0, cols, K, cov);
+      left = null;
+    }
+  }
+}
+function emitInterval(eL, eR, ya, yb, row, x0, cols, K, cov) {
+  const L = yb - ya;
+  const lA = eL.xAt(ya), lB = eL.xAt(yb);
+  const rA = eR.xAt(ya), rB = eR.xAt(yb);
+  const xLo = Math.min(lA, lB, rA, rB);
+  const xHi = Math.max(lA, lB, rA, rB);
+  const invW = K;
+  let k0 = Math.floor((xLo - x0) * invW);
+  let k1 = Math.floor((xHi - x0) * invW);
+  if (k0 < 0) k0 = 0;
+  if (k1 > cols - 1) k1 = cols - 1;
+  if (k0 > k1) return;
+  const xAt = (e, y) => e.xAt(y);
+  const overlapAt = (y, xl, xr) => {
+    const l = xAt(eL, y), r = xAt(eR, y);
+    const o = Math.min(r, xr) - Math.max(l, xl);
+    return o > 0 ? o : 0;
+  };
+  for (let k = k0; k <= k1; k++) {
+    const xl = x0 + k / K;
+    const xr = x0 + (k + 1) / K;
+    const ys = [ya, yb];
+    const addRoot = (xA, xB, target) => {
+      const v = (xB - xA) / L;
+      if (Math.abs(v) < 1e-15) return;
+      const t = (target - xA) / v;
+      if (t > 1e-12 && t < L - 1e-12) ys.push(ya + t);
+    };
+    addRoot(lA, lB, xl);
+    addRoot(lA, lB, xr);
+    addRoot(rA, rB, xl);
+    addRoot(rA, rB, xr);
+    ys.sort((a, b) => a - b);
+    const uy = [];
+    for (const y of ys) if (!uy.length || y - uy[uy.length - 1] > 1e-11) uy.push(y);
+    let area = 0;
+    for (let i = 0; i < uy.length - 1; i++) {
+      const a = uy[i], b = uy[i + 1];
+      const oa = overlapAt(a, xl, xr), ob = overlapAt(b, xl, xr);
+      area += (oa + ob) * 0.5 * (b - a);
+    }
+    cov[row * cols + k] += area * K;
+  }
+}
+function rasterGlyphRegion(segments, K) {
+  if (!segments.length) return null;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const s of segments) {
+    if (s.x0 < minX) minX = s.x0;
+    if (s.x1 < minX) minX = s.x1;
+    if (s.x0 > maxX) maxX = s.x0;
+    if (s.x1 > maxX) maxX = s.x1;
+    if (s.y0 < minY) minY = s.y0;
+    if (s.y1 < minY) minY = s.y1;
+    if (s.y0 > maxY) maxY = s.y0;
+    if (s.y1 > maxY) maxY = s.y1;
+  }
+  const col0 = Math.floor(minX * K);
+  const row0 = Math.floor(minY);
+  const cols = Math.max(1, Math.ceil(maxX * K) - col0);
+  const rows = Math.max(1, Math.ceil(maxY) - row0);
+  const x0 = col0 / K;
+  const y0 = row0;
+  const cov = coverageRegion(segments, { x0, y0, cols, rows, K });
+  return { cov, col0, row0, cols, rows, x0, y0 };
+}
+var KERNEL = [1 / 9, 2 / 9, 3 / 9, 2 / 9, 1 / 9];
+function buildChannelCoverages(cov, width, height, K, mode) {
+  const n = width * height;
+  const r = new Float32Array(n), g = new Float32Array(n), b = new Float32Array(n);
+  if (mode === "gray" || K === 1) {
+    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const c = Math.min(1, Math.max(0, cov[j * width + i]));
+      r[j * width + i] = c;
+      g[j * width + i] = c;
+      b[j * width + i] = c;
+    }
+    return { r, g, b };
+  }
+  const CW = width * 3;
+  const filtered = new Float64Array(CW * height);
+  for (let j = 0; j < height; j++) {
+    const rowBase = j * CW;
+    const covRow = j * CW;
+    for (let k = 0; k < CW; k++) {
+      let v = 0;
+      for (let t = -2; t <= 2; t++) {
+        const q = k + t;
+        if (q < 0 || q >= CW) continue;
+        v += KERNEL[t + 2] * cov[covRow + q];
+      }
+      filtered[rowBase + k] = v;
+    }
+    for (let i = 0; i < width; i++) {
+      const f0 = filtered[rowBase + 3 * i];
+      const f1 = filtered[rowBase + 3 * i + 1];
+      const f2 = filtered[rowBase + 3 * i + 2];
+      const idx = j * width + i;
+      if (mode === "bgr") {
+        r[idx] = f2;
+        g[idx] = f1;
+        b[idx] = f0;
+      } else {
+        r[idx] = f0;
+        g[idx] = f1;
+        b[idx] = f2;
+      }
+    }
+  }
+  return { r, g, b };
+}
+function srgbToLinear(c) {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+var ENCODE_LUT_BITS = 12;
+var ENCODE_LUT_N = 1 << ENCODE_LUT_BITS;
+var encodeLUT = null;
+function linearToSrgb8(v) {
+  if (v <= 0) return 0;
+  if (v >= 1) return 255;
+  if (!encodeLUT) {
+    encodeLUT = new Uint8Array(ENCODE_LUT_N + 1);
+    for (let i = 0; i <= ENCODE_LUT_N; i++) {
+      const x = i / ENCODE_LUT_N;
+      const s = x <= 31308e-7 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+      encodeLUT[i] = Math.round(Math.max(0, Math.min(1, s)) * 255);
+    }
+  }
+  return encodeLUT[Math.round(v * ENCODE_LUT_N)];
+}
+function compositeLinear(chan, width, height, fg = [20, 24, 32], bg = [255, 255, 255]) {
+  const out = new Uint8ClampedArray(width * height * 4);
+  const fgLin = fg.map((v) => srgbToLinear(v / 255));
+  const bgLin = bg.map((v) => srgbToLinear(v / 255));
+  const cr = chan.r, cg = chan.g, cb = chan.b;
+  for (let p = 0; p < width * height; p++) {
+    let cov = cr[p];
+    if (cov < 0) cov = 0;
+    else if (cov > 1) cov = 1;
+    out[p * 4] = linearToSrgb8(fgLin[0] * cov + bgLin[0] * (1 - cov));
+    cov = cg[p];
+    if (cov < 0) cov = 0;
+    else if (cov > 1) cov = 1;
+    out[p * 4 + 1] = linearToSrgb8(fgLin[1] * cov + bgLin[1] * (1 - cov));
+    cov = cb[p];
+    if (cov < 0) cov = 0;
+    else if (cov > 1) cov = 1;
+    out[p * 4 + 2] = linearToSrgb8(fgLin[2] * cov + bgLin[2] * (1 - cov));
+    out[p * 4 + 3] = 255;
+  }
+  return { data: out, width, height };
+}
+
+// src/core/pipeline.js
+function rasterizeTextCoverage(doc, layout, compositeEdits = {}, K = 3, flatTol = 15e-4) {
+  const W = layout.width, H = layout.height;
+  const CW = W * K;
+  const cov = new Float64Array(CW * H);
+  const cache = /* @__PURE__ */ new Map();
+  let totalSegs = 0;
+  let glyphRasterMs = 0;
+  const editKey = JSON.stringify(compositeEdits || {});
+  for (const p of layout.placements) {
+    const ck = `${p.gid}|${editKey}`;
+    let exp = cache.get(ck);
+    if (!exp) {
+      exp = expandGlyph(doc, p.gid, compositeEdits);
+      cache.set(ck, exp);
+    }
+    if (exp.empty || !exp.contours.length) continue;
+    const segs = segmentsFromExpanded(exp, p.scale, p.x_px, p.y_px, flatTol);
+    totalSegs += segs.length;
+    const t0 = performanceNow();
+    const region = rasterGlyphRegion(segs, K);
+    glyphRasterMs += performanceNow() - t0;
+    if (!region) continue;
+    const { cov: lc, col0, row0, cols, rows } = region;
+    for (let r = 0; r < rows; r++) {
+      const gr = row0 + r;
+      if (gr < 0 || gr >= H) continue;
+      const srcBase = r * cols;
+      const dstBase = gr * CW;
+      for (let l = 0; l < cols; l++) {
+        const gc = col0 + l;
+        if (gc < 0 || gc >= CW) continue;
+        cov[dstBase + gc] += lc[srcBase + l];
+      }
+    }
+  }
+  for (let i = 0; i < cov.length; i++) if (cov[i] > 1) cov[i] = 1;
+  return { cov, totalSegs, glyphRasterMs, expandedCacheSize: cache.size };
+}
+function performanceNow() {
+  return globalThis.performance && globalThis.performance.now ? globalThis.performance.now() : Date.now();
+}
+function renderDocument(doc, cmap, model, opts) {
+  const tLayout0 = performanceNow();
+  const layout = layoutText(doc, opts.text || "", cmap, model, opts);
+  const tLayout = performanceNow() - tLayout0;
+  const K = opts.mode === "gray" ? 1 : 3;
+  const tR0 = performanceNow();
+  const rc = rasterizeTextCoverage(doc, layout, opts.compositeEdits || {}, K, opts.flatTol ?? 15e-4);
+  const tRaster = performanceNow() - tR0;
+  const tF0 = performanceNow();
+  const chan = buildChannelCoverages(rc.cov, layout.width, layout.height, K, opts.mode || "rgb");
+  const image = compositeLinear(chan, layout.width, layout.height, opts.fg || [24, 28, 38], opts.bg || [255, 255, 255]);
+  const tFilter = performanceNow() - tF0;
+  return {
+    layout,
+    cov: rc.cov,
+    chan,
+    image,
+    K,
+    timings: { layout: tLayout, raster: tRaster, filterComposite: tFilter, total: tLayout + tRaster + tFilter, segments: rc.totalSegs }
+  };
+}
+function renderGlyphInspector(doc, gid, compositeEdits, opts = {}) {
+  const W = opts.width || 320, H = opts.height || 320;
+  const K = opts.K || 1;
+  const exp = expandGlyph(doc, gid, compositeEdits || {});
+  if (exp.empty) {
+    const cov2 = new Float64Array(W * H * K);
+    return { exp, cov: cov2, chan: { r: new Float32Array(W * H), g: new Float32Array(W * H), b: new Float32Array(W * H) }, image: compositeLinear({ r: new Float32Array(W * H), g: new Float32Array(W * H), b: new Float32Array(W * H) }, W, H, opts.fg || [24, 28, 38], opts.bg || [255, 255, 255]), transform: null };
+  }
+  const bb = exp.bbox;
+  const pad = opts.padding ?? 24;
+  const bw = Math.max(1, bb.xMax - bb.xMin), bh = Math.max(1, bb.yMax - bb.yMin);
+  const q = Math.min((W - 2 * pad) / bw, (H - 2 * pad) / bh);
+  const cx = W / 2, cy = H / 2;
+  const ox = cx - (bb.xMin + bb.xMax) / 2 * q;
+  const oy = cy + (bb.yMin + bb.yMax) / 2 * q;
+  const segs = segmentsFromExpanded(exp, q, ox, oy, opts.flatTol ?? 8e-4);
+  const region = rasterGlyphRegion(segs, K);
+  const cov = new Float64Array(W * K * H);
+  if (region) {
+    const { cov: lc, col0, row0, cols, rows } = region;
+    const CW = W * K;
+    for (let r = 0; r < rows; r++) {
+      const gr = row0 + r;
+      if (gr < 0 || gr >= H) continue;
+      for (let l = 0; l < cols; l++) {
+        const gc = col0 + l;
+        if (gc < 0 || gc >= CW) continue;
+        cov[gr * CW + gc] = lc[r * cols + l];
+      }
+    }
+  }
+  const mode = opts.mode || "gray";
+  const chan = buildChannelCoverages(cov, W, H, K, mode);
+  const image = compositeLinear(chan, W, H, opts.fg || [30, 34, 48], opts.bg || [248, 250, 252]);
+  return { exp, cov, chan, image, K, transform: { q, ox, oy, W, H } };
+}
+function coverageBytes(cov) {
+  return new Uint8Array(cov.buffer, cov.byteOffset, cov.byteLength);
+}
+
+// src/core/export-ttf.js
+function asMap(patches) {
+  if (!patches) return /* @__PURE__ */ new Map();
+  if (patches instanceof Map) return patches;
+  return new Map(Object.entries(patches).map(([k, v]) => [Number(k), Number(v)]));
+}
+function exportTTF(doc, edits = {}) {
+  const compositeEdits = edits.composite || {};
+  const kernPatches = asMap(edits.kern);
+  const gposPatches = asMap(edits.GPOS);
+  const overrides = /* @__PURE__ */ new Map();
+  const changedTables = [];
+  let switchedToLongLoca = false;
+  let editedGids = [];
+  if (Object.keys(compositeEdits).length > 0) {
+    const res = encodeGlyfWithEdits(doc, compositeEdits);
+    overrides.set("glyf", res.glyf);
+    overrides.set("loca", res.loca);
+    switchedToLongLoca = true;
+    editedGids = res.editedGids;
+    changedTables.push("glyf", "loca");
+  }
+  const kernOrig = doc.tables.get("kern")?.raw;
+  if (kernOrig && kernPatches.size > 0) {
+    overrides.set("kern", applyValuePatches(kernOrig, kernPatches));
+    changedTables.push("kern");
+  }
+  const gposOrig = doc.tables.get("GPOS")?.raw;
+  if (gposOrig && gposPatches.size > 0) {
+    overrides.set("GPOS", applyValuePatches(gposOrig, gposPatches));
+    changedTables.push("GPOS");
+  }
+  const headOrig = doc.tables.get("head").raw;
+  const headBlob = new Uint8Array(headOrig);
+  const hd = new DataView(headBlob.buffer, headBlob.byteOffset, headBlob.byteLength);
+  hd.setUint32(8, 0, false);
+  if (switchedToLongLoca) hd.setInt16(50, 1, false);
+  overrides.set("head", headBlob);
+  changedTables.push("head");
+  const records = doc.records;
+  const n = records.length;
+  const headerSize = 12 + 16 * n;
+  const layout = [];
+  let cursor = headerSize;
+  for (const rec of records) {
+    if (cursor & 3) cursor += 4 - (cursor & 3);
+    const blob = overrides.get(rec.tag) || doc.tables.get(rec.tag).raw;
+    layout.push({ rec, blob, offset: cursor, length: blob.length });
+    cursor += blob.length;
+    cursor += 4 - (blob.length & 3) & 3;
+  }
+  const total = cursor;
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, doc.sfntVersion >>> 0, false);
+  dv.setUint16(4, n, false);
+  const maxPow2 = 1 << Math.floor(Math.log2(n));
+  dv.setUint16(6, maxPow2 * 16, false);
+  dv.setUint16(8, Math.log2(maxPow2), false);
+  dv.setUint16(10, n * 16 - maxPow2 * 16, false);
+  layout.forEach((item, i) => {
+    const o = 12 + 16 * i;
+    const tagBytes = new TextEncoder().encode(item.rec.tag);
+    out.set(tagBytes.subarray(0, 4), o);
+    const checksum = checksum4(item.blob);
+    dv.setUint32(o + 4, checksum >>> 0, false);
+    dv.setUint32(o + 8, item.offset >>> 0, false);
+    dv.setUint32(o + 12, item.length >>> 0, false);
+    out.set(item.blob, item.offset);
+  });
+  const fileSum = checksum4(out);
+  const adj = FILE_CHECK_MAGIC - fileSum >>> 0;
+  const headLayout = layout.find((it) => it.rec.tag === "head");
+  dv.setUint32(headLayout.offset + 8, adj, false);
+  const verifySum = checksum4(out);
+  if (verifySum >>> 0 !== FILE_CHECK_MAGIC) {
+    throw new FontError("\u5BFC\u51FA\u540E\u6574\u6587\u4EF6\u6821\u9A8C\u548C\u81EA\u68C0\u5931\u8D25", { table: "SFNT" });
+  }
+  return { bytes: out, changedTables: [...new Set(changedTables)], switchedToLongLoca, editedGids };
+}
+
+// src/core/sample-data.js
+var SAMPLE_FONTS = [
+  {
+    id: "compact_short",
+    name: "compact_short.ttf\uFF08\u77ED loca / cmap4 \u975E\u96F6 idRangeOffset\uFF09",
+    fileName: "compact_short.ttf",
+    base64: "AAEAAAALAIAAAwAwR1BPU6/ZvwUAAAC8AAAAomNtYXD5LwJGAAABYAAAAPpnbHlm1rrP7QAAAlwAAAGUaGVhZGHbQz0AAAPwAAAANmhoZWEFtgH+AAAEKAAAACRobXR4EsACCAAABEwAAAAoa2Vybv/T/7QAAAR0AAAAJGxvY2ECLgKqAAAEmAAAABhtYXhwABwAYwAABLAAAAAgbmFtZQGdBgsAAATQAAAAJHBvc3T/nwAyAAAE9AAAACAAAQAAAAoAHgAsAAFERkxUAAgABAAAAAD//wABAAAAAWtlcm4ACAAAAAEAAAABAAQAAgAAAAIACgAsAAEADgAEAAAAAgAWABwAAQACAAIAAwABAAP/kgABAAX/xAACACIABAAAACwANgADAAMAAAAAAAAAAP/n/+IAAP/O/78AAgABAAIAAwAAAAEAAgACAAEAAgACAAIABAAFAAEABwAHAAIAAAAAAAIAAwABAAAAFAADAAoAAAByAAQAXgAAABIAEAADAAIAIABBAE8AVgBdAGUAtADp//8AAAAgAEEATwBWAFsAZQC0AOn////h/8H/tf+tAAD/oP9S/x4AAQAAAAAAAAAAAAoAAAAAAAAAAAAIAAAACQAMAAAAAACIAAAAAAAAAAoAAAAgAAAAIAAAAAEAAABBAAAAQQAAAAIAAABPAAAATwAAAAQAAABWAAAAVgAAAAMAAABbAAAAWwAAAAgAAABdAAAAXQAAAAkAAABlAAAAZQAAAAUAAAC0AAAAtAAAAAYAAADpAAAA6QAAAAcAAfcAAAH3AAAAAAoAAAACADIAAAHCArwAAwAHAAAzESERJSERITIBkP62AQT+/AK8/URGAjAAAgAoAAAClALQAAcACgAAMwEzASMnIQcTMwMoAQ5QAQ5kS/7yS27IZALQ/TDIyAEiAQ4AAAEAKAAAApQC0AAGAAATMxMTMwEjKGnNzWn+/GQC0P28AkT9MAAAAAACADwAFAKAArwABwAPAAASECAgEBAgIBIUMjI0NCIiPAEiASL+3v7ebrS0tLQBaAFU/qz+rAFU8PDwAAACADwAAAIIAggACwAPAAATEzISByEWFjcXBiQTMyYiPNzcFBT+rBS0eBSg/uhu8ArcAQQBBP78KIIKMlAyFAEYjAAAAAEAZAIIAQQCxgADAAATNzMHZFpGbgIIvr4AAP//ADwAAAIIAsYSIgAFAAAQAAAGAQAAAAABAFD/nAFAAuQABwAAFxEzFSMRMxVQ8JaWZANIWv1sWgAAAP//AFD/nAFAAuQQQwAIAZAAAMAAQAAAAP//AAAAAAJYArwQYgAEAAAgADAACAsABwEsAGQgAAAAAAEAAAABAABHVyrsXw889QALA+gAAAAAAAAAAAAAAAAAAAAAAAD/OAK8AyAAAAAIAAIAAAAAAAAAAQAAAyD/OAAAArwAAAAAApQAAQAAAAAAAAAAAAAAAAAAAAkB9AAyASwAAAK8ACgCvAAoArwAPAIwADwBLABkAjAAPAGQAFAAUAAeAAAAAQAAACAAAQADAAwAAQAGAAIAA/+wAAMAAv+1AAMABP/YAAAAFAAUAC4AQgBgAIIAkACcAK4AugDKAAEAAAALACAABABAAAgAAQAAAAAAAAAAAAAAAAAEAAIAAAABABIAAwABBAkAAQASAAAAQgBlAG4AYwBoAFMAYQBuAHMAAwAAAAAAAP+cADIAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  {
+    id: "bench_sans",
+    name: "bench_sans.ttf\uFF08\u957F loca / Format12 \u8F85\u52A9\u5E73\u9762 U+1F700\uFF09",
+    fileName: "bench_sans.ttf",
+    base64: "AAEAAAALAIAAAwAwR1BPU6/ZvwUAAAC8AAAAomNtYXD5LwJGAAABYAAAAPpnbHlm1rrP7QAAAlwAAAGUaGVhZGHbQz4AAAPwAAAANmhoZWEFtgH+AAAEKAAAACRobXR4EsACCAAABEwAAAAoa2Vybv/T/7QAAAR0AAAAJGxvY2EAAAmwAAAEmAAAADBtYXhwABwAYwAABMgAAAAgbmFtZQGdBgsAAAToAAAAJHBvc3T/nwAyAAAFDAAAACAAAQAAAAoAHgAsAAFERkxUAAgABAAAAAD//wABAAAAAWtlcm4ACAAAAAEAAAABAAQAAgAAAAIACgAsAAEADgAEAAAAAgAWABwAAQACAAIAAwABAAP/kgABAAX/xAACACIABAAAACwANgADAAMAAAAAAAAAAP/n/+IAAP/O/78AAgABAAIAAwAAAAEAAgACAAEAAgACAAIABAAFAAEABwAHAAIAAAAAAAIAAwABAAAAFAADAAoAAAByAAQAXgAAABIAEAADAAIAIABBAE8AVgBdAGUAtADp//8AAAAgAEEATwBWAFsAZQC0AOn////h/8H/tf+tAAD/oP9S/x4AAQAAAAAAAAAAAAoAAAAAAAAAAAAIAAAACQAMAAAAAACIAAAAAAAAAAoAAAAgAAAAIAAAAAEAAABBAAAAQQAAAAIAAABPAAAATwAAAAQAAABWAAAAVgAAAAMAAABbAAAAWwAAAAgAAABdAAAAXQAAAAkAAABlAAAAZQAAAAUAAAC0AAAAtAAAAAYAAADpAAAA6QAAAAcAAfcAAAH3AAAAAAoAAAACADIAAAHCArwAAwAHAAAzESERJSERITIBkP62AQT+/AK8/URGAjAAAgAoAAAClALQAAcACgAAMwEzASMnIQcTMwMoAQ5QAQ5kS/7yS27IZALQ/TDIyAEiAQ4AAAEAKAAAApQC0AAGAAATMxMTMwEjKGnNzWn+/GQC0P28AkT9MAAAAAACADwAFAKAArwABwAPAAASECAgEBAgIBIUMjI0NCIiPAEiASL+3v7ebrS0tLQBaAFU/qz+rAFU8PDwAAACADwAAAIIAggACwAPAAATEzISByEWFjcXBiQTMyYiPNzcFBT+rBS0eBSg/uhu8ArcAQQBBP78KIIKMlAyFAEYjAAAAAEAZAIIAQQCxgADAAATNzMHZFpGbgIIvr4AAP//ADwAAAIIAsYSIgAFAAAQAAAGAQAAAAABAFD/nAFAAuQABwAAFxEzFSMRMxVQ8JaWZANIWv1sWgAAAP//AFD/nAFAAuQQQwAIAZAAAMAAQAAAAP//AAAAAAJYArwQYgAEAAAgADAACAsABwEsAGQgAAAAAAEAAAABAABLsxx+Xw889QALA+gAAAAAAAAAAAAAAAAAAAAAAAD/OAK8AyAAAAAIAAIAAQAAAAAAAQAAAyD/OAAAArwAAAAAApQAAQAAAAAAAAAAAAAAAAAAAAkB9AAyASwAAAK8ACgCvAAoArwAPAIwADwBLABkAjAAPAGQAFAAUAAeAAAAAQAAACAAAQADAAwAAQAGAAIAA/+wAAMAAv+1AAMABP/YAAAAAAAAACgAAAAoAAAAXAAAAIQAAADAAAABBAAAASAAAAE4AAABXAAAAXQAAAGUAAEAAAALACAABABAAAgAAQAAAAAAAAAAAAAAAAAEAAIAAAABABIAAwABBAkAAQASAAAAQgBlAG4AYwBoAFMAYQBuAHMAAwAAAAAAAP+cADIAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  }
+];
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+
+// src/app.js
+var $ = (id) => document.getElementById(id);
+var DEFAULT_TEXT = "AVOe\xE9\xB4[]\\\u{1F700}  AV VA VO  AVOe\xE9";
+var INSPECT_PX = 460;
+var state = {
+  doc: null,
+  cmap: null,
+  km: null,
+  fileName: "",
+  text: DEFAULT_TEXT,
+  pxSize: 44,
+  lineHeight: 1.25,
+  width: 1024,
+  height: 512,
+  mode: "rgb",
+  kernMode: "gpos-first",
+  fg: [24, 28, 42],
+  bg: [255, 255, 255],
+  composite: {},
+  kernPatches: /* @__PURE__ */ new Map(),
+  gposPatches: /* @__PURE__ */ new Map(),
+  history: [],
+  hIdx: -1,
+  selectedGid: 2,
+  lastRender: null,
+  lastHash: null,
+  lastLayout: null,
+  inspector: null,
+  hoverCell: null,
+  renderSeq: 0
+};
+function snapshotEdits() {
+  return {
+    composite: JSON.parse(JSON.stringify(state.composite)),
+    kern: [...state.kernPatches.entries()],
+    gpos: [...state.gposPatches.entries()]
+  };
+}
+function restoreSnapshot(snap) {
+  state.composite = JSON.parse(JSON.stringify(snap.composite || {}));
+  state.kernPatches = new Map(snap.kern || []);
+  state.gposPatches = new Map(snap.gpos || []);
+}
+function resetHistory() {
+  state.history = [snapshotEdits()];
+  state.hIdx = 0;
+  updateHistoryButtons();
+}
+function pushHistory() {
+  const snap = snapshotEdits();
+  const top = state.history[state.hIdx];
+  if (top && JSON.stringify(top) === JSON.stringify(snap)) {
+    updateHistoryButtons();
+    return;
+  }
+  state.history = state.history.slice(0, state.hIdx + 1);
+  state.history.push(snap);
+  if (state.history.length > 60) state.history.shift();
+  state.hIdx = state.history.length - 1;
+  updateHistoryButtons();
+}
+function undo() {
+  if (state.hIdx <= 0) return;
+  state.hIdx--;
+  restoreSnapshot(state.history[state.hIdx]);
+  updateHistoryButtons();
+  refreshAfterEdit();
+}
+function redo() {
+  if (state.hIdx >= state.history.length - 1) return;
+  state.hIdx++;
+  restoreSnapshot(state.history[state.hIdx]);
+  updateHistoryButtons();
+  refreshAfterEdit();
+}
+function updateHistoryButtons() {
+  $("btnUndo").disabled = state.hIdx <= 0;
+  $("btnRedo").disabled = state.hIdx >= state.history.length - 1;
+}
+function showError(err, title = "\u5B57\u4F53\u5904\u7406\u5931\u8D25") {
+  const banner = $("errorBanner");
+  banner.hidden = false;
+  $("errorTitle").textContent = title;
+  const parts = [err?.message || String(err)];
+  if (err?.table) parts.push(`\u3010\u8868 ${err.table}${err.gid !== void 0 ? ` / \u5B57\u5F62 gid=${err.gid}` : ""}\u3011`);
+  $("errorMsg").textContent = parts.join(" ");
+  console.error("[TTF checker]", err);
+}
+function clearError() {
+  $("errorBanner").hidden = true;
+}
+$("errorClose").addEventListener("click", clearError);
+async function loadFontBytes(bytes, fileName) {
+  try {
+    const doc = parseSFNT(bytes, { fileName });
+    const cmap = createCmap(doc);
+    const km = createKerningModel(doc);
+    state.doc = doc;
+    state.cmap = cmap;
+    state.km = km;
+    state.fileName = fileName;
+    state.composite = {};
+    state.kernPatches = /* @__PURE__ */ new Map();
+    state.gposPatches = /* @__PURE__ */ new Map();
+    state.selectedGid = Math.min(2, doc.numGlyphs - 1);
+    state.lastHash = null;
+    resetHistory();
+    clearError();
+    populateFontPanel();
+    populateGlyphSelect();
+    buildGidCharMap();
+    renderKernTables();
+    renderVerdict();
+    syncSettingsFromState();
+    await renderMain();
+    renderInspector();
+    switchTab("render");
+  } catch (e) {
+    showError(e, "\u5B57\u4F53\u6821\u9A8C/\u89E3\u6790\u5931\u8D25\uFF08\u539F\u5B57\u4F53\u5DF2\u4FDD\u7559\uFF0C\u53EF\u7EE7\u7EED\u4F7F\u7528\u5DF2\u52A0\u8F7D\u5B57\u4F53\uFF09");
+  }
+}
+function populateFontPanel() {
+  const doc = state.doc;
+  const name = (() => {
+    try {
+      return doc.tables.get("name") ? readNameSafe(doc) : "";
+    } catch {
+      return "";
+    }
+  })();
+  $("fontMeta").innerHTML = `
+    <div class="fname">${escapeHtml(name || doc.fileName || "font.ttf")}</div>
+    <div class="kv">
+      <span class="kv-chip">upem=${doc.unitsPerEm}</span>
+      <span class="kv-chip">glyphs=${doc.numGlyphs}</span>
+      <span class="kv-chip">loca=${doc.indexToLocFormat === 0 ? "short(u16\xD72)" : "long(u32)"}</span>
+      <span class="kv-chip">hMetrics=${doc.numberOfHMetrics}</span>
+      <span class="kv-chip">tables=${doc.numTables}</span>
+      <span class="kv-chip">${(doc.bytes.length / 1024).toFixed(1)} KiB</span>
+    </div>`;
+  const tc = $("tableChecks");
+  tc.innerHTML = "";
+  for (const t of doc.validation.tables) {
+    const row = document.createElement("div");
+    row.className = "tc-row";
+    row.title = t.ok ? `checksum ${t.expected.toString(16)} \u4E00\u81F4` : `\u76EE\u5F55\u6821\u9A8C\u548C ${t.expected.toString(16)} \u2260 \u8BA1\u7B97 ${t.computed.toString(16)}`;
+    row.innerHTML = `<span class="tc-tag">${escapeHtml(t.tag)}</span>
+      <span class="tc-detail">off=${t.offset} len=${t.length}</span>
+      <span class="${t.ok ? "tc-ok" : "tc-bad"}">${t.ok ? "\u2713" : "\u2717 \u6821\u9A8C\u548C"}</span>`;
+    tc.appendChild(row);
+  }
+  const fileRow = document.createElement("div");
+  fileRow.className = "tc-row";
+  fileRow.innerHTML = `<span class="tc-tag">FILE</span><span class="tc-detail">checkSumAdjustment \u6574\u6587\u4EF6 magic</span>
+    <span class="${doc.validation.fileOk ? "tc-ok" : "tc-bad"}">${doc.validation.fileOk ? "\u2713 B1B0AFBA" : "\u2717"}</span>`;
+  tc.appendChild(fileRow);
+}
+function readNameSafe(doc) {
+  const t = doc.tables.get("name");
+  if (!t) return "";
+  const d = t.raw;
+  const count = new DataView(d.buffer, d.byteOffset, d.byteLength).getUint16(2, false);
+  const strOff = new DataView(d.buffer, d.byteOffset, d.byteLength).getUint16(4, false);
+  for (let i = 0; i < count; i++) {
+    const o = 6 + 12 * i;
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    const pid = dv.getUint16(o, false), nid = dv.getUint16(o + 6, false);
+    const len = dv.getUint16(o + 8, false), off = dv.getUint16(o + 10, false);
+    if (nid !== 1) continue;
+    const raw = d.subarray(strOff + off, strOff + off + len);
+    return pid === 3 || pid === 0 ? new TextDecoder("utf-16be").decode(raw).replace(/\0/g, "") : new TextDecoder("latin1").decode(raw);
+  }
+  return "";
+}
+function renderVerdict() {
+  const v = $("verdict");
+  const ok = state.doc.validation.checksumValid;
+  const bad = state.doc.validation.tables.filter((t) => !t.ok).map((t) => t.tag);
+  v.className = "verdict " + (ok ? "ok" : "bad");
+  v.innerHTML = ok ? `<span class="big">\u2713 SFNT \u6821\u9A8C\u901A\u8FC7</span><div>\u5168\u90E8\u8868\u6821\u9A8C\u548C\uFF08head \u6309 adjustment \u7F6E\u96F6\u8BA1\u7B97\uFF09\u4E0E\u6574\u6587\u4EF6 <code>0xB1B0AFBA</code> \u5747\u5408\u89C4\uFF1Bcmap / loca / glyf / kern / GPOS \u89E3\u6790\u6210\u529F\u3002</div>` : `<span class="big">\u2717 \u6821\u9A8C\u53D1\u73B0\u95EE\u9898</span><div>\u5F02\u5E38\u8868\uFF1A${bad.join(", ")}\u3002\u4ECD\u53EF\u67E5\u770B\u89E3\u6790\u7ED3\u679C\uFF0C\u4F46\u5BFC\u51FA\u4F1A\u91CD\u5EFA\u5168\u90E8\u6821\u9A8C\u548C\u3002</div>`;
+}
+var gidChar = /* @__PURE__ */ new Map();
+function buildGidCharMap() {
+  gidChar = /* @__PURE__ */ new Map();
+  const cmap = state.cmap;
+  try {
+    const f12 = cmap.format12;
+    if (f12) for (const g of f12.groups) {
+      for (let cp = g.startChar; cp <= g.endChar && cp - g.startChar < 2e5; cp++) {
+        const gid = g.startGlyph + (cp - g.startChar);
+        if (gid > 0 && !gidChar.has(gid)) gidChar.set(gid, String.fromCodePoint(cp));
+      }
+    }
+    const f4 = cmap.format4;
+    if (f4) for (const s of f4.segments) {
+      for (let cp = s.startCode; cp <= s.endCode; cp++) {
+        if (cp > 65535) break;
+        const gid = cmap.map(cp);
+        if (gid > 0 && !gidChar.has(gid)) gidChar.set(gid, String.fromCodePoint(cp));
+        if (s.endCode - s.startCode > 7e4) break;
+      }
+    }
+  } catch (e) {
+    console.warn("gid char map", e);
+  }
+}
+function populateGlyphSelect() {
+  const sel = $("glyphSelect");
+  sel.innerHTML = "";
+  for (let g = 0; g < state.doc.numGlyphs; g++) {
+    const opt = document.createElement("option");
+    opt.value = String(g);
+    const ch = gidChar.get(g);
+    opt.textContent = `gid ${g}${ch ? `  ${ch}` : ""}`;
+    if (g === state.selectedGid) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+$("glyphSelect").addEventListener("change", (e) => {
+  state.selectedGid = Number(e.target.value);
+  state.hoverCell = null;
+  renderInspector();
+});
+function syncSettingsFromState() {
+  $("textInput").value = state.text;
+  $("pxSize").value = state.pxSize;
+  $("lineHeight").value = state.lineHeight;
+  $("canvasW").value = state.width;
+  $("canvasH").value = state.height;
+  $("renderMode").value = state.mode;
+  $("kernMode").value = state.kernMode;
+  $("fgColor").value = toHex(state.fg);
+  $("fgHex").value = toHex(state.fg);
+  $("bgColor").value = toHex(state.bg);
+  $("bgHex").value = toHex(state.bg);
+  $("kernModeReadout").textContent = { "gpos-first": "GPOS \u4F18\u5148", "kern-only": "\u4EC5 kern", none: "\u7981\u7528\u5B57\u8DDD" }[state.kernMode];
+}
+function toHex([r, g, b]) {
+  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+function parseHex(s) {
+  let m = /^#?([0-9a-f]{6})$/i.exec(s.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+var mainDebounce = 0;
+function scheduleMainRender(delay = 90) {
+  clearTimeout(mainDebounce);
+  mainDebounce = setTimeout(() => {
+    renderMain();
+  }, delay);
+}
+$("textInput").addEventListener("input", (e) => {
+  state.text = e.target.value;
+  scheduleMainRender(160);
+});
+$("pxSize").addEventListener("input", (e) => {
+  state.pxSize = clampInt(e.target.value, 8, 400, 44);
+  scheduleMainRender();
+});
+$("lineHeight").addEventListener("input", (e) => {
+  state.lineHeight = clampNum(e.target.value, 0.8, 3, 1.25);
+  scheduleMainRender();
+});
+$("canvasW").addEventListener("input", (e) => {
+  state.width = clampInt(e.target.value, 64, 4096, 1024);
+  resizeMainCanvas();
+  scheduleMainRender();
+});
+$("canvasH").addEventListener("input", (e) => {
+  state.height = clampInt(e.target.value, 64, 4096, 512);
+  resizeMainCanvas();
+  scheduleMainRender();
+});
+$("renderMode").addEventListener("change", (e) => {
+  state.mode = e.target.value;
+  scheduleMainRender(0);
+});
+$("kernMode").addEventListener("change", (e) => {
+  state.kernMode = e.target.value;
+  $("kernModeReadout").textContent = { "gpos-first": "GPOS \u4F18\u5148", "kern-only": "\u4EC5 kern", none: "\u7981\u7528\u5B57\u8DDD" }[state.kernMode];
+  renderKernTables();
+  scheduleMainRender(0);
+});
+function bindColor(pickerId, hexId, key) {
+  const picker = $(pickerId), hex = $(hexId);
+  picker.addEventListener("input", () => {
+    state[key] = parseHex(picker.value);
+    hex.value = picker.value;
+    scheduleMainRender(0);
+  });
+  hex.addEventListener("change", () => {
+    const c = parseHex(hex.value);
+    if (c) {
+      state[key] = c;
+      picker.value = toHex(c);
+      scheduleMainRender(0);
+    } else hex.value = toHex(state[key]);
+  });
+}
+bindColor("fgColor", "fgHex", "fg");
+bindColor("bgColor", "bgHex", "bg");
+function clampInt(v, lo, hi, dft) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft;
+}
+function clampNum(v, lo, hi, dft) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft;
+}
+function resizeMainCanvas() {
+  const c = $("mainCanvas");
+  c.width = state.width;
+  c.height = state.height;
+}
+function currentKerningModel() {
+  const sources = {};
+  if (state.kernPatches.size) sources.kern = applyValuePatches(state.doc.tables.get("kern").raw, state.kernPatches);
+  if (state.gposPatches.size) sources.GPOS = applyValuePatches(state.doc.tables.get("GPOS").raw, state.gposPatches);
+  return createKerningModel(state.doc, sources);
+}
+async function renderMain() {
+  if (!state.doc) return;
+  const seq = ++state.renderSeq;
+  $("renderLoading").hidden = false;
+  try {
+    state.km = currentKerningModel();
+    resizeMainCanvas();
+    await new Promise((r2) => setTimeout(r2, 0));
+    const r = renderDocument(state.doc, state.cmap, state.km, {
+      text: state.text,
+      pxSize: state.pxSize,
+      width: state.width,
+      height: state.height,
+      kernMode: state.kernMode,
+      mode: state.mode,
+      fg: state.fg,
+      bg: state.bg,
+      lineHeightFactor: state.lineHeight,
+      compositeEdits: state.composite
+    });
+    if (seq !== state.renderSeq) return;
+    state.lastRender = r;
+    state.lastLayout = r.layout;
+    const canvas = $("mainCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.putImageData(new ImageData(r.image.data, state.width, state.height), 0, 0);
+    $("renderStats").innerHTML = `\u8017\u65F6 <b class="${r.timings.total < 1500 ? "tc-ok" : "tc-bad"}">${r.timings.total.toFixed(0)} ms</b>\uFF08\u6392\u7248 ${r.timings.layout.toFixed(1)} / \u5149\u6805 ${r.timings.raster.toFixed(0)} / \u6EE4\u6CE2\u5408\u6210 ${r.timings.filterComposite.toFixed(0)}\uFF09 \xB7 ${r.layout.placements.length} \u5B57 / ${r.layout.lines.length} \u884C \xB7 ${r.timings.segments} \u5C55\u5E73\u6BB5 \xB7 K=${r.K}`;
+    const hash = await sha256Hex(coverageBytes(r.cov));
+    if (seq !== state.renderSeq) return;
+    state.lastHash = hash;
+    $("covSha").textContent = `coverage_sha256: ${hash.slice(0, 32)}\u2026`;
+    renderReportJson(hash);
+    renderTextKernTable();
+  } catch (e) {
+    showError(e, "\u6E32\u67D3\u5931\u8D25");
+  } finally {
+    if (seq === state.renderSeq) $("renderLoading").hidden = true;
+  }
+}
+function refreshAfterEdit() {
+  renderKernTables();
+  renderTextKernTable();
+  renderMain();
+  renderInspector();
+}
+function renderInspector() {
+  if (!state.doc) return;
+  const gid = state.selectedGid;
+  const base = $("inspectBase"), over = $("inspectOverlay");
+  base.width = INSPECT_PX;
+  base.height = INSPECT_PX;
+  over.width = INSPECT_PX;
+  over.height = INSPECT_PX;
+  let r;
+  try {
+    r = renderGlyphInspector(state.doc, gid, state.composite, {
+      width: INSPECT_PX,
+      height: INSPECT_PX,
+      K: 1,
+      mode: "gray",
+      padding: 34,
+      flatTol: 8e-4,
+      fg: [26, 32, 48],
+      bg: [247, 249, 252]
+    });
+  } catch (e) {
+    showError(e, `gid=${gid} \u8F6E\u5ED3\u5C55\u5F00\u5931\u8D25`);
+    return;
+  }
+  state.inspector = r;
+  const bctx = base.getContext("2d");
+  bctx.putImageData(new ImageData(r.image.data, INSPECT_PX, INSPECT_PX), 0, 0);
+  drawInspectorOverlay();
+  const exp = r.exp;
+  $("glyphInfo").textContent = exp.empty ? `gid ${gid} \xB7 \u7A7A\u8F6E\u5ED3` : exp.kind === "composite" ? `gid ${gid} \xB7 \u590D\u5408 \xB7 ${exp.placed.length} \u7EC4\u4EF6 \xB7 ${exp.contours.length} \u8F6E\u5ED3` : `gid ${gid} \xB7 \u7B80\u5355\u5B57\u5F62 \xB7 ${exp.contours.length} \u8F6E\u5ED3 \xB7 ${exp.alignPoints.length} \u5C55\u5F00\u70B9`;
+  renderComponentEditor(gid, exp);
+  renderGlyphPoints(exp);
+  $("hoverCov").textContent = "\u79FB\u52A8\u9F20\u6807\u67E5\u770B\u50CF\u7D20\u8986\u76D6\u7387";
+}
+function drawInspectorOverlay() {
+  const over = $("inspectOverlay");
+  const ctx = over.getContext("2d");
+  ctx.clearRect(0, 0, INSPECT_PX, INSPECT_PX);
+  const r = state.inspector;
+  if (!r || !r.transform) return;
+  const { q, ox, oy } = r.transform;
+  const X = (x) => ox + x * q;
+  const Y = (y) => oy - y * q;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(0, 170, 220, .95)";
+  ctx.lineWidth = 1.4;
+  for (const contour of r.exp.contours) {
+    ctx.beginPath();
+    for (const s of contour) {
+      ctx.moveTo(X(s.a[0]), Y(s.a[1]));
+      if (s.c) ctx.quadraticCurveTo(X(s.c[0]), Y(s.c[1]), X(s.b[0]), Y(s.b[1]));
+      else ctx.lineTo(X(s.b[0]), Y(s.b[1]));
+    }
+    ctx.stroke();
+  }
+  for (const contour of r.exp.contours) {
+    for (const s of contour) {
+      drawDot(ctx, X(s.a[0]), Y(s.a[1]), 2.4, "#22d3ee");
+      drawDot(ctx, X(s.b[0]), Y(s.b[1]), 2.4, "#22d3ee");
+      if (s.c) drawDot(ctx, X(s.c[0]), Y(s.c[1]), 2.8, "#ffb454");
+    }
+  }
+  if (state.hoverCell) {
+    const [i, j, c] = state.hoverCell;
+    ctx.strokeStyle = "rgba(248, 113, 113, .95)";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(i + 0.5, j + 0.5, 1, 1);
+    ctx.fillStyle = "rgba(248,113,113,.12)";
+    ctx.fillRect(i, j, 1, 1);
+  }
+}
+function drawDot(ctx, x, y, rad, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(10,16,28,.8)";
+  ctx.stroke();
+}
+$("inspectOverlay").addEventListener("mousemove", (e) => {
+  const r = state.inspector;
+  if (!r) return;
+  const rect = e.target.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * INSPECT_PX / rect.width;
+  const y = (e.clientY - rect.top) * INSPECT_PX / rect.height;
+  const i = Math.floor(x), j = Math.floor(y);
+  if (i < 0 || j < 0 || i >= INSPECT_PX || j >= INSPECT_PX) {
+    state.hoverCell = null;
+    drawInspectorOverlay();
+    return;
+  }
+  const c = r.cov[j * INSPECT_PX + i];
+  state.hoverCell = [i, j, c];
+  $("hoverCov").textContent = `\u50CF\u7D20 (${i}, ${j})  \u89E3\u6790\u8986\u76D6\u7387 c = ${c.toFixed(5)}\uFF08\u8BEF\u5DEE\u9884\u7B97 1/512 \u2248 0.001953\uFF09`;
+  drawInspectorOverlay();
+});
+$("inspectOverlay").addEventListener("mouseleave", () => {
+  state.hoverCell = null;
+  drawInspectorOverlay();
+});
+function renderComponentEditor(gid, exp) {
+  const box = $("componentEditor");
+  if (exp.kind !== "composite") {
+    box.innerHTML = `<h3>\u7EC4\u4EF6\u53D8\u6362</h3><div class="muted">gid ${gid} \u662F\u7B80\u5355\u5B57\u5F62\uFF0C\u65E0\u53EF\u7F16\u8F91\u590D\u5408\u7EC4\u4EF6\u3002\u8F6E\u5ED3\u70B9\u4E0E\u66F2\u7EBF\u89C1\u4E0B\u3002</div>`;
+    return;
+  }
+  let html = `<h3>\u590D\u5408\u7EC4\u4EF6\u53D8\u6362\uFF08gid ${gid}\uFF0C\u7F16\u8F91\u5373\u65F6\u751F\u6548\uFF0C\u53EF\u64A4\u9500\uFF09</h3>`;
+  exp.placed.forEach((p, ci) => {
+    const key = `${gid}:${ci}`;
+    const edit = state.composite[key] || {};
+    const isMirror = p.det < 0;
+    html += `<div class="comp-item" data-key="${key}">
+      <div class="comp-head">
+        <span class="comp-title">\u7EC4\u4EF6 #${ci} \u2192 gid ${p.gid}${gidChar.get(p.gid) ? ` \u300C${escapeHtml(gidChar.get(p.gid))}\u300D` : ""}</span>
+        <span>${isMirror ? '<span class="badge mirror">det&lt;0 \u955C\u50CF\u5DF2\u53CD\u5411</span>' : '<span class="badge">\u6B63\u624B\u6027</span>'}
+              ${p.edit ? '<span class="badge edit">\u5DF2\u7F16\u8F91</span>' : ""}</span>
+      </div>
+      <div class="comp-flags">${describeFlags(p.flags)} \xB7 det=${p.det.toFixed(4)} \xB7 \u5B9E\u9645\u5E73\u79FB (${p.tx.toFixed(2)}, ${p.ty.toFixed(2)})${p.align ? ` \xB7 \u70B9\u5BF9\u9F50 arg1=${p.align.arg1}/arg2=${p.align.arg2}` : ""}</div>
+      ${p.xy ? `
+      <div class="comp-grid two">
+        <label>dx (fu)<input data-field="dx" type="number" step="1" value="${fmtNum(edit.dx ?? p.dx)}"></label>
+        <label>dy (fu)<input data-field="dy" type="number" step="1" value="${fmtNum(edit.dy ?? p.dy)}"></label>
+      </div>
+      <label class="field" style="margin:6px 0 0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-dim)">
+        <input type="checkbox" data-field="scaledOffset" ${p.scaledOffset ? "checked" : ""} style="width:auto"> SCALED_COMPONENT_OFFSET\uFF08\u4F4D\u79FB\u968F M \u7F29\u653E\uFF1B\u5426\u5219\u4E0D\u7F29\u653E\uFF09
+      </label>` : `
+      <div class="comp-grid two">
+        <label>parentPts \u7D22\u5F15 arg1<input data-field="arg1" type="number" step="1" min="0" value="${edit.arg1 ?? p.align.arg1}"></label>
+        <label>childPts \u7D22\u5F15 arg2<input data-field="arg2" type="number" step="1" min="0" value="${edit.arg2 ?? p.align.arg2}"></label>
+      </div>`}
+      <div class="comp-grid four" style="margin-top:6px">
+        <label>M a (xx)<input data-field="m0" type="number" step="0.00006103515625" value="${fmtNum(edit.m ? edit.m[0] : p.M[0], 6)}"></label>
+        <label>M b (xy)<input data-field="m1" type="number" step="0.00006103515625" value="${fmtNum(edit.m ? edit.m[1] : p.M[1], 6)}"></label>
+        <label>M c (yx)<input data-field="m2" type="number" step="0.00006103515625" value="${fmtNum(edit.m ? edit.m[2] : p.M[2], 6)}"></label>
+        <label>M d (yy)<input data-field="m3" type="number" step="0.00006103515625" value="${fmtNum(edit.m ? edit.m[3] : p.M[3], 6)}"></label>
+      </div>
+      <div class="comp-actions" style="margin-top:8px">
+        <button class="mini-btn" data-action="reset">\u590D\u4F4D\u8BE5\u7EC4\u4EF6</button>
+      </div>
+    </div>`;
+  });
+  box.innerHTML = html;
+  box.querySelectorAll(".comp-item").forEach((item) => {
+    const key = item.dataset.key;
+    item.querySelectorAll("input[data-field]").forEach((inp) => {
+      const field = inp.dataset.field;
+      const apply = () => {
+        const patch = state.composite[key] || (state.composite[key] = {});
+        if (field === "scaledOffset") patch.scaledOffset = inp.checked;
+        else if (field.startsWith("m")) {
+          const idx = Number(field[1]);
+          const m = patch.m ? patch.m.slice() : expandGlyph(state.doc, Number(key.split(":")[0]), {}).placed[Number(key.split(":")[1])].M.slice();
+          m[idx] = clampNum(inp.value, -4, 4, m[idx]);
+          patch.m = m;
+        } else {
+          patch[field] = field === "scaledOffset" ? inp.checked : clampInt(inp.value, -1e5, 1e5, Number(inp.value) || 0);
+        }
+        scheduleInspectorRefresh();
+      };
+      inp.addEventListener("input", apply);
+      inp.addEventListener("change", () => {
+        apply();
+        pushHistory();
+        refreshAfterEdit();
+      });
+    });
+    item.querySelector('[data-action="reset"]').addEventListener("click", () => {
+      delete state.composite[key];
+      pushHistory();
+      refreshAfterEdit();
+    });
+  });
+}
+var inspectTimer = 0;
+function scheduleInspectorRefresh() {
+  clearTimeout(inspectTimer);
+  inspectTimer = setTimeout(() => renderInspector(), 120);
+}
+function renderGlyphPoints(exp) {
+  const box = $("glyphPoints");
+  if (exp.kind !== "simple" || !exp.simple) {
+    box.innerHTML = '<h3>\u70B9\u5217</h3><div class="muted">\u590D\u5408\u5B57\u5F62\u7684\u5C55\u5F00\u70B9\u7528\u4E8E\u70B9\u5BF9\u9F50\u7D22\u5F15\uFF08\u89C1\u7EC4\u4EF6\u7F16\u8F91\u5668\uFF09\u3002</div>';
+    return;
+  }
+  const pts = exp.simple.points || [];
+  let rows = pts.map((p, i) => `<tr><td>${i}</td><td>${p.x}</td><td>${p.y}</td><td>${p.on ? "on" : "off"}</td><td>0x${p.flag.toString(16).padStart(2, "0")}</td></tr>`).join("");
+  box.innerHTML = `<h3>\u5B58\u50A8\u70B9\uFF08${pts.length}\uFF0C\u589E\u91CF\u5750\u6807\u5DF2\u8FD8\u539F\uFF09</h3>
+    <div class="table-scroll point-table"><table class="data-table"><thead><tr><th>#</th><th>x</th><th>y</th><th>\u7C7B\u578B</th><th>flag</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function describeFlags(flags) {
+  const names = [];
+  const bits = [
+    [1, "ARG_WORDS"],
+    [2, "XY_VALUES"],
+    [8, "SCALE"],
+    [32, "MORE"],
+    [64, "XY_SCALE"],
+    [128, "2x2"],
+    [256, "INSTR"],
+    [512, "USE_MY_METRICS"],
+    [1024, "OVERLAP"],
+    [2048, "SCALED_OFFSET"],
+    [4096, "UNSCALED_OFFSET"]
+  ];
+  for (const [b, n] of bits) if (flags & b) names.push(n);
+  return `flags=0x${flags.toString(16).padStart(4, "0")} [${names.join("|")}]`;
+}
+function fmtNum(v, digits = 2) {
+  return Number(v).toFixed(digits).replace(/\.?0+$/, "");
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function renderKernTables() {
+  if (!state.km) return;
+  $("kernCount").textContent = state.km.kernEntries.length;
+  const kt = $("kernTable");
+  kt.innerHTML = `<thead><tr><th>left gid</th><th>right gid</th><th>\u5B57\u7B26</th><th>xAdvance (fu)</th><th>\u8865\u4E01\u504F\u79FB</th></tr></thead><tbody>` + state.km.kernEntries.map((e) => `<tr>
+      <td>${e.left}</td><td>${e.right}</td>
+      <td class="char-cell">${escapeHtml((gidChar.get(e.left) || "\xB7") + (gidChar.get(e.right) || "\xB7"))}</td>
+      <td><input class="kern-edit" data-table="kern" data-offset="${e.valueOffset}" type="number" step="1" value="${e.value}"></td>
+      <td class="muted">kern+${e.valueOffset}</td></tr>`).join("") + `</tbody>`;
+  $("gposCount").textContent = state.km.gposEntries.length;
+  const gt = $("gposTable");
+  gt.innerHTML = `<thead><tr><th>\u6765\u6E90</th><th>\u5B9A\u4F4D</th><th>\u952E / \u7C7B\u522B\u5BF9</th><th>xAdvance (fu)</th><th>\u8865\u4E01\u504F\u79FB</th></tr></thead><tbody>` + state.km.gposEntries.map((e) => {
+    const loc = e.kind === "gpos-f1" ? `Lookup ${e.lookup} / Sub ${e.subtable} / PairSet ${e.pairSet}` : `Lookup ${e.lookup} / Sub ${e.subtable}`;
+    const key = e.kind === "gpos-f1" ? `(${e.firstGid}, ${e.secondGid})` : `class(${e.class1},${e.class2})`;
+    return `<tr>
+        <td><span class="src-tag ${e.kind}">${e.kind === "gpos-f1" ? "GPOS Fmt1" : "GPOS Fmt2"}</span></td>
+        <td class="muted">${loc}</td>
+        <td>${key}</td>
+        <td><input class="kern-edit" data-table="GPOS" data-offset="${e.valueOffset}" type="number" step="1" value="${e.value}"></td>
+        <td class="muted">GPOS+${e.valueOffset}</td></tr>`;
+  }).join("") + `</tbody>`;
+  bindKernEditInputs(kt);
+  bindKernEditInputs(gt);
+  renderTextKernTable();
+}
+function bindKernEditInputs(tableEl) {
+  tableEl.querySelectorAll("input.kern-edit").forEach((inp) => {
+    const apply = () => {
+      const val = clampInt(inp.value, -32768, 32767, 0);
+      const map = inp.dataset.table === "kern" ? state.kernPatches : state.gposPatches;
+      map.set(Number(inp.dataset.offset), val);
+      scheduleMainRender(60);
+    };
+    inp.addEventListener("input", apply);
+    inp.addEventListener("change", () => {
+      apply();
+      pushHistory();
+      refreshAfterEdit();
+    });
+  });
+}
+function renderTextKernTable() {
+  const tbl = $("textKernTable");
+  if (!state.km || !state.lastLayout) {
+    tbl.innerHTML = "";
+    return;
+  }
+  const items = state.lastLayout.placements;
+  const rows = [];
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i - 1], b = items[i];
+    const res = state.km.resolve(a.gid, b.gid, state.kernMode);
+    rows.push({ a, b, res });
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const uniq = [];
+  for (const r of rows) {
+    const k = `${r.a.gid}-${r.b.gid}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    uniq.push(r);
+  }
+  tbl.innerHTML = `<thead><tr><th>\u5B57\u7B26\u5BF9</th><th>gid \u5BF9</th><th>\u751F\u6548 xAdvance (fu)</th><th>\u6765\u6E90</th><th>\u7F16\u8F91\u6765\u6E90\u503C</th></tr></thead><tbody>` + uniq.map(({ a, b, res }) => {
+    const srcLabel = res.source === "gpos-f1" ? '<span class="src-tag src-gpos-f1">GPOS Format1</span>' : res.source === "gpos-f2" ? '<span class="src-tag src-gpos-f2">GPOS Format2</span>' : res.source === "kern" ? '<span class="src-tag src-kern">kern Format0</span>' : '<span class="src-tag src-none">\u65E0\u547D\u4E2D</span>';
+    const detail = res.detail;
+    const edit = detail && detail.valueOffset != null ? `<input class="kern-edit" data-table="${detail.table}" data-offset="${detail.valueOffset}" type="number" step="1" value="${detail.value}">` : '<span class="muted">\u2014</span>';
+    return `<tr>
+        <td class="char-cell">${escapeHtml(a.char)}${escapeHtml(b.char)}</td>
+        <td>${a.gid}\u2192${b.gid}</td>
+        <td class="${res.value === 0 ? "val-zero" : ""}">${res.value}</td>
+        <td>${srcLabel}</td><td>${edit}</td></tr>`;
+  }).join("") + `</tbody>`;
+  bindKernEditInputs(tbl);
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
+function switchTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tabpane").forEach((p) => p.classList.toggle("active", p.dataset.pane === name));
+  if (name === "inspect") renderInspector();
+}
+function buildReport(hash) {
+  const L = state.lastLayout;
+  return {
+    font_info: {
+      fileName: state.fileName,
+      font_name: readNameSafe(state.doc),
+      unitsPerEm: state.doc.unitsPerEm,
+      numGlyphs: state.doc.numGlyphs,
+      indexToLocFormat: state.doc.indexToLocFormat,
+      checksum_valid: state.doc.validation.checksumValid
+    },
+    layout: (L?.placements || []).map((p) => ({
+      codepoint: p.codepoint,
+      gid: p.gid,
+      x_px: round4(p.x_px),
+      y_px: round4(p.y_px),
+      advance_px: round4(p.advance_px),
+      kern_fu: p.kern_fu
+    })),
+    raster: {
+      width: state.width,
+      height: state.height,
+      mode: state.mode,
+      kern_priority: state.kernMode,
+      px_size: state.pxSize,
+      coverage_sha256: hash || state.lastHash || null
+    }
+  };
+}
+function round4(v) {
+  return Math.round(v * 1e4) / 1e4;
+}
+function renderReportJson(hash) {
+  $("reportJson").textContent = JSON.stringify(buildReport(hash), null, 2);
+}
+$("btnCopyJson").addEventListener("click", async () => {
+  const text = $("reportJson").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    flashButton($("btnCopyJson"), "\u5DF2\u590D\u5236 \u2713");
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    flashButton($("btnCopyJson"), "\u5DF2\u590D\u5236 \u2713");
+  }
+});
+$("btnDownloadJson").addEventListener("click", () => {
+  downloadBlob(new Blob([$("reportJson").textContent], { type: "application/json" }), "truetype-raster-report.json");
+});
+function flashButton(btn, msg) {
+  const old = btn.textContent;
+  btn.textContent = msg;
+  setTimeout(() => {
+    btn.textContent = old;
+  }, 1400);
+}
+function currentEdits() {
+  return { composite: state.composite, kern: state.kernPatches, GPOS: state.gposPatches };
+}
+$("btnExportTtf").addEventListener("click", () => {
+  if (!state.doc) return;
+  try {
+    const ex = exportTTF(state.doc, currentEdits());
+    const name = (state.fileName || "font.ttf").replace(/\.ttf$/i, "") + ".edited.ttf";
+    downloadBlob(new Blob([ex.bytes], { type: "font/ttf" }), name);
+    flashButton($("btnExportTtf"), `\u5DF2\u5BFC\u51FA ${ex.bytes.length} \u5B57\u8282 \u2713`);
+  } catch (e) {
+    showError(e, "\u5BFC\u51FA\u5931\u8D25");
+  }
+});
+$("btnReimport").addEventListener("click", async () => {
+  if (!state.doc) return;
+  const out = $("reimportResult");
+  out.className = "reimport-result";
+  out.textContent = "\u6B63\u5728\u5BFC\u51FA\u5E76\u56DE\u5BFC\u6821\u9A8C\u2026";
+  try {
+    await renderMain();
+    const ex = exportTTF(state.doc, currentEdits());
+    const name = (state.fileName || "font.ttf").replace(/\.ttf$/i, "") + ".edited.ttf";
+    downloadBlob(new Blob([ex.bytes], { type: "font/ttf" }), name);
+    const doc2 = parseSFNT(ex.bytes, { fileName: name });
+    if (!doc2.validation.checksumValid) throw new Error("\u5BFC\u51FA\u6587\u4EF6\u6821\u9A8C\u548C\u65E0\u6548");
+    const cmap2 = createCmap(doc2);
+    const km2 = createKerningModel(doc2);
+    const r2 = renderDocument(doc2, cmap2, km2, {
+      text: state.text,
+      pxSize: state.pxSize,
+      width: state.width,
+      height: state.height,
+      kernMode: state.kernMode,
+      mode: state.mode,
+      fg: state.fg,
+      bg: state.bg,
+      lineHeightFactor: state.lineHeight,
+      compositeEdits: {}
+      // 编辑已烘焙进 glyf/kern/GPOS
+    });
+    const hash2 = await sha256Hex(coverageBytes(r2.cov));
+    const ok = hash2 === state.lastHash;
+    out.className = "reimport-result " + (ok ? "ok" : "bad");
+    out.textContent = ok ? `\u2713 \u56DE\u5BFC\u4E00\u81F4\uFF1A\u8868\u6821\u9A8C\u548C\u5408\u89C4\uFF0C\u91CD\u6E32\u67D3 coverage_sha256 \u4E0E\u7F16\u8F91\u6001\u5B8C\u5168\u76F8\u540C\uFF08${hash2.slice(0, 16)}\u2026\uFF09\uFF0C\u5DF2\u4E0B\u8F7D ${name}` : `\u2717 \u56DE\u5BFC\u8986\u76D6\u54C8\u5E0C\u4E0D\u4E00\u81F4\uFF08\u539F ${state.lastHash?.slice(0, 12)} / \u56DE\u5BFC ${hash2.slice(0, 12)}\uFF09`;
+    if (!ok) console.warn("reimport hash mismatch", state.lastHash, hash2);
+  } catch (e) {
+    out.className = "reimport-result bad";
+    out.textContent = "\u2717 " + (e.message || e);
+    showError(e, "\u56DE\u5BFC\u6821\u9A8C\u5931\u8D25");
+  }
+});
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4e3);
+}
+$("btnBench").addEventListener("click", () => {
+  if (!state.doc) return;
+  const res = $("benchResult");
+  res.textContent = "\u57FA\u51C6\u8FD0\u884C\u4E2D\u2026";
+  setTimeout(() => {
+    try {
+      const text = benchmarkText(512);
+      const km = currentKerningModel();
+      const t0 = performance.now();
+      const r = renderDocument(state.doc, state.cmap, km, {
+        text,
+        pxSize: 36,
+        width: 1024,
+        height: 512,
+        kernMode: state.kernMode,
+        mode: "rgb",
+        fg: state.fg,
+        bg: state.bg,
+        lineHeightFactor: 1.2,
+        compositeEdits: state.composite
+      });
+      const ms = performance.now() - t0;
+      const pass = ms < 1500;
+      res.innerHTML = `<span class="${pass ? "bench-pass" : "bench-fail"}">${pass ? "\u2713" : "\u2717"} 512 \u5B57 1024\xD7512 RGB\uFF1A${ms.toFixed(0)} ms</span>
+        <span class="muted">\uFF08\u9884\u7B97 1500 ms\uFF1B\u5149\u6805 ${r.timings.raster.toFixed(0)} ms\uFF0C${r.timings.segments} \u6BB5\uFF09</span>`;
+    } catch (e) {
+      res.innerHTML = `<span class="bench-fail">\u57FA\u51C6\u5931\u8D25\uFF1A${escapeHtml(e.message)}</span>`;
+      showError(e, "\u57FA\u51C6\u5931\u8D25");
+    }
+  }, 30);
+});
+$("btnLoadCompact").addEventListener("click", () => loadFontBytes(base64ToBytes(SAMPLE_FONTS[0].base64), SAMPLE_FONTS[0].fileName));
+$("btnLoadBench").addEventListener("click", () => loadFontBytes(base64ToBytes(SAMPLE_FONTS[1].base64), SAMPLE_FONTS[1].fileName));
+$("btnUpload").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) {
+    showError(new Error(`\u6587\u4EF6 ${(file.size / 1048576).toFixed(2)} MiB \u8D85\u8FC7 16 MiB \u4E0A\u9650`), "\u6587\u4EF6\u8FC7\u5927");
+    return;
+  }
+  const buf = await file.arrayBuffer();
+  await loadFontBytes(new Uint8Array(buf), file.name);
+  e.target.value = "";
+});
+var dragDepth = 0;
+window.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragDepth++;
+  $("dropOverlay").hidden = false;
+});
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("dragleave", (e) => {
+  e.preventDefault();
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("dropOverlay").hidden = true;
+});
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("dropOverlay").hidden = true;
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) {
+    showError(new Error(`\u6587\u4EF6 ${(file.size / 1048576).toFixed(2)} MiB \u8D85\u8FC7 16 MiB \u4E0A\u9650`), "\u6587\u4EF6\u8FC7\u5927");
+    return;
+  }
+  await loadFontBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+});
+window.addEventListener("keydown", (e) => {
+  const tag = (document.activeElement?.tagName || "").toLowerCase();
+  const typing = tag === "input" || tag === "textarea" || tag === "select";
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) {
+    e.preventDefault();
+    e.shiftKey ? redo() : undo();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && !typing) {
+    e.preventDefault();
+    redo();
+  }
+});
+$("btnUndo").addEventListener("click", undo);
+$("btnRedo").addEventListener("click", redo);
+syncSettingsFromState();
+resizeMainCanvas();
+loadFontBytes(base64ToBytes(SAMPLE_FONTS[0].base64), SAMPLE_FONTS[0].fileName);
+
+</script>
+</body>
+</html>
