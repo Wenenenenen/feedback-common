@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%230f6b5f'/%3E%3Cpath d='M7 25 C 13 9, 21 33, 27 17 S 35 13, 33 23' fill='none' stroke='%23f4f1e8' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='18' r='4.6' fill='%23fffdf7' stroke='%23f0a35e' stroke-width='2.4'/%3E%3Ccircle cx='27' cy='18' r='4.6' fill='%23fffdf7' stroke='%237dd3fc' stroke-width='2.4'/%3E%3C/svg%3E">
+  <title>牵引绳探勘路线校验台 · Tether Gate Route</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M6 26 C 12 10, 20 34, 26 18 S 36 12, 34 22" fill="none" stroke="#b07a2f" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="12.5" cy="17.5" r="5.2" fill="#fff" stroke="#c2410c" stroke-width="2.6"/>
+        <circle cx="26" cy="18" r="5.2" fill="#fff" stroke="#0369a1" stroke-width="2.6"/>
+        <circle cx="33.5" cy="21.5" r="3.4" fill="#15803d"/>
+      </svg>
+      <div class="brand-text">
+        <h1>牵引绳探勘路线校验台</h1>
+        <p class="tagline">绕过绳扣后能否从出口出来 · 不只看站位，还看绳子依次穿过哪些扣的正反面</p>
+      </div>
+    </div>
+    <div class="top-status">
+      <span id="statusBadge" class="badge badge-idle">待求解</span>
+      <span id="solveTime" class="solve-time"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ===================== 左侧控制区 ===================== -->
+    <aside class="panel controls">
+      <section class="card" id="card-data">
+        <h2><span class="card-no">1</span>路线数据</h2>
+        <div id="dropZone" class="dropzone" tabindex="0" role="button"
+             aria-label="导入 tether-gates.json，可点击选择或拖拽文件到此处">
+          <input type="file" id="fileInput" accept=".json,application/json" hidden>
+          <div class="dz-icon" aria-hidden="true">⤓</div>
+          <p class="dz-title">把 <code>tether-gates.json</code> 拖到这里</p>
+          <p class="dz-sub">或</p>
+          <div class="btn-row">
+            <button type="button" id="btnImport" class="btn btn-primary">选择 JSON 文件</button>
+            <button type="button" id="btnSample" class="btn btn-ghost">载入示例</button>
+          </div>
+          <p class="dz-limits">支持至多 96 个路点、1600 条有向路段</p>
+        </div>
+        <div id="dataInfo" class="data-info" aria-live="polite"></div>
+        <div class="gate-legend" id="gateLegend" aria-label="六种绳扣图例"></div>
+        <div id="dataErrors" class="error-box" role="alert" hidden></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="card-no">2</span>起终点与目标绳序</h2>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">起点</span>
+            <select id="startSelect" aria-label="选择起点路点"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">终点（出口）</span>
+            <select id="goalSelect" aria-label="选择终点路点"></select>
+          </label>
+        </div>
+
+        <div class="word-editor">
+          <div class="word-head">
+            <span class="field-label">目标绳序 <em>已约简 · 入绳先后 · 至多 12 项</em></span>
+            <span id="wordCount" class="word-count">0/12</span>
+          </div>
+          <div id="wordRows" class="word-rows"></div>
+          <button type="button" id="btnAddWord" class="btn btn-ghost btn-sm">＋ 添加绳符</button>
+          <details class="quick-input">
+            <summary>批量文本输入（可粘贴 <code>[2,-1,3]</code> 或 <code>2 -1 3</code>）</summary>
+            <div class="quick-row">
+              <input id="wordText" type="text" placeholder="例如 [1, -1, 2] 或 2,-1" autocomplete="off"
+                     aria-label="批量输入目标绳序">
+              <button type="button" id="btnApplyWordText" class="btn btn-sm">应用</button>
+            </div>
+          </details>
+          <div id="wordErrors" class="error-box" role="alert" hidden></div>
+          <div class="word-preview">
+            <span class="wp-label">绳序预览：</span>
+            <span id="wordPreview" class="chips-line"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="card-no">3</span>路段开关
+          <span id="edgeCountText" class="muted small"></span>
+        </h2>
+        <div class="edge-toolbar">
+          <input id="edgeFilter" type="search" placeholder="筛选：编号 / 路点名 / 扣号，如 #12 或 绳柱"
+                 aria-label="筛选路段列表">
+          <div class="edge-btns">
+            <button type="button" id="btnAllOn" class="btn btn-xs">全部启用</button>
+            <button type="button" id="btnAllOff" class="btn btn-xs">全部停用</button>
+          </div>
+        </div>
+        <p id="filterCount" class="edge-filter-count"></p>
+        <div id="edgeList" class="edge-list" role="list" aria-label="路段开关列表"></div>
+      </section>
+
+      <div class="solve-bar">
+        <button type="button" id="btnSolve" class="btn btn-solve">
+          <span class="solve-spinner" id="solveSpinner" hidden></span>
+          <span class="solve-label">求解最优路线</span>
+        </button>
+        <div class="solve-actions">
+          <button type="button" id="btnExport" class="btn btn-export" disabled>导出结果 JSON</button>
+          <button type="button" id="btnCopy" class="btn btn-ghost" disabled>复制 JSON</button>
+        </div>
+        <p id="dirtyHint" class="dirty-hint" hidden>● 查询条件已修改，下方仍是上次有效结果；点击「求解」刷新。</p>
+        <div id="formError" class="error-box" role="alert" hidden></div>
+      </div>
+    </aside>
+
+    <!-- ===================== 右侧结果区 ===================== -->
+    <section class="panel result">
+      <div id="resultEmpty" class="card empty-state">
+        <div class="empty-icon" aria-hidden="true">🧭</div>
+        <h2>尚未求解</h2>
+        <p>数据已就绪后，选择起终点、填写<b>已约简</b>的目标绳序（可留空表示空绳序），
+           必要时关闭不可用路段，然后点击「求解最优路线」。</p>
+        <ul class="hint-list">
+          <li>求解在 <code>(路点, 绳序)</code> 语义下进行：同一路点、不同绳序视为不同状态，允许反复经过同一处。</li>
+          <li>目标为 <code>[2]</code> 的示例答案：路段 <code>#0 → #1 → #2</code>，代价 <b>6</b>、共 <b>3</b> 段；其中 <code>+1</code> 与 <code>-1</code> 相邻消去，剩 <code>+2</code>。</li>
+          <li>结果支持逐段回放穿扣与消去、按段号 / 路段编号跳转，并可导出含精确整数代价与可还原路线的 JSON。</li>
+        </ul>
+      </div>
+
+      <div id="resultPanel" hidden>
+        <section class="card result-summary" aria-live="polite">
+          <div class="summary-head">
+            <div class="summary-title">
+              <h2 id="resultTitle">求解结果</h2>
+              <p id="resultQuery" class="result-query"></p>
+            </div>
+            <span id="resultStatus" class="badge"></span>
+          </div>
+          <div class="stat-grid">
+            <div class="stat">
+              <span class="stat-label">最低总代价（精确整数）</span>
+              <strong id="statCost" class="stat-value">—</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">路段数（同价取少）</span>
+              <strong id="statEdges" class="stat-value">—</strong>
+            </div>
+            <div class="stat stat-wide">
+              <span class="stat-label">路线原始穿扣序列</span>
+              <strong id="statRaw" class="stat-tokens"><span class="muted">—</span></strong>
+            </div>
+            <div class="stat stat-wide">
+              <span class="stat-label">反复消去后的绳序（应等于目标）</span>
+              <strong id="statReduced" class="stat-tokens"><span class="muted">—</span></strong>
+            </div>
+          </div>
+          <p id="resultNote" class="result-note"></p>
+          <div class="result-actions">
+            <button type="button" id="btnExport2" class="btn btn-primary">导出 JSON</button>
+            <button type="button" id="btnCopy2" class="btn btn-ghost">复制 JSON</button>
+          </div>
+          <div id="staleBanner" class="stale-banner" hidden>⚠ 查询条件或数据已变更，以下为<b>上次有效结果</b>的快照；重新求解后刷新。</div>
+        </section>
+
+        <section class="card inspector-card" id="inspectorCard" hidden>
+          <div class="inspector-head">
+            <h2>逐段穿扣与消去回放</h2>
+            <p class="muted small">只渲染当前段细节；用滑块 / 段号 / 路段编号跳看长路线，无需展开整条。</p>
+          </div>
+          <div class="inspector-controls">
+            <button type="button" id="stepPrev" class="btn btn-icon" aria-label="上一段">← 上一段</button>
+            <div class="step-jump">
+              <span class="step-label">第
+                <input id="stepJump" type="number" min="1" value="1" inputmode="numeric" aria-label="跳转到路线段序号">
+                / <span id="stepTotal">0</span> 段
+              </span>
+              <input id="stepSlider" type="range" min="1" max="1" value="1" aria-label="路线段滑块">
+            </div>
+            <button type="button" id="stepNext" class="btn btn-icon">下一段 →</button>
+            <div class="edge-jump">
+              <input id="edgeJump" type="text" placeholder="按路段编号跳转，如 12" inputmode="numeric" aria-label="按路段数组编号跳转">
+              <button type="button" id="edgeJumpBtn" class="btn btn-sm">跳路段</button>
+            </div>
+          </div>
+          <div id="ropeStrip" class="rope-strip" aria-label="路线各段绳扣总览（点击跳段）"></div>
+          <div id="stepDetail" class="step-detail"></div>
+        </section>
+
+        <section class="card cancel-card" id="cancelCard" hidden>
+          <h2>消去记录 <span id="cancelCount" class="muted small"></span></h2>
+          <div id="cancelList" class="cancel-list"></div>
+        </section>
+
+        <section class="card unsat-card" id="unsatCard" hidden>
+          <h2><span class="unsat-icon">∅</span> 找不到满足条件的路线</h2>
+          <p id="unsatReason" class="unsat-reason"></p>
+          <ul id="unsatHints" class="hint-list"></ul>
+          <div class="result-actions">
+            <button type="button" id="btnExportUnsat" class="btn btn-primary">导出无解记录 JSON</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>纯静态页面 · 求解在浏览器本地完成 · 数据不会上传</span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="js/solver.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
