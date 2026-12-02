@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<iframe id="f" src="../index.html" style="width:1200px;height:800px"></iframe>
+<pre id="out">PENDING</pre>
+<script>
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function run() {
+  const out = [];
+  try {
+    const w = document.getElementById('f').contentWindow;
+    const d = () => w.document;
+    const $ = id => w.document.getElementById(id);
+    // 等 iframe 加载且自动重算完成
+    for (let i = 0; i < 100; i++) {
+      if (d().getElementById('status') && d().getElementById('status').textContent.includes('有效模型')) break;
+      await sleep(100);
+    }
+    out.push('A 初始状态: ' + $('status').textContent.slice(0, 50));
+    out.push('A 窗口计数: ' + ($('queryResult').textContent.match(/内同拍总数\s*(\d+)/) || [])[1]);
+
+    // 删掉 3 个样本机关
+    for (let i = 0; i < 3; i++) d().querySelector('#devTable tbody tr button[data-act=del]').click();
+    // 加 3 个会溢出的机关
+    for (let i = 0; i < 3; i++) $('btnAddDev').click();
+    const open64 = Array.from({length: 64}, (_, i) => i).join(' ');
+    const confs = [
+      { id: '甲', period: '4091', phase: '0', open: open64 },
+      { id: '乙', period: '4093', phase: '0', open: open64 },
+      { id: '丙', period: '4095', phase: '0', open: open64 }
+    ];
+    d().querySelectorAll('#devTable tbody tr').forEach((tr, i) => {
+      tr.querySelectorAll('input,textarea').forEach(el => {
+        const f = el.dataset.f;
+        if (f && confs[i][f] !== undefined) {
+          el.value = confs[i][f];
+          el.dispatchEvent(new w.Event('input', { bubbles: true }));
+        }
+      });
+    });
+    $('btnRecompute').click();
+    await sleep(100);
+    out.push('B 溢出状态: ' + $('status').textContent.slice(0, 60));
+    out.push('B 溢出指名丙: ' + $('mergeInfo').textContent.includes('丙') + ', 含262144: ' + $('mergeInfo').textContent.includes('262144'));
+    out.push('B 保留上次窗口计数6: ' + $('queryResult').textContent.includes('6'));
+
+    // 修正丙 → 重算成功
+    const rows = d().querySelectorAll('#devTable tbody tr');
+    rows[2].querySelector('input[data-f=open]').value = '0 1 2 3';
+    rows[2].querySelector('input[data-f=open]').dispatchEvent(new w.Event('input', { bubbles: true }));
+    $('btnRecompute').click();
+    await sleep(100);
+    out.push('C 修正后: ' + $('status').textContent.slice(0, 60));
+
+    // 仅查询：改窗口
+    $('winA').value = '0'; $('winB').value = '1000000'; $('rank').value = '5';
+    $('btnQuery').click();
+    await sleep(100);
+    const m = $('queryResult').textContent.match(/内同拍总数\s*(\d+)/);
+    out.push('D 仅查询计数: ' + (m && m[1]) + ', rank5 定位: ' + /从 0 起第 5 次同拍\s*\d+/.test($('queryResult').textContent));
+
+    // 非法窗口（a>=b）不破坏结果
+    $('winA').value = '50'; $('winB').value = '50';
+    $('btnQuery').click();
+    await sleep(100);
+    out.push('E 非法窗口报错: ' + $('status').textContent.includes('a < b'));
+    out.push('E 保留上次计数: ' + $('queryResult').textContent.includes('内同拍总数'));
+    out.push('ALL_DONE');
+  } catch (e) {
+    out.push('DRIVER_ERROR: ' + e.message);
+  }
+  document.getElementById('out').textContent = out.join('\n');
+}
+run();
+</script>
+</body></html>
