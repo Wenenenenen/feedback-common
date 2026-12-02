@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVC Slice Splicer · H.264 无损拼接与排错</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M3 7h7v10H3zM14 7h7v4h-7zM14 13h7v4h-7z"/>
+            <path d="M10 12h4" stroke-dasharray="2 2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>AVC Slice Splicer</h1>
+          <p class="sub">H.264 条带级无损拼接 · 参数集冲突消解 · 审计重导</p>
+        </div>
+      </div>
+      <div class="limits" id="limits">
+        <span class="chip" id="limitStreams">0 / 4 路</span>
+        <span class="chip" id="limitBytes">0.00 / 64 MiB</span>
+        <span class="chip" id="limitNals">0 / 200k NAL</span>
+        <span class="chip" id="limitTime">解析 — ms</span>
+        <button class="btn btn-ghost btn-help" id="helpBtn" title="子集与规则说明">规则说明</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="col col-left">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>码流</h2>
+            <div class="head-actions">
+              <button class="btn btn-primary" id="importBtn">导入码流</button>
+              <button class="btn btn-ghost" id="loadSamplesBtn" title="载入 samples/avc-slice-cases.zip 中的约定样例">载入样例</button>
+            </div>
+          </div>
+          <input type="file" id="fileInput" multiple accept=".h264,.264,.avcc,.avc,.bin" hidden>
+          <div class="dropzone" id="dropzone">
+            <p>拖入 Annex B (.h264/.264) 或 AVCC (.avcc) 文件</p>
+            <p class="dim">最多 4 路 · 合计 ≤ 64 MiB · ≤ 200,000 NAL</p>
+          </div>
+          <ul class="stream-list" id="streamList"></ul>
+          <div class="stream-errors" id="streamErrors"></div>
+        </div>
+
+        <div class="panel grow">
+          <div class="panel-head">
+            <h2>片段</h2>
+            <div class="head-actions">
+              <button class="btn btn-ghost" id="undoBtn" title="撤销 (Ctrl+Z)">撤销</button>
+              <button class="btn btn-ghost" id="redoBtn" title="重做 (Ctrl+Shift+Z)">重做</button>
+            </div>
+          </div>
+          <div class="clip-help dim">在右侧 AU 表中选择区间（点击起点，Shift+点击终点），或使用“添加片段”。</div>
+          <ol class="clip-list" id="clipList"></ol>
+          <div class="empty" id="clipEmpty">尚未添加片段</div>
+        </div>
+      </section>
+
+      <section class="col col-mid">
+        <div class="panel grow">
+          <div class="panel-head">
+            <h2>访问单元</h2>
+            <div class="head-actions">
+              <select id="auStreamSelect" class="select" aria-label="选择码流"></select>
+              <input id="auFilter" class="input" placeholder="筛选 AU / 类型 / POC" aria-label="筛选访问单元">
+            </div>
+          </div>
+          <div class="range-bar" id="rangeBar">
+            <div class="range-info">
+              <span>选中区间</span>
+              <strong id="rangeLabel">—</strong>
+            </div>
+            <div class="range-actions">
+              <button class="btn btn-ghost" id="rangeStartBtn" title="将当前 AU 设为入点">设为入点</button>
+              <button class="btn btn-ghost" id="rangeEndBtn" title="将当前 AU 设为终点">设为终点</button>
+              <button class="btn btn-primary" id="addClipBtn">添加片段</button>
+            </div>
+          </div>
+          <div class="table-wrap" id="auTableWrap">
+            <table class="au-table" id="auTable">
+              <thead>
+                <tr>
+                  <th class="num">AU</th>
+                  <th>类型</th>
+                  <th class="num">条带</th>
+                  <th class="num">frame_num</th>
+                  <th class="num">idr_pic_id</th>
+                  <th class="num">POC</th>
+                  <th class="num">显示序</th>
+                  <th class="num">字节区间</th>
+                  <th>入点</th>
+                </tr>
+              </thead>
+              <tbody id="auTbody"></tbody>
+            </table>
+            <div class="empty" id="auEmpty">导入码流后在此查看访问单元</div>
+          </div>
+          <div class="au-detail" id="auDetail"></div>
+        </div>
+      </section>
+
+      <section class="col col-right">
+        <div class="panel">
+          <div class="panel-head"><h2>导出</h2></div>
+          <div class="form-row">
+            <span class="label">封装</span>
+            <div class="seg" id="formatSeg">
+              <button class="seg-btn active" data-format="annexb">Annex B</button>
+              <button class="seg-btn" data-format="avcc">AVCC</button>
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="autoPrune">
+            <span>自动裁剪不可解前置 / 悬空 B 帧</span>
+          </label>
+          <div class="export-actions">
+            <button class="btn btn-primary wide" id="exportBtn">生成拼接码流</button>
+          </div>
+          <div class="status-line" id="exportStatus"></div>
+        </div>
+
+        <div class="panel" id="resultPanel" hidden>
+          <div class="panel-head"><h2>结果</h2></div>
+          <div class="result-stats" id="resultStats"></div>
+          <div class="checks" id="checks"></div>
+          <div class="download-row" id="downloadRow"></div>
+          <div class="audit-actions">
+            <button class="btn btn-ghost" id="toggleAuditBtn">查看审计 JSON</button>
+            <button class="btn btn-ghost" id="downloadAuditBtn">下载审计 JSON</button>
+          </div>
+          <pre class="audit-pre" id="auditPre" hidden></pre>
+        </div>
+
+        <div class="panel" id="problemPanel" hidden>
+          <div class="panel-head">
+            <h2>需要处理</h2>
+            <button class="icon-btn" id="dismissProblem" aria-label="关闭">×</button>
+          </div>
+          <div id="problemBody"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="statusMsg" class="status-msg">就绪</span>
+      <span class="dim" id="statusHint">所有解析、改写在浏览器本地完成，无网络请求</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <dialog class="help-dialog" id="helpDialog">
+    <div class="help-head">
+      <h2>实现规则与支持子集</h2>
+      <button class="icon-btn" id="helpClose" aria-label="关闭">×</button>
+    </div>
+    <div class="help-body">
+      <h3>输入封装</h3>
+      <p>Annex B（3/4 字节起始码）与 AVCC（<code>AVCC</code> 魔数 + u32 大端 <code>avcC_len</code> + AVCDecoderConfigurationRecord + 长度前缀 NAL，1/2/4 字节）。最多 4 路、合计 ≤ 64 MiB、≤ 200,000 NAL。</p>
+      <h3>语法子集</h3>
+      <p>Baseline / Main / High，逐行 4:2:0，<code>num_slice_groups_minus1 = 0</code>，<code>redundant_pic_cnt_present_flag = 0</code>，<code>pic_order_cnt_type</code> 为 0 或 2。超出子集会在导入时指出流、NAL 号与字节偏移。</p>
+      <h3>入点与裁剪</h3>
+      <p>入点须为 IDR AU，或紧随 Recovery Point SEI（payloadType 6）的全 I 条带 AU。显示序 POC 低于入点的非参考 B 帧视为不可解前置帧；段尾 POC 高于最后参考帧的非参考 B 帧视为悬空尾 B 帧。开启自动裁剪会移除并记录，否则拒绝导出并列出冲突 AU。</p>
+      <h3>无损改写</h3>
+      <p>SPS/PPS 去掉编号后语义相同则复用编号，冲突时取最小未用编号，并改写 PPS 与条带头的 <code>pic_parameter_set_id</code>。相邻同 <code>idr_pic_id</code> 的 IDR 将后者改为 <code>(prev == 0 ? 1 : 0)</code>。CABAC 条带在条带头末尾补 1 位对齐、slice_data 字节不动；CAVLC 条带整体按位平移 slice_data 与 trailing bits。两种路径都重新插入 0x000003 防竞争字节。</p>
+      <h3>导出核对</h3>
+      <p>导出后立即重新解析生成码流，检查参数集编号唯一、条带引用完整、相邻 IDR 编号不同、参考链连续、无可解前置/悬空 B 帧，并比对 AU 数量与审计记录。</p>
+    </div>
+  </dialog>
+
+  <script src="js/bitstream.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/demux.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/exporter.js"></script>
+  <script src="js/verify.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
