@@ -301,8 +301,11 @@
           continue;
         }
         if (t >= note.until) {
-          // 理论上 expireUpTo 已处理；走到这里说明状态漂移
-          throw new Error('内部错误：过期通知仍在待播堆中');
+          // 正常由 expireUpTo 处理；出现状态漂移时就地过期而不是继续开播
+          h.pop();
+          discardRemaining(note, Math.min(note.until, t), REASON_EXPIRED);
+          note.expired = true;
+          continue;
         }
         return e;
       }
