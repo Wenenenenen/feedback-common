@@ -344,7 +344,7 @@
         dh.pop();
         var note = notes[d.id];
         if (!note || !note.alive || note.cursor >= note.parts.length) continue;
-        // 过期在截止时刻记录；若通知本身晚于截止才提交，则记为提交时刻
+        // 截止不早于提交时会精确落在 until；提交已晚于截止时记在提交时刻
         discardRemaining(note, now, REASON_EXPIRED);
         pushEvent(now, 5, note.id);
         note.expired = true;

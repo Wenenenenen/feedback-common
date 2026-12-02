@@ -24,8 +24,7 @@
     filter: '',
     filtered: [],
     undo: [],
-    lastExport: null,
-    checkRun: false
+    lastExport: null
   };
 
   var els = {};
@@ -307,9 +306,6 @@
   }
   var PLOT_LEFT = 54, PLOT_RIGHT = 12;
   function plotWidth() { return Math.max(20, cssW - PLOT_LEFT - PLOT_RIGHT); }
-  function timeToX(t) {
-    return PLOT_LEFT + ((t - state.view.from) / state.view.span) * plotWidth();
-  }
   function xToTime(x) {
     var frac = (x - PLOT_LEFT) / plotWidth();
     return Math.round(state.view.from + frac * state.view.span);
@@ -1224,7 +1220,6 @@
         }
       }
     }
-    state.checkRun = true;
     if (!problems.length) {
       els.checkOut.textContent = '通过：通道、截止、计数、跳转、重放均一致';
       els.checkOut.className = 'check-out ok';
