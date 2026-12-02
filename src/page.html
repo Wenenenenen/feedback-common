@@ -1,0 +1,258 @@
+<title>拍点换谱台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+SC:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>/*STYLE*/</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M3 15h3M9 9v9M15 5v13M21 11v7"/>
+        </svg>
+      </span>
+      <div>
+        <h1>拍点换谱台</h1>
+        <p class="sub">按样本帧排程的配乐段落切换：请求入帧、拍点落地、淡化跨段，逐帧可查。</p>
+      </div>
+    </div>
+    <div class="chips" aria-label="数据概览">
+      <span class="chip" id="capChip">2/32 段</span>
+      <span class="chip">请求 <strong id="statReqs">0</strong></span>
+      <span class="chip">切换 <strong id="statSwitches">0</strong></span>
+      <span class="chip">排程 <strong id="statMs">—</strong></span>
+      <span class="chip"><strong id="samplerChip">48000 Hz</strong></span>
+      <span class="chip">接受 <strong id="statAccept">0</strong></span>
+      <span class="chip">拒绝 <strong id="statReject">0</strong></span>
+    </div>
+  </header>
+
+  <main class="stack" style="margin-top:16px">
+    <!-- transport -->
+    <section class="panel transport" aria-label="走带与当前状态">
+      <div class="transport-top">
+        <div class="now">
+          <p class="sec-label">当前逻辑段</p>
+          <div class="now-seg">
+            <span class="seg-dot" id="nowDot" aria-hidden="true"></span>
+            <span id="nowSeg">—</span>
+          </div>
+          <p class="now-sub" id="nowSub">—</p>
+          <div class="readouts">
+            <div class="readout"><div class="val" id="roFrame">0</div><div class="cap">帧</div></div>
+            <div class="readout"><div class="val" id="roTime">0.000<small>s</small></div><div class="cap">时间</div></div>
+            <div class="readout"><div class="val" id="roBeat">0.000<small>拍</small></div><div class="cap">拍位（混合）</div></div>
+            <div class="readout"><div class="val" id="roBar">—</div><div class="cap">小节 · 拍内</div></div>
+            <div class="readout"><div class="val" id="roNext">—</div><div class="cap">下一事件帧</div></div>
+          </div>
+        </div>
+        <div class="fade-meter">
+          <p class="sec-label">淡化混合</p>
+          <div id="fadeMeter" hidden>
+            <div class="bar" role="img" aria-label="淡化进度"><span id="fadeFrom"></span><span id="fadeTo"></span></div>
+            <div class="legend" id="fadeLegend"></div>
+            <div class="legend" id="fadeRange" style="margin-top:3px"></div>
+          </div>
+          <p class="fade-idle" id="fadeIdle">无淡化进行中</p>
+          <p class="legend" id="roMix" style="margin-top:8px;display:block">—</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn primary" id="btnPlay" type="button" aria-label="播放"></button>
+        <button class="btn icon" id="btnStepBack" type="button" aria-label="后退一帧" title="后退一帧（←）">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 3.5v9L5 8z"/></svg>
+          <span class="sr-only">后退一帧</span>
+        </button>
+        <button class="btn icon" id="btnStep" type="button" aria-label="前进一帧" title="前进一帧（→）">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.5v9L11 8z"/></svg>
+          <span class="sr-only">前进一帧</span>
+        </button>
+        <button class="btn mono" id="btnBarBack" type="button" title="上一小节（[）">−1 小节</button>
+        <button class="btn mono" id="btnBar" type="button" title="下一小节（]）">+1 小节</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="btn sm" id="btnPrevEvent" type="button" title="跳到上一请求或切换帧">‹ 上一事件</button>
+        <button class="btn sm" id="btnNextEvent" type="button" title="跳到下一请求或切换帧">下一事件 ›</button>
+        <span class="sep" aria-hidden="true"></span>
+        <label class="field" for="seekFrame">定位帧
+          <input id="seekFrame" type="number" min="0" step="1" value="0" inputmode="numeric">
+        </label>
+        <label class="field" for="framesToJump">跳帧
+          <input id="framesToJump" type="number" step="1" value="1000" inputmode="numeric">
+        </label>
+        <button class="btn sm" id="btnJump" type="button">跳</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="btn sm" id="btnRestart" type="button" title="回到第 0 帧并播放">重放</button>
+        <button class="btn sm" id="btnHome" type="button" title="回到第 0 帧">归零</button>
+        <button class="btn sm" id="btnEnd" type="button" title="跳到最后一个切换帧">到末尾</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="btn sm" id="btnAudio" type="button" aria-pressed="false" title="开启/关闭合成节拍声">合成节拍</button>
+        <span class="audio-out" id="audioState">合成节拍 关</span>
+      </div>
+    </section>
+
+    <!-- timeline -->
+    <section class="panel timeline-panel" aria-label="时间线">
+      <div class="panel-head">
+        <h2>时间线</h2>
+        <span class="note" id="viewNote">—</span>
+      </div>
+      <div class="timeline-box">
+        <canvas id="timeline" aria-label="段落时间线，可拖动定位"></canvas>
+        <span class="timeline-hint">拖动定位 · 滚轮缩放</span>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--seg-1)"></i>段落区间</span>
+        <span><i style="background:color-mix(in srgb, var(--accent) 40%, transparent)"></i>淡化斜坡</span>
+        <span><i style="background:var(--ok)"></i>接受</span>
+        <span><i style="background:var(--bad)"></i>拒绝</span>
+        <span><i style="background:var(--warn)"></i>取消 / 跳过</span>
+        <span><span class="ln"></span>播放头</span>
+        <span class="zoom" role="group" aria-label="缩放">
+          <button class="btn" type="button" data-zoom="4800" aria-pressed="false">100 ms</button>
+          <button class="btn" type="button" data-zoom="48000" aria-pressed="true">1 s</button>
+          <button class="btn" type="button" data-zoom="480000" aria-pressed="false">10 s</button>
+          <button class="btn" type="button" data-zoom="4800000" aria-pressed="false">100 s</button>
+        </span>
+        <span style="margin-left:0"><label class="field"><input type="checkbox" id="follow" checked> 跟随播放头</label></span>
+      </div>
+      <p class="legend" id="timelineHorizon" style="margin-top:6px">—</p>
+      <details class="rules">
+        <summary>排程规则</summary>
+        <div class="rules-grid">
+          <p><b>锚与拍点</b> 每段以「启用帧 + 入口拍」为锚。目标拍 g 的落地帧为
+            <code>启用帧 + ceil((g − 入口拍) × 60 × 48000 / bpm)</code>，每次从锚点一次整除取整，
+            不逐拍累加。拍位在段内连续计，小节线是拍 0 起每 <code>beatsPerBar</code> 拍。</p>
+          <p><b>触发</b> 请求帧之后（含同帧）第一个满足网格的整数拍：按拍即任意整数拍，按小节即
+            <code>beatsPerBar</code> 的倍数拍。淡化从该帧开始，目标段的入口拍即边缘的 <code>entryBeat</code>。
+            淡化长度按源段拍数计，向上取帧：<code>ceil(拍数 × 60 × 48000 / 源 bpm)</code>。</p>
+          <p><b>每帧顺序</b> 先收本帧请求，只取优先级最高的一条，同分取最后到达；随后应用处置；
+            到点的待切开淡化。开淡化即换逻辑段。淡化未到终点前不开新淡化；终点帧可再开一条。</p>
+          <p><b>处置</b> 合法请求替换待切；指向当前逻辑段即取消待切；当前段没有对应转场边则拒绝并保留待切；
+            同帧落选记跳过。淡化中指向目标的请求按「指向当前段」处理。</p>
+          <p><b>混合</b> 淡化中两段拍位按帧进度 <code>p</code> 线性混合：<code>(1−p)·拍A + p·拍B</code>；
+            合成节拍按同一进度交叉淡化两段的声部，拍点各自用本段时钟。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- workbench -->
+    <div class="workbench">
+      <section class="panel" aria-label="请求与处置">
+        <div class="panel-head">
+          <h2>请求处置</h2>
+          <span class="note" id="reqCount">—</span>
+        </div>
+        <div class="legend" style="margin-bottom:10px">
+          <span id="filterDecisions" class="zoom" style="margin-left:0;gap:4px" role="group" aria-label="按处置筛选">
+            <button class="btn" type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button class="btn" type="button" data-filter="accepted" aria-pressed="false">接受</button>
+            <button class="btn" type="button" data-filter="rejected" aria-pressed="false">拒绝</button>
+            <button class="btn" type="button" data-filter="cancelled" aria-pressed="false">取消</button>
+            <button class="btn" type="button" data-filter="skipped" aria-pressed="false">跳过</button>
+          </span>
+          <button class="btn sm" id="btnAddReq" type="button" title="在当前帧插入请求" style="margin-left:auto">+ 帧处加请求</button>
+          <button class="btn sm" id="btnDelReq" type="button" title="删除离播放头最近的请求">删除最近</button>
+        </div>
+        <div class="table-wrap">
+          <table id="reqTable">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">帧</th>
+                <th scope="col">优先级</th>
+                <th scope="col">目标段</th>
+                <th scope="col">处置</th>
+                <th scope="col">说明</th>
+              </tr>
+            </thead>
+            <tbody id="reqBody"></tbody>
+          </table>
+          <p class="empty" id="reqEmpty" hidden>没有符合筛选的请求。</p>
+        </div>
+        <div class="pager">
+          <button class="btn sm" id="btnPrevPage" type="button">上一页</button>
+          <span id="pageInfo">—</span>
+          <button class="btn sm" id="btnNextPage" type="button">下一页</button>
+          <span class="spacer"></span>
+          <span>改帧或目标后立即重排</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="曲谱导入">
+        <div class="panel-head">
+          <h2>曲谱</h2>
+          <span class="note" id="sourcedNote">样例</span>
+        </div>
+        <p class="sec-label">JSON · 最多 32 段 · 10 万请求</p>
+        <p style="margin:0 0 8px;font-size:11.5px;color:var(--ink-3);line-height:1.55">
+          字段：<code>initial</code>、<code>segments[]</code>（<code>id</code>、<code>bpm:[分子,分母]</code>、<code>beatsPerBar</code>、<code>toneHz</code>）、
+          <code>edges[]</code>（<code>from</code>、<code>to</code>、<code>grid</code> 为 <code>beat</code> 或 <code>bar</code>、<code>entryBeat</code>、<code>fadeBeats:[拍数分子,分母]</code>）、
+          <code>requests[]</code>（<code>frame</code>、<code>priority</code>、<code>to</code>）。
+        </p>
+        <label class="sr-only" for="scoreInput">曲谱 JSON</label>
+        <textarea id="scoreInput" spellcheck="false"></textarea>
+        <div class="score-actions">
+          <button class="btn primary sm" id="btnApply" type="button">导入并重排</button>
+          <button class="btn sm" id="btnLoadSample" type="button">载入样例</button>
+          <button class="btn sm" id="btnFormat" type="button">格式化</button>
+          <label class="btn sm" for="scoreFile" style="cursor:pointer">选择文件
+            <input id="scoreFile" type="file" accept=".json,application/json" class="sr-only">
+          </label>
+        </div>
+        <p class="form-msg" id="scoreMsg" role="status" aria-live="polite"></p>
+        <div class="score-summary" id="scoreSummary"></div>
+      </section>
+    </div>
+
+    <!-- exports -->
+    <section class="panel" aria-label="导出">
+      <div class="panel-head">
+        <h2>导出</h2>
+        <span class="note" id="exportMeta">—</span>
+      </div>
+      <div class="tabs" role="tablist" aria-label="导出类型">
+        <button class="tab" id="tabTransition" role="tab" type="button" aria-selected="true">转场表 JSON</button>
+        <button class="tab" id="tabRequests" role="tab" type="button" aria-selected="false">逐请求处置 JSON</button>
+        <button class="tab" id="tabCsvReq" role="tab" type="button" aria-selected="false">处置 CSV</button>
+        <button class="tab" id="tabCsvTr" role="tab" type="button" aria-selected="false">转场 CSV</button>
+      </div>
+      <div class="export-grid">
+        <div>
+          <pre class="export-out" id="exportOut" tabindex="0"></pre>
+          <div class="export-actions">
+            <button class="btn sm" id="btnCopy" type="button">复制</button>
+            <button class="btn sm" id="btnDownload" type="button">存文件</button>
+            <button class="btn sm" id="btnSelect" type="button">全选</button>
+            <span class="msg" id="copyMsg" role="status"></span>
+          </div>
+        </div>
+        <div>
+          <p class="sec-label">字段</p>
+          <p style="margin:0;font-size:12px;color:var(--ink-2);line-height:1.6">
+            转场表按落地顺序给出 <code>fadeStartFrame</code>、<code>fadeEndFrame</code>、触发拍与入口拍。
+            处置表对每条请求给出接受 / 拒绝 / 取消 / 跳过及原因；同帧只取一条，其余记为跳过，
+            序号即到达顺序。帧号均为 <span id="srNote">48 kHz</span> 样本帧。预览超长会截断，复制与存文件不受影响。
+          </p>
+          <div class="bench">
+            <button class="btn" id="btnBench" type="button">满额基准</button>
+            <p>现场生成 32 段、100,000 条帧域到 10 亿的稀疏请求，计时一次完整排程。</p>
+            <span class="result" id="benchResult" role="status">目标 ≤ 8000 ms</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>排程自行实现，不调用音乐中间件。</span>
+    <span>拍点按精确分数换算，仅落地取帧时 <code>ceil</code>。</span>
+    <span>快捷键：空格 播放 / ← → 单帧 / Shift+← → 一秒 / [ ] 小节 / Home End</span>
+    <span>合成节拍：每段的 <code>toneHz</code> 按拍发声，小节头重音。</span>
+  </footer>
+</div>
+
+<script>/*ENGINE*/</script>
+<script>/*APP*/</script>
