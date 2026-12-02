@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>软锁审计台 · Checkpoint Trap Auditor</title>
+  <meta name="description" content="探险游戏临时桥软锁排查：对抗性可达性求解、最少保证步数、反例行走与策略导出。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234cc2ff'/%3E%3Cpath d='M6 21c4-1 5-7 10-7s6 4 10 3' stroke='%2306101f' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='10' r='3' fill='%2306101f'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17c3-1 4-5 7-5s4 4 7 3 3-2 4-2"/>
+            <path d="M4 21h16"/>
+            <circle cx="12" cy="7" r="3.2"/>
+            <path d="M12 10.2V13"/>
+          </svg>
+        </div>
+        <div>
+          <h1>软锁审计台</h1>
+          <div class="sub">Checkpoint Trap Auditor · 对抗性可达性 / 回程券资源</div>
+        </div>
+      </div>
+
+      <div class="data-pill" id="dataPill" data-testid="data-status">
+        <span class="dot"></span>
+        <span class="label" id="dataPillLabel">尚未加载数据</span>
+      </div>
+
+      <div class="top-actions">
+        <button class="btn ghost icon" id="themeToggle" title="切换明暗主题" aria-label="切换主题">🌙</button>
+        <button class="btn" id="importBtn" data-testid="import-btn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          导入 JSON
+        </button>
+        <input type="file" id="fileInput" accept=".json,application/json" class="hidden" />
+        <div class="menu-wrap">
+          <button class="btn primary" id="exportBtn" data-testid="export-btn" aria-haspopup="true" aria-expanded="false">
+            导出 ▾
+          </button>
+          <div class="menu" id="exportMenu" role="menu">
+            <button data-export="report" role="menuitem" data-testid="export-report">
+              <b>审计报告 JSON</b><small>判定 + 策略全表 + 当前查询反例证书</small>
+            </button>
+            <button data-export="strategy-csv" role="menuitem" data-testid="export-strategy-csv">
+              <b>策略表 CSV</b><small>每个 状态×券数 的最少步数与所选操作</small>
+            </button>
+            <button data-export="steps-csv" role="menuitem" data-testid="export-steps-csv">
+              <b>步数矩阵 CSV</b><small>行=状态，列=券数 0..7；LOSE/FAIL 标记</small>
+            </button>
+            <button data-export="ce-query" role="menuitem" data-testid="export-ce-query">
+              <b>当前查询反例 JSON</b><small>每个可选操作的对抗结果与分类</small>
+            </button>
+            <button data-export="ce-all" role="menuitem" data-testid="export-ce-all">
+              <b>全量反例表 JSON</b><small>所有无保证位置 × 每个可选操作的见证</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- 坏引用 / 校验错误横幅：拒绝坏数据并保留上次结果 -->
+    <section class="issue-banner" id="issueBanner" data-testid="issue-banner" aria-live="assertive">
+      <h3>⚠️ 数据校验未通过，已保留上一次有效结果</h3>
+      <p class="keep-note" id="issueKeepNote">下列问题已定位；当前页面的判定、策略与反例仍来自上一份成功加载的数据。可在「数据与编辑 → JSON 编辑」中修正后重新应用。</p>
+      <div class="issue-list" id="issueList"></div>
+      <div class="flex" style="margin-top:12px">
+        <button class="btn sm primary" id="issueLocateAll">在 JSON 编辑器中定位首个问题</button>
+        <button class="btn sm" id="issueClose">关闭提示</button>
+      </div>
+    </section>
+
+    <!-- 查询栏：玩家看得到当前状态和券数 -->
+    <section class="query-bar" aria-label="查询起点">
+      <div class="q-field">
+        <label for="queryState">查询状态（任意状态）</label>
+        <select class="select" id="queryState" data-testid="query-state"></select>
+      </div>
+      <div class="q-field">
+        <label for="queryTickets">回程券数（0–7）</label>
+        <div class="ticket-control">
+          <select class="select" id="queryTickets" data-testid="query-tickets">
+            <option value="0">0 张</option><option value="1" selected>1 张</option>
+            <option value="2">2 张</option><option value="3">3 张</option>
+            <option value="4">4 张</option><option value="5">5 张</option>
+            <option value="6">6 张</option><option value="7">7 张</option>
+          </select>
+          <span class="pips" id="queryPips" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="verdict-slot">
+        <div id="verdictCard" data-testid="verdict-card">
+          <div class="empty-note"><span class="big">🧭</span>正在加载 <code>samples/checkpoint-traps.json</code> …</div>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="审计视图">
+      <button class="tab-btn active" data-tab="strategy" role="tab" aria-selected="true" data-testid="tab-strategy">✅ 保证策略</button>
+      <button class="tab-btn" data-tab="counter" role="tab" aria-selected="false" data-testid="tab-counter">🪤 反例推演</button>
+      <button class="tab-btn" data-tab="play" role="tab" aria-selected="false" data-testid="tab-play">🎮 玩家演练</button>
+      <button class="tab-btn" data-tab="matrix" role="tab" aria-selected="false" data-testid="tab-matrix">▦ 全图矩阵</button>
+      <button class="tab-btn" data-tab="data" role="tab" aria-selected="false" data-testid="tab-data">🛠 数据与编辑</button>
+    </nav>
+
+    <!-- 保证策略 -->
+    <section class="panel active" id="panel-strategy" role="tabpanel" data-testid="panel-strategy">
+      <div id="strategyPanel"></div>
+    </section>
+
+    <!-- 反例推演 -->
+    <section class="panel" id="panel-counter" role="tabpanel" data-testid="panel-counter">
+      <div id="counterPanel"></div>
+    </section>
+
+    <!-- 玩家演练 -->
+    <section class="panel" id="panel-play" role="tabpanel" data-testid="panel-play">
+      <div id="playPanel"></div>
+    </section>
+
+    <!-- 全图矩阵 -->
+    <section class="panel" id="panel-matrix" role="tabpanel" data-testid="panel-matrix">
+      <div class="card">
+        <h3>步数 / 判定矩阵 <span class="badge mono" id="matrixCount"></span></h3>
+        <p class="hint">每行一个状态，每列一种券数。数字 = 最坏情况下最少保证步数；<b style="color:var(--bad)">LOSE</b> 表示无法保证抵达（环路/券陷阱/失败状态），<b style="color:var(--bad)">FAIL</b> 是终止失败状态，<b style="color:var(--good)">0</b> 是目标。点击任意单元格即以该 状态+券数 发起查询。</p>
+        <div class="matrix-toolbar">
+          <input type="search" id="matrixSearch" class="select" placeholder="筛选状态编号或名称…" data-testid="matrix-search" style="min-width:260px" />
+          <span class="badge" id="matrixFilterInfo"></span>
+          <span style="flex:1"></span>
+          <span class="small muted" id="matrixPerf"></span>
+        </div>
+        <div class="matrix-scroll" id="matrixScroll" data-testid="matrix-scroll">
+          <div class="matrix-row head" id="matrixHead">
+            <div class="m-label"><span class="ml-name">状态 ＼ 券数</span></div>
+            <div class="m-cell">0 张</div><div class="m-cell">1 张</div><div class="m-cell">2 张</div>
+            <div class="m-cell">3 张</div><div class="m-cell">4 张</div><div class="m-cell">5 张</div>
+            <div class="m-cell">6 张</div><div class="m-cell">7 张</div>
+          </div>
+          <div class="matrix-spacer" id="matrixSpacer">
+            <div id="matrixRows"></div>
+          </div>
+        </div>
+        <div class="matrix-legend">
+          <span class="legend-scale">步数少 <span class="legend-bar"></span> 步数多</span>
+          <span class="badge c-lose" style="background:var(--bad-soft);color:var(--bad)">LOSE 无保证</span>
+          <span class="badge c-fail" style="background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)">FAIL 失败状态</span>
+          <span class="badge c-goal" style="background:var(--good-soft);color:var(--good)">0 目标</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 数据与编辑 -->
+    <section class="panel" id="panel-data" role="tabpanel" data-testid="panel-data">
+      <div id="dataPanel"></div>
+    </section>
+
+    <footer class="footer-note">
+      语义：一步先选操作、再由对抗方任选一个<b>启用</b>结果；券不足的结果直接失败且仍计入对抗；进入 <code>failure</code> 状态即终止失败；抵达 <code>goals</code> 才赢，目标零步且不执行出边；结果全停用的撤空操作不可选。<br/>
+      求解采用 AND-OR 可达游戏的最小吸引子逆推（距离分层 + 反向计数），纯环路永远留在无保证集合中——不会把“访问过”当成“能通关”。
+      <span id="engineMeta"></span>
+    </footer>
+  </main>
+
+  <div class="drop-overlay" id="dropOverlay">松开以导入 JSON 数据文件</div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="assets/engine.js"></script>
+  <script src="assets/sample-data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
