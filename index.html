@@ -1,0 +1,223 @@
+<meta charset="utf-8">
+<title>旁白排队台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+
+<div class="page">
+  <header class="masthead">
+    <div class="brand">
+      <p class="eyebrow">ACCESSIBILITY · CALLOUT QUEUE</p>
+      <h1>旁白排队台</h1>
+      <p class="lede">单通道游戏旁白的抢占、静音与截止调试。调度完全由本地引擎重放，不合成语音。</p>
+    </div>
+    <dl class="stats" aria-label="输入统计">
+      <div class="stat"><dt>命令</dt><dd id="statCommands">—</dd></div>
+      <div class="stat"><dt>片段</dt><dd id="statParts">—</dd></div>
+      <div class="stat"><dt>通知</dt><dd id="statNotes">—</dd></div>
+      <div class="stat"><dt>时间跨度</dt><dd id="statSpan">—</dd></div>
+    </dl>
+  </header>
+
+  <div class="toolbar" role="toolbar" aria-label="数据与导出">
+    <label class="btn primary" for="fileInput">
+      <span>导入 JSON</span>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    </label>
+    <button class="btn" id="sampleBtn" type="button">载入样例</button>
+    <button class="btn" id="demoBtn" type="button">演示场景</button>
+    <button class="btn" id="exportJsonBtn" type="button">导出片段 JSON</button>
+    <button class="btn" id="exportCsvBtn" type="button">导出 CSV</button>
+    <button class="btn ghost" id="copyBtn" type="button">复制 JSON</button>
+    <span class="toolbar-spacer"></span>
+    <span class="file-note" id="fileNote">样例 · callout-queue.json</span>
+  </div>
+
+  <div class="alert" id="alertBar" role="alert" hidden>
+    <div class="alert-head">
+      <strong id="alertTitle">输入被拒绝</strong>
+      <span id="alertSub"></span>
+    </div>
+    <ul class="alert-list" id="alertList"></ul>
+    <p class="alert-keep">旧时间线仍然保留，导出继续使用上一次可用的结果。</p>
+  </div>
+
+  <main class="workspace">
+    <section class="stage panel" aria-labelledby="stageTitle">
+      <header class="panel-head">
+        <h2 id="stageTitle">时间线</h2>
+        <span class="panel-sub" id="windowLabel"></span>
+      </header>
+
+      <div class="transport">
+        <div class="timebox">
+          <span class="time-label">游标</span>
+          <strong class="time-readout" id="timeReadout">0</strong>
+          <span class="time-unit">ms</span>
+          <span class="time-human" id="timeHuman">0 s</span>
+        </div>
+        <div class="transport-buttons">
+          <button class="icon-btn" id="prevEventBtn" type="button" title="上一事件（←）" aria-label="上一事件">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.2 5.2 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="icon-btn play" id="playBtn" type="button" title="播放 / 暂停（空格）" aria-label="播放">
+            <svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M5 3.1v9.8L12.9 8z"/></svg>
+          </button>
+          <button class="icon-btn" id="nextEventBtn" type="button" title="下一事件（→）" aria-label="下一事件">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.2 4.8 4.8L6 12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="jump">
+          <label class="jump-label" for="jumpInput">跳到</label>
+          <input class="mono" id="jumpInput" type="text" inputmode="numeric" spellcheck="false" placeholder="整数毫秒（0 – 1e12）" autocomplete="off">
+          <button class="btn small" id="jumpBtn" type="button">跳转</button>
+          <button class="btn small ghost" id="jumpEndBtn" type="button">末尾</button>
+        </div>
+      </div>
+
+      <div class="zoomrow">
+        <button class="chip" id="fitBtn" type="button">全览</button>
+        <button class="chip" id="zoomOutBtn" type="button" title="缩小（-）">−</button>
+        <button class="chip" id="zoomInBtn" type="button" title="放大（=）">＋</button>
+        <span class="span-chip">窗口 <span id="zoomLabel">5 s</span></span>
+        <label class="follow"><input type="checkbox" id="followToggle" checked> 跟随游标</label>
+        <label class="speed">速度
+          <select id="speedSelect">
+            <option value="1">1×</option>
+            <option value="10" selected>10×</option>
+            <option value="100">100×</option>
+            <option value="1000">1000×</option>
+          </select>
+        </label>
+        <span class="hint">滚轮缩放 · 拖动定位 · 单击泳道选中通知</span>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="timeline" aria-label="旁白时间线：上方为播放通道，下方为通知泳道"></canvas>
+      </div>
+      <div class="overview-wrap">
+        <canvas id="overview" aria-label="全局事件密度与当前窗口"></canvas>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span><i class="sw playing"></i>播放中</span>
+        <span><i class="sw spoken"></i>已播完</span>
+        <span><i class="sw muted"></i>静音</span>
+        <span><i class="sw discard"></i>丢弃标记</span>
+        <span><i class="sw cursor"></i>游标</span>
+      </div>
+    </section>
+
+    <aside class="rail" aria-label="当前状态">
+      <section class="panel compact">
+        <header class="panel-head"><h2>游标状态</h2><span class="panel-sub" id="stateEvent"></span></header>
+        <div class="state-grid">
+          <div class="state-item"><span class="k">播放</span><span class="v" id="statePlaying">空闲</span></div>
+          <div class="state-item"><span class="k">静音</span><span class="v" id="stateMuted">否</span></div>
+          <div class="state-item"><span class="k">待播</span><span class="v" id="stateWaiting">0</span></div>
+          <div class="state-item"><span class="k">下一事件</span><span class="v mono" id="stateNext">—</span></div>
+        </div>
+        <div class="progress"><div class="progress-track"><i id="segFill"></i></div><span id="segProgress">无播放中片段</span></div>
+      </section>
+
+      <section class="panel compact">
+        <header class="panel-head"><h2>待播顺序</h2><span class="panel-sub">优先级高 · 截止早 · 提交早</span></header>
+        <ol class="wait-list" id="waitList"></ol>
+        <p class="empty" id="waitEmpty">此刻没有等待中的通知。</p>
+      </section>
+
+      <section class="panel compact">
+        <header class="panel-head"><h2>通知详情</h2><span class="panel-sub" id="detailSub">未选中</span></header>
+        <div class="key-search">
+          <input id="keySearch" type="text" placeholder="按 key 查找通知" spellcheck="false" autocomplete="off">
+          <button class="btn small" id="keySearchBtn" type="button">查找</button>
+        </div>
+        <div id="detailPanel" class="detail"></div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="lower">
+    <section class="panel editor-panel" aria-labelledby="editTitle">
+      <header class="panel-head">
+        <h2 id="editTitle">命令与编辑</h2>
+        <span class="panel-sub" id="cmdCountLabel">—</span>
+        <span class="panel-head-spacer"></span>
+        <input id="filterInput" class="filter" type="search" placeholder="筛选 key 或命令" spellcheck="false">
+        <button class="btn small ghost" id="undoBtn" type="button" disabled>撤销改动</button>
+      </header>
+      <div class="editor-grid">
+        <div class="cmd-table" id="cmdTable" tabindex="0" role="grid" aria-label="命令列表，点击编辑">
+          <div class="cmd-scroll" id="cmdScroll">
+            <div class="cmd-head" aria-hidden="true">
+              <span>#</span><span>at</span><span>op</span><span>key</span><span>优先级</span><span>截止</span><span>片段</span>
+            </div>
+            <div class="cmd-spacer" id="cmdSpacer">
+              <div class="cmd-rows" id="cmdRows"></div>
+            </div>
+          </div>
+        </div>
+        <form class="cmd-form" id="cmdForm" autocomplete="off">
+          <header class="form-head">
+            <h3 id="formTitle">选择左侧命令开始编辑</h3>
+            <span class="form-error" id="formError" hidden></span>
+          </header>
+          <div class="form-grid">
+            <label>at <input class="mono" id="edAt" name="at" inputmode="numeric"></label>
+            <label>op
+              <select id="edOp" name="op">
+                <option>put</option><option>cancel</option><option>mute</option><option>unmute</option>
+              </select>
+            </label>
+            <label class="span2">key <input id="edKey" name="key" spellcheck="false"></label>
+            <label>priority <input class="mono" id="edPriority" name="priority" inputmode="numeric"></label>
+            <label>until <input class="mono" id="edUntil" name="until" inputmode="numeric"></label>
+            <label class="span2">parts（每行一条 <code>["文字", 毫秒]</code>）<textarea id="edParts" name="parts" rows="5" spellcheck="false"></textarea></label>
+          </div>
+          <div class="form-actions">
+            <button class="btn primary small" id="applyBtn" type="submit">应用并重放</button>
+            <button class="btn small ghost" id="formResetBtn" type="button">还原字段</button>
+            <span class="form-note">编辑按文件位置保序；同刻命令按此顺序执行。</span>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <div class="lower-side">
+      <section class="panel" aria-labelledby="exportTitle">
+        <header class="panel-head"><h2 id="exportTitle">导出</h2><span class="panel-sub" id="exportMeta">—</span></header>
+        <p class="export-note">每个片段给出起止毫秒与丢弃原因（replaced / cancelled / expired），未开播片段 start 与 end 为 null。</p>
+        <div class="export-actions">
+          <button class="btn small" id="exportJsonBtn2" type="button">下载 JSON</button>
+          <button class="btn small" id="exportCsvBtn2" type="button">下载 CSV</button>
+          <button class="btn small ghost" id="copyJsonBtn" type="button">复制 JSON</button>
+        </div>
+        <pre class="preview mono" id="exportPreview" aria-label="导出预览"></pre>
+        <textarea id="copyFallback" class="copy-fallback mono" rows="3" aria-label="复制失败时的导出文本" hidden></textarea>
+      </section>
+
+      <section class="panel" aria-labelledby="checkTitle">
+        <header class="panel-head"><h2 id="checkTitle">一致性检查</h2><span class="panel-sub">重放 = 直接跳</span></header>
+        <p class="export-note">用随机时刻逐事件重放与直接查询对照，并核对片段计数守恒与通道不重叠。</p>
+        <div class="export-actions">
+          <button class="btn small" id="checkBtn" type="button">运行检查</button>
+          <span class="check-out" id="checkOut">尚未运行</span>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>输入上限：120000 条命令 · 240000 个片段 · 时间 0 – 1e12 整数毫秒 · 片段 1 – 60000 毫秒</span>
+    <span class="foot-sep">·</span>
+    <span>同刻顺序：记完成 → 文件顺序执行命令 → 安排下一片段</span>
+  </footer>
+</div>
+
+<div class="drop-veil" id="dropVeil" hidden><div>松开以导入 callout-queue.json</div></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="src/engine.js"></script>
+<script src="app.js"></script>
