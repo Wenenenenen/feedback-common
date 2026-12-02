@@ -411,3 +411,19 @@ test('跳时查询与单步推进在大量事件下一致（前向增量与后�
     assert.deepStrictEqual(E.stateAt(tl, times[k]), fwd[k]);
   }
 });
+
+test('事件单步：next 取严格晚于游标的最近事件，prev 取严格早于游标的最近事件', () => {
+  const tl = prep([
+    { at: 0, op: 'put', key: 'A', priority: 1, until: 900, parts: [['a', 10], ['b', 10]] },
+    { at: 10, op: 'mute' },
+    { at: 25, op: 'unmute' },
+  ]);
+  // A 首段 0–10，静音从 10 开始，第二段 25 开播到 35
+  assert.deepStrictEqual(tl.eventTimes, [0, 10, 25, 35]);
+  assert.strictEqual(E.nextEventTime(tl, 0), 10);
+  assert.strictEqual(E.nextEventTime(tl, 10), 25);
+  assert.strictEqual(E.prevEventTime(tl, 25), 10);
+  assert.strictEqual(E.prevEventTime(tl, 0), null);
+  assert.strictEqual(E.nextEventTime(tl, 35), null);
+  assert.strictEqual(E.prevEventTime(tl, 35), 25);
+});

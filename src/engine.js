@@ -677,10 +677,15 @@
     var idx = upperBound(arr, t);
     return idx < arr.length ? arr[idx] : null;
   }
+  /** 严格早于 t 的最近事件时刻；游标正停在事件上时退到前一个。 */
   function prevEventTime(tl, t) {
     var arr = tl.eventTimes;
-    var idx = upperBound(arr, t); // first > t
-    return idx > 0 ? arr[idx - 1] : null;
+    var lo = 0, hi = arr.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (arr[mid] < t) lo = mid + 1; else hi = mid;
+    }
+    return lo > 0 ? arr[lo - 1] : null;
   }
 
   function statusAt(rec, t) {

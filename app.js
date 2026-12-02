@@ -362,13 +362,15 @@
     }
     var startIdx = Math.max(0, Math.min(lo - 1, lo2));
     var limit = 400;
-    for (var i = startIdx; i < notes.length && rows.length < limit; i++) {
+    // 扫描预算：极少见的长等待通知会让前缀最大值长期居高，避免每帧扫全表
+    var budget = 6000;
+    var scanned = 0;
+    for (var i = startIdx; i < notes.length && rows.length < limit && scanned < budget; i++, scanned++) {
       var n = notes[i];
       if (n.at > to) break;
       var span = noteSpan(n);
       if (span.to < from) continue;
       rows.push({ note: n, from: Math.max(span.from, 0), to: span.to });
-      if (rows.length >= limit) break;
     }
     if (lo > 0) {
       var waiting = E.waitingAt(tl, from, 12);
@@ -1100,7 +1102,7 @@
     if (!ex) { els.exportPreview.textContent = '（无数据）'; els.exportMeta.textContent = '—'; return; }
     var discCount = 0;
     for (var di = 0; di < ex.segments.length; di++) if (ex.segments[di].discardReason) discCount++;
-    var tail = ex.segments.slice(0, 8);
+    var tail = ex.segments.slice(0, 10);
     var lines = tail.map(function (s) {
       return (s.key + ' #' + (s.partIndex + 1)).slice(0, 18).padEnd(18) +
         ' ' + (s.start == null ? '—' : s.start) + '–' + (s.end == null ? '—' : s.end) +
