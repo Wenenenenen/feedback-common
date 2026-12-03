@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>齿轮箱离合台账 · Gear Clutch Ledger</title>
+  <meta name="description" content="齿轮箱离合调试网页：导入最多 4096 轴 / 6 万条指令，精确有理传动比演算，跳转到任一指令查询两轴同组、卡死状态与比值 / 转速。">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="drop-overlay" hidden>
+    <div class="drop-inner">松开以导入 <code>gear-clutches.json</code></div>
+  </div>
+
+  <div id="banner" class="banner" hidden>
+    <span id="banner-msg"></span>
+    <button type="button" id="banner-close" class="banner-close" aria-label="关闭提示">&times;</button>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <circle cx="24" cy="24" r="13"/>
+          <circle cx="24" cy="24" r="4.5"/>
+          <path d="M24 4v7M24 37v7M4 24h7M37 24h7M9.9 9.9l5 5M33.1 33.1l5 5M38.1 9.9l-5 5M14.9 33.1l-5 5"/>
+        </g>
+      </svg>
+      <div>
+        <h1>齿轮箱离合台账</h1>
+        <p class="subtitle">Gear Clutch Ledger · 精确有理演算 / 零机械仿真库</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="doc-meta" class="doc-meta" title="当前载入的日志">尚未载入日志</span>
+      <button type="button" id="btn-sample" class="btn btn-ghost">载入内置样例</button>
+      <button type="button" id="btn-import" class="btn btn-primary">导入 JSON</button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <section class="stats-strip" aria-label="当前状态统计">
+    <div class="stat"><span class="stat-label">轴数</span><span class="stat-value" id="stat-shafts">–</span></div>
+    <div class="stat"><span class="stat-label">指令数</span><span class="stat-value" id="stat-events">–</span></div>
+    <div class="stat"><span class="stat-label">当前位置</span><span class="stat-value" id="stat-cursor">–</span></div>
+    <div class="stat"><span class="stat-label">活动接合</span><span class="stat-value" id="stat-edges">–</span></div>
+    <div class="stat"><span class="stat-label">活动马达</span><span class="stat-value" id="stat-motors">–</span></div>
+    <div class="stat"><span class="stat-label">连通组</span><span class="stat-value" id="stat-groups">–</span></div>
+    <div class="stat stat-danger"><span class="stat-label">卡死组</span><span class="stat-value" id="stat-locked">–</span></div>
+  </section>
+
+  <main class="layout">
+    <div class="col-main">
+      <!-- 时间轴 -->
+      <section class="card" aria-labelledby="timeline-title">
+        <div class="card-head">
+          <h2 id="timeline-title">指令时间轴</h2>
+          <span class="card-hint">拖动滑块或用按钮跳到任意一条指令之后，所有判定按该时刻的活动接合 / 马达重新演算</span>
+        </div>
+        <div class="transport">
+          <button type="button" id="btn-initial" class="btn btn-small" title="回到初始状态（0 条指令）">⏮ 初始</button>
+          <button type="button" id="btn-prev" class="btn btn-small" title="上一条指令">◀ 上一条</button>
+          <input type="range" id="event-slider" min="-1" max="0" value="-1" step="1"
+                 aria-label="跳转到第几条指令" class="timeline-slider">
+          <button type="button" id="btn-next" class="btn btn-small" title="下一条指令">下一条 ▶</button>
+          <div class="jump-box">
+            <label for="jump-input">跳到第</label>
+            <input type="number" id="jump-input" min="1" step="1" inputmode="numeric" aria-label="指令序号（从 1 开始）">
+            <label for="jump-input">条</label>
+            <button type="button" id="btn-jump" class="btn btn-small">跳转</button>
+          </div>
+        </div>
+        <div class="pos-line">
+          <span id="pos-label" class="pos-label">初始状态</span>
+        </div>
+        <div id="event-detail" class="event-detail" aria-live="polite">
+          <p class="muted">载入日志后在此显示当前指令的含义。</p>
+        </div>
+      </section>
+
+      <!-- 结构图 -->
+      <section class="card" aria-labelledby="graph-title">
+        <div class="card-head">
+          <h2 id="graph-title">轴组结构图</h2>
+          <div class="graph-tools">
+            <label class="select-label" for="group-select">聚焦组</label>
+            <select id="group-select" class="select"></select>
+            <div class="click-mode" role="group" aria-label="点击图中轴节点的作用">
+              <span>点击节点设为</span>
+              <label><input type="radio" name="clickmode" value="A" checked> 轴 A</label>
+              <label><input type="radio" name="clickmode" value="B"> 轴 B</label>
+            </div>
+          </div>
+        </div>
+        <div class="graph-wrap">
+          <canvas id="graph-canvas" aria-label="当前聚焦轴组的齿轮接合关系图"></canvas>
+          <div id="graph-tooltip" class="graph-tooltip" hidden></div>
+        </div>
+        <div class="legend" id="graph-legend">
+          <span class="legend-item"><i class="dot dot-ratio"></i>约束一致 · 无马达（仅相对比）</span>
+          <span class="legend-item"><i class="dot dot-motor"></i>约束一致 · 有马达（精确转速）</span>
+          <span class="legend-item"><i class="dot dot-locked"></i>整组卡死</span>
+          <span class="legend-item"><i class="line line-path"></i>查询传动链</span>
+          <span class="legend-item"><i class="line line-conflict"></i>矛盾接合边</span>
+          <span class="legend-item"><i class="badge-m">M</i> 马达</span>
+        </div>
+      </section>
+    </div>
+
+    <aside class="col-side">
+      <!-- 双轴查询 -->
+      <section class="card query-card" aria-labelledby="query-title">
+        <div class="card-head"><h2 id="query-title">双轴查询</h2></div>
+        <div class="query-inputs">
+          <div class="field">
+            <label for="shaft-a">轴 A</label>
+            <input type="text" id="shaft-a" list="shaft-options" autocomplete="off" spellcheck="false" placeholder="轴号">
+          </div>
+          <span class="query-arrow" aria-hidden="true">⇄</span>
+          <div class="field">
+            <label for="shaft-b">轴 B</label>
+            <input type="text" id="shaft-b" list="shaft-options" autocomplete="off" spellcheck="false" placeholder="轴号">
+          </div>
+          <datalist id="shaft-options"></datalist>
+        </div>
+        <button type="button" id="btn-query" class="btn btn-primary btn-block">查询当前时刻</button>
+        <div id="query-result" class="query-result" aria-live="polite">
+          <p class="muted">选择两根轴后，这里显示是否同组、是否卡死，以及可用的精确比值或转速。拖动时间轴时结果实时重算。</p>
+        </div>
+      </section>
+
+      <!-- 性能基准 -->
+      <section class="card bench-card" aria-labelledby="bench-title">
+        <div class="card-head"><h2 id="bench-title">满额预设查询性能</h2></div>
+        <div id="bench-summary" class="bench-summary">尚未运行。</div>
+        <div class="bench-bar" aria-hidden="true"><div id="bench-bar-fill" class="bench-bar-fill" style="width:0%"></div></div>
+        <div class="bench-actions">
+          <button type="button" id="btn-bench" class="btn btn-small">重新计时全部预设查询</button>
+          <button type="button" id="btn-stress" class="btn btn-small btn-accent">生成满额日志并测试</button>
+        </div>
+        <p class="card-note">验收线：4096 轴 / 60000 指令日志中的全部 <code>query</code> 预设查询在 8000&nbsp;ms 内算完（BigInt 精确有理 + 线段树回滚批量演算）。</p>
+      </section>
+
+      <!-- 预设查询表 -->
+      <section class="card presets-card" aria-labelledby="presets-title">
+        <div class="card-head">
+          <h2 id="presets-title">日志预设查询</h2>
+          <input type="search" id="preset-filter" class="input-search" placeholder="筛选轴号 / 结论…" aria-label="筛选预设查询">
+        </div>
+        <div class="preset-table-wrap">
+          <table class="preset-table">
+            <thead>
+              <tr><th>#</th><th>位置</th><th>轴对</th><th>结论</th><th>比值 / 转速</th></tr>
+            </thead>
+            <tbody id="preset-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button type="button" id="preset-prev-page" class="btn btn-small">← 上一页</button>
+          <span id="preset-page-info" class="page-info">–</span>
+          <button type="button" id="preset-next-page" class="btn btn-small">下一页 →</button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <p>齿轮箱离合台账 · 纯本地演算（<code>js/gear-engine.js</code>，BigInt 有理数加权并查集 + 时间区间线段树回滚），不上传任何数据。</p>
+    <p class="footer-cmd">命令行自检：<code>npm test</code>（18 项正确性）· <code>npm run bench</code>（满额 &lt; 8s）· <code>node test/run-queries.js samples/gear-clutches.json</code></p>
+  </footer>
+
+  <script src="js/gear-engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
