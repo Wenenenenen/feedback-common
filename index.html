@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="claude:viewport-fit-sides" content="cover">
+  <title>碰撞通道编译器</title>
+  <meta name="description" content="为旧引擎有限槽位精确编译接触通知通道：导入碰撞模板，锁定约束，求最优通道配置。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script>
+    // 主题尽早应用，避免闪烁；默认跟随系统。
+    (function () {
+      try {
+        var t = localStorage.getItem('cc-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch (e) { /* 存储不可用时静默 */ }
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <path d="M7 9h3.5M7 13h10M7 17h6"></path>
+            <path d="M17.5 8.5l1.6 1.6-1.6 1.6"></path>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <div class="brand-title">碰撞通道编译器</div>
+          <div class="brand-sub">Collision Channel Compiler</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="themeBtn" type="button" title="切换明暗主题" aria-label="切换明暗主题"></button>
+        <button class="btn" id="pasteBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="M9 12h6M9 16h4"></path></svg>
+          <span class="btn-label">粘贴 JSON</span>
+        </button>
+        <button class="btn btn-primary" id="importBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <span class="btn-label">导入<span class="btn-opt"> channels.json</span></span>
+        </button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+        <button class="btn" id="exportBtn" type="button" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span class="btn-label">导出配置</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- 左主栏 -->
+    <section class="col-main">
+      <div id="sourceBar" class="source-bar" aria-live="polite"></div>
+      <div id="importErrorSlot"></div>
+
+      <section class="card" aria-labelledby="resultCardTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="resultCardTitle"><span class="idx">RESULT</span>精确配置结果</h2>
+          <span class="spacer"></span>
+          <span id="resultChip" class="status-badge muted">待求解</span>
+        </div>
+        <div class="card-body" id="resultBody">
+          <div class="empty-state"><span class="big">◌</span>正在加载 samples/collision-channels.json …</div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="tplCardTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="tplCardTitle"><span class="idx">TEMPLATES</span>模板清单</h2>
+          <span class="spacer"></span>
+          <span class="tpl-count" id="tplCount"></span>
+        </div>
+        <div class="tpl-toolbar">
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+            <input type="search" id="tplSearch" placeholder="搜索编号、槽位或类型名…" aria-label="搜索模板">
+          </div>
+          <div class="filter-chips" id="filterChips" role="group" aria-label="模板筛选"></div>
+          <button class="btn btn-sm btn-ghost" id="unlockAllBtn" type="button" hidden>全部解锁</button>
+        </div>
+        <div class="tpl-list" id="tplList"></div>
+      </section>
+    </section>
+
+    <!-- 右侧栏 -->
+    <aside class="col-side">
+      <section class="card" aria-labelledby="rackTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="rackTitle"><span class="idx">SLOTS</span>引擎槽位机架</h2>
+        </div>
+        <div class="card-body">
+          <div class="rack-grid" id="rackGrid"></div>
+          <div class="rack-legend" id="rackLegend"></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="reqSideTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="reqSideTitle"><span class="idx">REQUIRED</span>必报关系</h2>
+        </div>
+        <div class="card-body">
+          <div class="req-list" id="reqSideList"></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="allowedTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="allowedTitle"><span class="idx">ALLOWED</span>许可表</h2>
+        </div>
+        <div class="card-body">
+          <div class="allow-list" id="allowedList"></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="rulesTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="rulesTitle"><span class="idx">RULES</span>编译规则与算法</h2>
+        </div>
+        <div class="card-body">
+          <ul class="rule-list">
+            <li>每份模板绑定<b>一个槽位</b>；启用后 <b>from × to 笛卡尔积全部上报</b>，方向固定，不能互换。</li>
+            <li>所有上报通知必须落在<b>许可表 allowed</b> 内；含表外对的模板不可参与求解，锁定它会报冲突。</li>
+            <li><b>16 对必报关系</b>每对至少被一条启用通道覆盖。</li>
+            <li><b>每槽最多一份模板</b>；锁定即强制启用，同槽双锁等冲突会逐条说明原因。</li>
+            <li>最优顺序：先比<b>启用通道数</b>，再比<b>总代价</b>，最后比<b>升序模板编号序列</b>。</li>
+            <li>精确求解为自写<b>必报掩码动态规划</b>（按槽逐格保留最优前缀），不使用任何约束求解库。</li>
+          </ul>
+          <div class="alg-stats" id="algStats"></div>
+          <details class="collapse" style="margin-top:12px">
+            <summary>JSON 数据格式
+              <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="collapse-body">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <tbody>
+                    <tr><td class="mono">allowed</td><td>有序通知对数组 <code>[[发起类型, 接收类型], …]</code>，上限放宽</td></tr>
+                    <tr><td class="mono">required</td><td>必报有序对，最多 16 对</td></tr>
+                    <tr><td class="mono">templates[]</td><td><code>{id, slot, from:[…], to:[…], cost}</code>，最多 96 份；slot 为 0–15 整数</td></tr>
+                    <tr><td class="mono">locked</td><td>初始锁定的模板 id 数组；页面上的锁定/解锁会即时重新求解</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>碰撞通道编译器 · 纯前端精确求解，数据只在本机浏览器内处理</span>
+    <span>·</span>
+    <span>参考数据：<span class="mono">samples/collision-channels.json</span></span>
+  </footer>
+
+  <!-- 粘贴 JSON 弹窗 -->
+  <div class="modal-overlay" id="pasteOverlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pasteTitle">
+      <h3 id="pasteTitle">粘贴 channels JSON</h3>
+      <p class="help">把 <span class="mono">collision-channels.json</span> 的完整内容粘贴到下方，导入后会立即校验并重新求最优配置。</p>
+      <textarea id="pasteText" spellcheck="false" placeholder='{"allowed":[["货车","闸门"]],"required":[["货车","闸门"]],"templates":[…],"locked":[]}'></textarea>
+      <div class="modal-error" id="pasteError" hidden></div>
+      <div class="modal-actions">
+        <button class="btn" id="pasteCancel" type="button">取消</button>
+        <button class="btn btn-primary" id="pasteSubmit" type="button">导入并求解</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 拖放提示 -->
+  <div class="drop-overlay" id="dropOverlay" hidden>
+    <div class="drop-box">松开以导入 JSON
+      <small>支持 samples/collision-channels.json 同结构文件</small>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/solver.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
