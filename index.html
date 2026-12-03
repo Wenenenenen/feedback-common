@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接力占区判分台 · Relay Hold Zones</title>
+<style>
+  /* ---------- 设计令牌（参考 dataviz 校验色板，亮/暗双主题） ---------- */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --page: #f4f5f7;
+    --surface: #ffffff;
+    --surface-2: #f7f8fa;
+    --ink: #191919;
+    --ink-2: #5c6470;
+    --ink-3: #8a929e;
+    --grid: #e8eaee;
+    --border: rgba(16, 24, 40, 0.12);
+    --border-strong: rgba(16, 24, 40, 0.22);
+    --accent: #257de0;
+    --accent-ink: #ffffff;
+    --good: #008a17;
+    --critical: #dc3c3d;
+    --warn: #b26a00;
+    --empty: #8a929e;
+    --shadow: 0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
+    --tip-bg: #191919;
+    --tip-ink: #f5f6f8;
+    --zone-palette: #257de0,#f47230,#00b894,#6a4ce2,#ec4647,#008a17,#d28e05,#ee7fac,#0ea5e9,#7c3aed,#b54708,#0f766e;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0c0f;
+    --surface: #16181d;
+    --surface-2: #1d2027;
+    --ink: #efeff2;
+    --ink-2: #a7adb8;
+    --ink-3: #767d8a;
+    --grid: #2b2f39;
+    --border: rgba(255, 255, 255, 0.10);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --accent: #338ced;
+    --accent-ink: #0b0c0f;
+    --good: #0aac23;
+    --critical: #eb6263;
+    --warn: #f2a600;
+    --empty: #9c9c9c;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
+    --tip-bg: #f0f1f4;
+    --tip-ink: #14161a;
+    --zone-palette: #338ced,#e76624,#00a888,#9887ef,#eb6263,#0aac23,#d28e05,#e24d8b,#38bdf8,#a78bfa,#f59e0b,#2dd4bf;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .wrap { max-width: 1560px; margin: 0 auto; padding: 16px 18px 40px; }
+
+  /* ---------- 顶栏 ---------- */
+  header.app-header {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .title-block h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  .title-block p { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; }
+  .header-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+    padding: 8px 14px; border-radius: 9px; font-weight: 600; font-size: 13.5px;
+    transition: transform .05s ease, background .15s ease, border-color .15s ease;
+    box-shadow: var(--shadow);
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { box-shadow: none; background: transparent; }
+  .btn.small { padding: 5px 10px; font-size: 12.5px; border-radius: 7px; }
+  .btn.icon { padding: 7px 10px; min-width: 36px; justify-content: center; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  select, input[type="text"], input[type="number"], textarea {
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px;
+    padding: 7px 10px; outline: none;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37,125,224,.18); }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 14px 16px; margin-bottom: 14px;
+  }
+  .card h2 { font-size: 14.5px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .hint { font-weight: 400; font-size: 12px; color: var(--ink-3); }
+
+  /* ---------- 状态/消息条 ---------- */
+  #statusBar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
+  #statusBar b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  #msgBar { margin-top: 8px; display: none; flex-direction: column; gap: 6px; }
+  #msgBar.show { display: flex; }
+  .msg { border-radius: 8px; padding: 7px 11px; font-size: 12.5px; border: 1px solid; }
+  .msg.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
+  .msg.error { background: color-mix(in srgb, var(--critical) 12%, transparent); border-color: color-mix(in srgb, var(--critical) 45%, transparent); color: var(--critical); }
+
+  details.json-editor { margin-top: 10px; }
+  details.json-editor summary { cursor: pointer; font-size: 12.5px; color: var(--accent); font-weight: 600; user-select: none; }
+  details.json-editor textarea { width: 100%; min-height: 130px; margin-top: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; resize: vertical; }
+  .json-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+  /* ---------- 时间控制 ---------- */
+  .timebar { display: grid; grid-template-columns: auto minmax(180px,1fr) auto auto; gap: 12px; align-items: center; }
+  .time-nav { display: flex; gap: 6px; }
+  #timeRange { width: 100%; accent-color: var(--accent); height: 26px; }
+  .time-exact { display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+  #timeInput { width: 100%; font-variant-numeric: tabular-nums; font-weight: 700; }
+  #timeExact { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .time-readout { font-size: 12px; color: var(--ink-2); text-align: right; white-space: nowrap; }
+  .time-readout b { color: var(--accent); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 主网格 ---------- */
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 14px; align-items: start; }
+  .map-card { padding: 12px; }
+  #mapWrap { position: relative; width: 100%; }
+  #cv { display: block; width: 100%; border-radius: 10px; background: var(--surface-2); touch-action: none; cursor: crosshair; }
+  #mapTip {
+    position: absolute; pointer-events: none; z-index: 5; display: none; max-width: 260px;
+    background: var(--tip-bg); color: var(--tip-ink); border-radius: 9px; padding: 8px 11px;
+    font-size: 12px; line-height: 1.5; box-shadow: 0 6px 24px rgba(0,0,0,.3);
+  }
+  #mapTip .tt-title { font-weight: 700; margin-bottom: 2px; }
+  .map-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding: 0 4px; font-size: 12.5px; color: var(--ink-2); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-strong); flex: none; }
+  .dot.sq { border-radius: 3px; }
+
+  /* ---------- 记分板 ---------- */
+  .scoreboard { display: flex; flex-direction: column; gap: 10px; }
+  .team-tile {
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface-2);
+    display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center;
+    border-left: 5px solid var(--team-color, var(--accent));
+  }
+  .team-tile .t-name { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+  .team-tile .t-final { grid-column: 2 / 4; font-size: 11.5px; color: var(--ink-3); }
+  .team-tile .t-score { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .team-tile .t-score small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 3px; }
+  .score-note { font-size: 11.5px; color: var(--ink-3); margin: 2px 2px 0; }
+
+  /* ---------- 区卡片 ---------- */
+  .zone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+  .zone-card {
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px 13px; background: var(--surface);
+    display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden;
+  }
+  .zone-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--zone-color, var(--accent)); }
+  .zone-card[data-kind="contested"] { border-color: color-mix(in srgb, var(--critical) 55%, var(--border)); }
+  .zone-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-left: 4px; }
+  .zone-id { font-weight: 800; font-size: 15px; }
+  .zone-cfg { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .badge { margin-left: auto; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+  .badge.empty { background: color-mix(in srgb, var(--empty) 16%, transparent); color: var(--ink-2); border-color: var(--border); }
+  .badge.unique { color: #fff; }
+  .badge.contested { background: color-mix(in srgb, var(--critical) 16%, transparent); color: var(--critical); border-color: color-mix(in srgb, var(--critical) 45%, transparent); }
+  .presence { font-size: 12.5px; color: var(--ink-2); padding-left: 4px; min-height: 20px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px 1px 5px; font-size: 12px; font-weight: 600; }
+  .chip .dot { width: 9px; height: 9px; border-width: 1.5px; }
+  .prog-row { padding-left: 4px; }
+  .prog-bar { height: 10px; border-radius: 999px; background: var(--grid); position: relative; overflow: visible; }
+  .prog-fill { height: 100%; border-radius: 999px; background: var(--accent); width: 0%; transition: width .12s linear, background .2s; }
+  .prog-threshold { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-3); left: 100%; }
+  .prog-text { font-size: 11.5px; color: var(--ink-2); margin-top: 4px; font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .prog-text > span:first-child { overflow-wrap: anywhere; min-width: 0; }
+  .prog-text .state-word { font-weight: 700; white-space: nowrap; }
+  .state-word.scoring { color: var(--good); }
+  .state-word.wait { color: var(--warn); }
+  .state-word.reset { color: var(--critical); }
+  .zone-score { font-size: 12px; padding-left: 4px; display: flex; flex-direction: column; gap: 2px; }
+  .zscore-line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+  .zscore-line .zv { font-weight: 700; }
+  .zcur { font-size: 11.5px; color: var(--ink-2); padding-left: 4px; min-height: 17px; font-variant-numeric: tabular-nums; }
+  .zcur b { color: var(--good); }
+
+  /* ---------- 表格 ---------- */
+  .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .filter-row label { font-size: 12px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 5px; }
+  .filter-row select, .filter-row input { font-size: 12.5px; padding: 6px 9px; }
+  .table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 720px; }
+  table.data th {
+    text-align: left; font-size: 11.5px; color: var(--ink-2); font-weight: 700;
+    background: var(--surface-2); padding: 8px 10px; border-bottom: 1px solid var(--border);
+    white-space: nowrap; position: sticky; top: 0;
+  }
+  table.data td { padding: 7px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  table.data tr:last-child td { border-bottom: none; }
+  table.data tbody tr { cursor: pointer; }
+  table.data tbody tr:hover { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+  table.data tbody tr.row-active { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); }
+  table.data tbody tr.row-active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .frac { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dec { color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pts { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .team-tag { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; white-space: nowrap; }
+  .pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+  .pager .spacer { flex: 1; }
+  .empty-row td { text-align: center; color: var(--ink-3); padding: 22px; }
+
+  /* ---------- 拖放遮罩 ---------- */
+  #dropOverlay {
+    position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--accent) 14%, transparent); backdrop-filter: blur(2px);
+  }
+  #dropOverlay.show { display: flex; }
+  #dropOverlay .drop-box {
+    border: 3px dashed var(--accent); border-radius: 20px; padding: 60px 90px; background: var(--surface);
+    font-size: 20px; font-weight: 800; color: var(--accent);
+  }
+  footer.notes { color: var(--ink-3); font-size: 12px; margin-top: 18px; line-height: 1.8; }
+  footer.notes code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: 11.5px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 1180px) {
+    .main-grid { grid-template-columns: 1fr; }
+    .timebar { grid-template-columns: auto 1fr; }
+    .time-exact { grid-column: 1 / -1; min-width: 0; }
+    .time-readout { text-align: left; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 12px 10px 32px; }
+    .header-actions { margin-left: 0; width: 100%; }
+    .timebar { grid-template-columns: 1fr; }
+    .zone-grid { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="app-header">
+    <div class="title-block">
+      <h1>接力占区判分台</h1>
+      <p>轴对齐半开矩形区 · 精确分数时刻 · 同队交接接续 · 争夺/换队/空区清零 · 重叠区独立计分</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn primary" id="importBtn" type="button">📂 导入 JSON</button>
+      <input type="file" id="fileInput" class="visually-hidden" accept=".json,application/json">
+      <select id="caseSel" aria-label="内置验收场景">
+        <option value="sample">仓库样例 samples/relay-hold-zones.json</option>
+        <option value="ap2">验收点2 · 精确穿越 4/3→8/3</option>
+        <option value="ap3">验收点3 · 跳位/空缺/排除边</option>
+        <option value="ap4">验收点4 · 争夺清零（A 仅 [3,4) 得分）</option>
+        <option value="ap5">验收点5 · 重叠区独立（0 与 3）</option>
+        <option value="handoff">回归 · 同队边线无缝交接</option>
+        <option value="big">满额演示 · 32 区 / 6 万段</option>
+      </select>
+      <button class="btn" id="exportResult" type="button" title="导出当前完整判分结果 JSON">⬇ 导出结果</button>
+      <button class="btn icon ghost" id="themeBtn" type="button" title="切换明暗主题" aria-label="切换明暗主题">🌙</button>
+    </div>
+  </header>
+
+  <section class="card" aria-label="数据状态">
+    <div id="statusBar">
+      <span>数据：<b id="dataName">加载中…</b></span>
+      <span>分区 <b id="statZones">–</b></span>
+      <span>轨迹段 <b id="statSegs">–</b></span>
+      <span>队伍 <b id="statTeams">–</b></span>
+      <span>计算 <b id="statMs">–</b> ms</span>
+      <span>时间范围 <b id="statRange">–</b></span>
+    </div>
+    <div id="msgBar" role="alert"></div>
+    <details class="json-editor">
+      <summary>粘贴 / 编辑场景 JSON 后应用（也可直接把 JSON 文件拖进页面）</summary>
+      <textarea id="jsonEdit" spellcheck="false" placeholder='{"zones":[...],"segments":[...]}'></textarea>
+      <div class="json-actions">
+        <button class="btn small primary" id="applyJson" type="button">应用 JSON</button>
+        <button class="btn small" id="fillCurrent" type="button">填入当前数据</button>
+      </div>
+    </details>
+  </section>
+
+  <section class="card timebar" aria-label="时间控制">
+    <div class="time-nav">
+      <button class="btn icon" id="toStart" type="button" title="跳到最早时刻">⏮</button>
+      <button class="btn icon" id="prevMarker" type="button" title="上一个比分/事件时刻">◀</button>
+      <button class="btn icon primary" id="playBtn" type="button" title="播放/暂停" aria-pressed="false">▶</button>
+      <button class="btn icon" id="nextMarker" type="button" title="下一个比分/事件时刻">▶|</button>
+      <button class="btn icon" id="toEnd" type="button" title="跳到最晚时刻">⏭</button>
+    </div>
+    <input type="range" id="timeRange" min="0" max="10" step="any" value="0" aria-label="时间拖条">
+    <div class="time-exact">
+      <input type="text" id="timeInput" inputmode="decimal" aria-label="精确时刻（可输入 4/3 这样的分数）" value="0">
+      <span id="timeExact">精确时刻 0</span>
+    </div>
+    <div class="time-readout">当前 T = <b id="timeBig">0</b><br><span id="markerInfo"></span></div>
+  </section>
+
+  <div class="main-grid">
+    <section class="card map-card" aria-label="赛场地图">
+      <h2>赛场地图 <span class="hint">矩形为半开判分区（左/下边含，右/上边不含）；细线为全部轨迹，亮圆点为 T 时刻在场选手；悬停查看</span></h2>
+      <div id="mapWrap">
+        <canvas id="cv" height="520" aria-label="轨迹与占区地图"></canvas>
+        <div id="mapTip"></div>
+      </div>
+      <div class="map-legend" id="mapLegend"></div>
+    </section>
+
+    <aside>
+      <section class="card" aria-label="截至当前时刻的队伍分数">
+        <h2>截至 T 的总分 <span class="hint">跨重叠区累加</span></h2>
+        <div class="scoreboard" id="scoreBoard"></div>
+        <p class="score-note">分数按「连续独占达到门槛后 × 本区速率 × 时长」精确积分；卡片大字为截至拖动时刻，小字为全场最终。</p>
+      </section>
+    </aside>
+  </div>
+
+  <section class="card" aria-label="各区状态与进度">
+    <h2>各区队伍与占区进度 <span class="hint">状态按事件右侧区间；同队交接在队伍层接续，换队/空区/争夺归零</span></h2>
+    <div class="zone-grid" id="zoneList"></div>
+  </section>
+
+  <section class="card" aria-label="得分区间明细">
+    <h2>得分区间回查 <span class="hint">点击任意行把时间定位到该段起点；时间列同时给出精确分数与近似小数</span></h2>
+    <div class="filter-row">
+      <label>区 <select id="runZoneFilter"></select></label>
+      <label>队 <select id="runTeamFilter"></select></label>
+      <label>搜索 <input type="text" id="runSearch" placeholder="选手 / 区 / 队" size="14"></label>
+      <span class="spacer" style="flex:1"></span>
+      <span id="runCount" class="dec"></span>
+    </div>
+    <div class="table-scroll">
+      <table class="data" id="runTable">
+        <thead><tr>
+          <th>#</th><th>区</th><th>队伍</th><th>得分起（精确）</th><th>得分止（精确）</th><th>时长</th><th>得分</th><th>涉及选手</th>
+        </tr></thead>
+        <tbody id="runBody"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn small" id="runPrev" type="button">← 上一页</button>
+      <span id="runPageInfo">1 / 1</span>
+      <button class="btn small" id="runNext" type="button">下一页 →</button>
+      <span class="spacer"></span>
+      <span class="dec">每页 50 行</span>
+    </div>
+  </section>
+
+  <section class="card" aria-label="每段轨迹得分起止">
+    <h2>每段轨迹的得分起止 <span class="hint">把每个得分区间按在场拼写归属到具体选手段；同一时刻多名同队选手在场时均分</span></h2>
+    <div class="filter-row">
+      <label>区 <select id="segZoneFilter"></select></label>
+      <label>队 <select id="segTeamFilter"></select></label>
+      <label>搜索 <input type="text" id="segSearch" placeholder="选手 / 区 / 队" size="14"></label>
+      <span class="spacer" style="flex:1"></span>
+      <span id="segCount" class="dec"></span>
+    </div>
+    <div class="table-scroll">
+      <table class="data" id="segTable">
+        <thead><tr>
+          <th>选手</th><th>队伍</th><th>轨迹段起止</th><th>区</th><th>得分起</th><th>得分止</th><th>得分</th>
+        </tr></thead>
+        <tbody id="segBody"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn small" id="segPrev" type="button">← 上一页</button>
+      <span id="segPageInfo">1 / 1</span>
+      <button class="btn small" id="segNext" type="button">下一页 →</button>
+      <span class="spacer"></span>
+      <span class="dec">每页 50 行</span>
+    </div>
+  </section>
+
+  <footer class="notes">
+    <p>
+      判分约定：矩形为 <code>[左,右) × [下,上)</code> 半开；轨迹在整数起止时刻间匀速，入/出区时刻由线性求交得到精确分数（如 4/3、8/3）；
+      仅持续单个时刻的接触点忽略；所有状态按事件右侧区间 <code>[t, next)</code> 解读。
+      每区只在唯一队在场时累计该队连续独占时长——同队换选手（含同刻交接、跳位）接续；换队、空区、多队争夺一律从零计。
+      连续时长达到 <code>hold</code> 后按 <code>rate</code> 连续给分；重叠区各自独立。核心引擎为 <code>scoring.js</code>（浏览器/Node 通用），
+      逻辑测试 <code>node test/run-tests.js</code>。
+    </p>
+  </footer>
+</div>
+
+<div id="dropOverlay"><div class="drop-box">松开以导入 relay-hold-zones JSON</div></div>
+
+<script src="scoring.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
