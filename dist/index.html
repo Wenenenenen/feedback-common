@@ -1,0 +1,1599 @@
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>嵌套裁区预览台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* ---------------------------------------------------------------- 设计令牌
+   布局：上方工具带 + 主区双栏（画布 / 检查器），窄屏堆叠成单栏。
+   色彩：制图台中性灰底 + 青蓝主色；擦除用洋红斜纹、警告用琥珀、环路边用朱红。 */
+:root {
+  --bg: #f4f5f3;
+  --surface: #fcfcfb;
+  --surface-2: #eef0ed;
+  --line: #d8dbd6;
+  --line-strong: #b7bcb4;
+  --fg: #1c211d;
+  --fg-dim: #5b625b;
+  --fg-faint: #8a9088;
+  --accent: #0e6f78;
+  --accent-fg: #f3faf9;
+  --accent-soft: #dceef0;
+  --erase: #b3386a;
+  --erase-soft: #f6e3ec;
+  --warn: #9a6b12;
+  --warn-soft: #f6ecd4;
+  --danger: #a2362c;
+  --danger-soft: #f5dedb;
+  --blank-a: #ffffff;
+  --blank-b: #eceee9;
+  --shadow: 0 1px 2px rgba(22, 26, 22, .06), 0 6px 18px rgba(22, 26, 22, .06);
+  --radius: 10px;
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141715;
+    --surface: #1c201d;
+    --surface-2: #242925;
+    --line: #333a34;
+    --line-strong: #48504a;
+    --fg: #e7ebe5;
+    --fg-dim: #a7aea5;
+    --fg-faint: #767e75;
+    --accent: #4db6c0;
+    --accent-fg: #062226;
+    --accent-soft: #17353a;
+    --erase: #e0709e;
+    --erase-soft: #3a2230;
+    --warn: #d8ab54;
+    --warn-soft: #382e1c;
+    --danger: #e07a6e;
+    --danger-soft: #3c231f;
+    --blank-a: #171b18;
+    --blank-b: #20251f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .32);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141715;
+  --surface: #1c201d;
+  --surface-2: #242925;
+  --line: #333a34;
+  --line-strong: #48504a;
+  --fg: #e7ebe5;
+  --fg-dim: #a7aea5;
+  --fg-faint: #767e75;
+  --accent: #4db6c0;
+  --accent-fg: #062226;
+  --accent-soft: #17353a;
+  --erase: #e0709e;
+  --erase-soft: #3a2230;
+  --warn: #d8ab54;
+  --warn-soft: #382e1c;
+  --danger: #e07a6e;
+  --danger-soft: #3c231f;
+  --blank-a: #1f2420;
+  --blank-b: #262c28;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .32);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+code, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* ---------------------------------------------------------------- 顶栏 */
+.app-header {
+  display: flex; align-items: center; gap: 14px;
+  padding-block: 16px 14px;
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: env(safe-area-inset-top, 0px);
+  background: var(--bg); z-index: 5;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+.brand .sub { color: var(--fg-faint); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-spacer { flex: 1; }
+.icon-btn {
+  border: 1px solid var(--line); background: var(--surface);
+  border-radius: 8px; padding: 7px 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.icon-btn:hover { border-color: var(--line-strong); }
+.icon-btn:active { transform: translateY(1px); }
+
+/* ---------------------------------------------------------------- 工具带 */
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  padding-block: 12px;
+}
+.tool-group {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 7px 10px;
+  min-width: 0;
+}
+.tool-group > label {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em;
+  color: var(--fg-faint); font-weight: 600; white-space: nowrap;
+}
+.btn {
+  border: 1px solid var(--line); background: var(--surface-2);
+  border-radius: 7px; padding: 6px 11px; font-weight: 500; white-space: nowrap;
+}
+.btn:hover { border-color: var(--line-strong); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.ghost { background: transparent; }
+.num-input {
+  width: 86px; display: flex; flex-direction: column; gap: 2px;
+}
+.num-input span {
+  font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-faint);
+}
+.num-input input {
+  width: 100%; min-width: 0; background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 7px; font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums; font-size: 13px;
+}
+.num-input input:focus, select:focus, .btn:focus-visible, .icon-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.num-input input.invalid { border-color: var(--danger); background: var(--danger-soft); }
+select {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; max-width: 190px;
+}
+.check-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--fg-dim); user-select: none; white-space: nowrap;
+}
+.check-pill input { accent-color: var(--accent); }
+.drop-hint {
+  font-size: 12px; color: var(--fg-faint);
+}
+body.dragging .canvas-card { outline: 2px dashed var(--accent); outline-offset: -4px; }
+
+/* ---------------------------------------------------------------- 主区布局 */
+.main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px; align-items: start; padding-block: 4px 28px;
+}
+@media (max-width: 980px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  min-width: 0;
+}
+.card-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 11px 14px; border-bottom: 1px solid var(--line);
+}
+.card-head h2 { font-size: 14px; font-weight: 600; }
+.card-head .meta { color: var(--fg-faint); font-size: 12px; margin-left: auto; }
+.card-body { padding: 14px; }
+
+/* ---------------------------------------------------------------- 画布 */
+.canvas-card { position: relative; }
+.canvas-scroll {
+  overflow: auto; border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface-2);
+}
+#grid { display: block; cursor: crosshair; outline: none; }
+#grid:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.coord-readout {
+  position: absolute; right: 12px; bottom: 10px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 7px; padding: 4px 9px; font-family: var(--font-mono);
+  font-size: 12px; color: var(--fg-dim); pointer-events: none;
+  box-shadow: var(--shadow);
+}
+.legend {
+  display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px;
+  border-top: 1px solid var(--line); font-size: 12px; color: var(--fg-dim);
+}
+.legend .key { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); display: inline-block; }
+.swatch.blank { background: repeating-conic-gradient(var(--blank-b) 0% 25%, var(--blank-a) 0% 50%) 0 0 / 8px 8px; }
+.swatch.erase { background: var(--erase-soft); position: relative; overflow: hidden; }
+.swatch.erase::after {
+  content: ""; position: absolute; inset: -4px;
+  background: repeating-linear-gradient(45deg, transparent 0 3px, var(--erase) 3px 4px);
+}
+.swatch.ref { background: transparent; border: 2px solid var(--accent); }
+.swatch.cycle { background: transparent; border: 2px dashed var(--danger); }
+
+/* ---------------------------------------------------------------- 统计与状态 */
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; min-width: 0;
+}
+.stat .v { font-family: var(--font-mono); font-size: 17px; font-weight: 600; }
+.stat .k { font-size: 11px; color: var(--fg-faint); text-transform: uppercase; letter-spacing: .05em; }
+
+.banner {
+  display: flex; gap: 10px; align-items: flex-start;
+  border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px;
+  border: 1px solid var(--line);
+}
+.banner.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--fg); }
+.banner.danger { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+.banner strong { font-weight: 600; }
+.banner .btn { margin-left: auto; flex: none; }
+
+/* ---------------------------------------------------------------- 检查器 */
+.side { display: flex; flex-direction: column; gap: 14px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600;
+  border: 1px solid var(--line); background: var(--surface-2);
+}
+.chip.erase { color: var(--erase); border-color: color-mix(in srgb, var(--erase) 45%, transparent); background: var(--erase-soft); }
+.chip.color { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.chip.blank { color: var(--fg-dim); }
+.chain {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  font-family: var(--font-mono); font-size: 12px; margin: 8px 0 4px;
+}
+.chain .hop {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 2px 7px; cursor: pointer;
+}
+.chain .hop:hover { border-color: var(--accent); }
+.chain .arrow { color: var(--fg-faint); }
+
+.tree { list-style: none; margin: 8px 0 0; padding-left: 16px; border-left: 1px solid var(--line); }
+.tree ul { list-style: none; padding-left: 16px; border-left: 1px solid var(--line); margin-top: 4px; }
+.tree li { padding: 3px 0; min-width: 0; }
+.step {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  font-size: 12.5px; border-radius: 6px; padding: 2px 6px; margin-left: -6px;
+}
+.step.winner { background: var(--accent-soft); }
+.step .op {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  border-radius: 5px; padding: 1px 6px; flex: none;
+}
+.op-paint { background: var(--accent-soft); color: var(--accent); }
+.op-erase { background: var(--erase-soft); color: var(--erase); }
+.op-ref { background: var(--warn-soft); color: var(--warn); }
+.step .where { font-family: var(--font-mono); color: var(--fg-dim); font-size: 11.5px; }
+.step .detail { color: var(--fg-faint); font-size: 11.5px; }
+.jump {
+  border: none; background: none; color: var(--accent);
+  font-size: 11px; padding: 0; text-decoration: underline; text-underline-offset: 2px;
+}
+details.trace-node > summary { cursor: pointer; }
+.muted { color: var(--fg-faint); font-size: 12.5px; }
+
+/* ---------------------------------------------------------------- 错误列表 */
+.error-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow: auto; }
+.error-row {
+  border: 1px solid var(--line); border-left-width: 4px;
+  border-radius: 8px; padding: 8px 10px; background: var(--surface-2);
+  display: flex; gap: 9px; align-items: flex-start;
+}
+.error-row.sev-cycle, .error-row.sev-overlap { border-left-color: var(--danger); }
+.error-row.sev-out-of-bounds, .error-row.sev-missing-ref, .error-row.sev-missing-root { border-left-color: var(--warn); }
+.error-row.sev-schema, .error-row.sev-limit { border-left-color: var(--line-strong); }
+.error-row .code {
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .04em; flex: none;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 5px; padding: 2px 6px; margin-top: 1px;
+}
+.error-row .msg { font-size: 12.5px; min-width: 0; }
+.error-row .jump { flex: none; margin-top: 2px; }
+
+/* ---------------------------------------------------------------- 模板记录检查 */
+.rec-list { max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
+.rec-row {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px;
+  font-size: 12px; background: var(--surface-2);
+}
+.rec-row.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rec-row .idx { font-family: var(--font-mono); color: var(--fg-faint); }
+.rec-row .box { font-family: var(--font-mono); color: var(--fg-dim); font-size: 11px; }
+.rec-row .badge-cyclic { color: var(--danger); font-weight: 600; font-size: 11px; }
+.rec-row .badge-broken { color: var(--warn); font-weight: 600; font-size: 11px; }
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+  border: 1px solid var(--line); background: var(--surface-2);
+  border-radius: 7px 7px 0 0; padding: 6px 12px; font-size: 12.5px; font-weight: 500;
+  border-bottom: none; position: relative; top: 1px; color: var(--fg-dim);
+}
+.tab.active { background: var(--surface); color: var(--fg); font-weight: 600; }
+.tab .n { font-family: var(--font-mono); font-size: 11px; margin-left: 4px; }
+.tab-panel[hidden] { display: none; }
+
+.empty-state {
+  padding: 34px 18px; text-align: center; color: var(--fg-faint);
+  display: flex; flex-direction: column; gap: 10px; align-items: center;
+}
+.file-name {
+  font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim);
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.footer-note {
+  color: var(--fg-faint); font-size: 11.5px; padding-block: 0 22px;
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+}
+@media (max-width: 560px) {
+  .brand .sub { display: none; }
+  .brand h1 { font-size: 16px; white-space: normal; }
+  .app-header { gap: 8px; }
+  .file-name { max-width: 110px; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .num-input { width: 72px; }
+  .toolbar { gap: 8px; }
+  .drop-hint { display: none; }
+}
+</style>
+
+<header class="app-header">
+  <div class="brand">
+    <h1>嵌套裁区预览台</h1>
+    <span class="sub">镜像 · 旋转 · 多层引用的半开裁框求值</span>
+  </div>
+  <div class="header-spacer"></div>
+  <span id="fileName" class="file-name" hidden></span>
+  <button class="icon-btn" id="themeToggle" type="button" title="切换明暗主题">
+    <span id="themeIcon">◐</span><span id="themeLabel">跟随系统</span>
+  </button>
+</header>
+
+<section class="toolbar" aria-label="数据与观察窗控制">
+  <div class="tool-group">
+    <label>数据</label>
+    <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    <button class="btn primary" id="importBtn" type="button">导入 JSON</button>
+    <button class="btn" id="sampleBtn" type="button">载入示例</button>
+    <span class="drop-hint" id="dropHint">也可把 JSON 拖到画布上</span>
+  </div>
+  <div class="tool-group">
+    <label>根模板</label>
+    <select id="rootSelect" title="根模板"></select>
+  </div>
+  <div class="tool-group">
+    <label>观察窗（根坐标，半开）</label>
+    <div class="num-input"><span>x0</span><input id="winX0" inputmode="numeric"></div>
+    <div class="num-input"><span>y0</span><input id="winY0" inputmode="numeric"></div>
+    <div class="num-input"><span>宽 ≤256</span><input id="winW" inputmode="numeric"></div>
+    <div class="num-input"><span>高 ≤256</span><input id="winH" inputmode="numeric"></div>
+    <button class="btn" id="applyWin" type="button">应用</button>
+    <button class="btn ghost" id="fitWin" type="button" title="取根模板 bounds（超过 256 则截 256）">贴根</button>
+    <button class="btn ghost" id="panL" type="button">←</button>
+    <button class="btn ghost" id="panR" type="button">→</button>
+    <button class="btn ghost" id="panU" type="button">↑</button>
+    <button class="btn ghost" id="panD" type="button">↓</button>
+  </div>
+  <div class="tool-group">
+    <label class="check-pill"><input type="checkbox" id="toggleRefs" checked> 引用裁框</label>
+    <label class="check-pill"><input type="checkbox" id="toggleGrid" checked> 栅格线</label>
+  </div>
+</section>
+
+<main class="main">
+  <section class="card canvas-card" id="canvasCard">
+    <div class="card-head">
+      <h2>裁区栅格</h2>
+      <span class="meta" id="canvasMeta">未载入数据</span>
+    </div>
+    <div class="canvas-scroll" id="canvasScroll">
+      <canvas id="grid" width="320" height="240" tabindex="0" role="grid"
+        aria-label="裁区栅格画布，点选或用方向键移动，回车查看该格来源"></canvas>
+    </div>
+    <div class="coord-readout" id="coordReadout">— , —</div>
+    <div class="legend">
+      <span class="key"><span class="swatch blank"></span>空白（透底）</span>
+      <span class="key"><span class="swatch" id="legendColor" style="background:#a84345"></span>着色格</span>
+      <span class="key"><span class="swatch erase"></span>擦除格（盖去底色）</span>
+      <span class="key"><span class="swatch ref"></span>引用裁框</span>
+      <span class="key"><span class="swatch cycle"></span>循环引用边（求值时截断）</span>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="card" id="statsCard">
+      <div class="card-head"><h2>求值统计</h2></div>
+      <div class="card-body">
+        <div id="bannerSlot"></div>
+        <div class="stat-grid">
+          <div class="stat"><div class="v" id="stBlank">–</div><div class="k">空白</div></div>
+          <div class="stat"><div class="v" id="stColor">–</div><div class="k">着色</div></div>
+          <div class="stat"><div class="v" id="stErase">–</div><div class="k">擦除</div></div>
+          <div class="stat"><div class="v" id="stRooms">–</div><div class="k">模板</div></div>
+          <div class="stat"><div class="v" id="stRecords">–</div><div class="k">记录</div></div>
+          <div class="stat"><div class="v" id="stTime">–</div><div class="k">求值 ms</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="tabs">
+          <button class="tab active" data-tab="trace" type="button">点格来源</button>
+          <button class="tab" data-tab="errors" type="button">校验问题<span class="n" id="errCount">0</span></button>
+          <button class="tab" data-tab="templates" type="button">模板记录</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="tab-panel" id="panel-trace">
+          <div id="traceEmpty" class="empty-state">
+            <div>点选画布上的任意格子</div>
+            <div class="muted">查看最终取值、获胜记录与完整引用来源树</div>
+          </div>
+          <div id="traceContent" hidden>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <h3 id="traceCoord" class="mono" style="font-size:14px"></h3>
+              <span class="chip" id="traceOutcome"></span>
+            </div>
+            <div id="traceWinner"></div>
+            <div class="muted" style="margin-top:10px">完整来源树（按叠放顺序，高亮为最终获胜记录）</div>
+            <ul class="tree" id="traceTree"></ul>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-errors" hidden>
+          <div id="errorsOk" class="empty-state">
+            <div>校验通过</div>
+            <div class="muted">无循环、无越界、同层引用裁框无重叠</div>
+          </div>
+          <div class="error-list" id="errorList"></div>
+        </div>
+
+        <div class="tab-panel" id="panel-templates" hidden>
+          <div class="tool-group" style="padding:0;border:none;background:transparent;margin-bottom:10px">
+            <select id="roomSelect" title="选择模板"></select>
+          </div>
+          <div class="rec-list" id="recList"></div>
+        </div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer class="footer-note">
+  <span>裁框均为整数半开区间 [x0,y0,x1,y1)；引用对点依次做 镜像横坐标 → 逆时针 90°×n → 原点平移。</span>
+  <span>空白透到底层；擦除盖去底色且经多层引用保留；同层引用裁框不得重叠，着色/擦除可盖住引用。</span>
+</footer>
+
+<script>
+// src/engine.js
+// 嵌套房间裁区求值引擎（纯逻辑，无 DOM 依赖；浏览器 / Node 通用）
+//
+// 语义约定：
+//   所有裁框均为整数半开区间 [x0, y0, x1, y1)，格点锚点为整数坐标 (x, y)。
+//   引用变换按题目顺序作用于子房间内的“点”：
+//     1) 绕子房间原点镜像横坐标：x -> -x
+//     2) 逆时针旋转 quarterTurns 个 90°（R(x,y)=(-y,x)）
+//     3) 加上引用原点 origin 平移
+//   半开裁框的变换：变换四个角点锚点后取 min/max，再 +1 还原半开框。
+//   记录按数组顺序叠放：paint 着色、erase 擦除（盖去底色）、ref 子房间合成；
+//   子房间返回 blank 时不改写父层，color / erase 都会透到父层并覆盖父层当前值，
+//   因此擦除作用经多层引用仍然保留。
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.NTCEngine = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : self, function () {
+  'use strict';
+
+  const LIMITS = {
+    MAX_ROOMS: 512,
+    MAX_RECORDS: 60000,
+    MAX_DEPTH: 10000,
+    MAX_WINDOW: 256,
+    COORD_LIMIT: 1e15 // 输入坐标允许的绝对值上限（远小于 2^53）
+  };
+
+  const KIND = { BLANK: 0, COLOR: 1, ERASE: 2 };
+  const KIND_NAME = ['blank', 'color', 'erase'];
+
+  // 二面角变换线性系数表 MAP[mirrorX][quarterTurns] = [a, b, c, d]
+  // 正向：gx = a*lx + b*ly + tx;  gy = c*lx + d*ly + ty
+  // mirrorX=0: q0 ( x, y)  q1 (-y, x)  q2 (-x,-y)  q3 ( y,-x)
+  // mirrorX=1: q0 (-x, y)  q1 (-y,-x)  q2 ( x,-y)  q3 ( y, x)
+  const MAP = [
+    [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]],
+    [[-1, 0, 0, 1], [0, -1, -1, 0], [1, 0, 0, -1], [0, 1, 1, 0]]
+  ];
+
+  function isInt(v) { return typeof v === 'number' && Number.isInteger(v); }
+  function isSafeCoord(v) { return isInt(v) && Math.abs(v) <= LIMITS.COORD_LIMIT; }
+  function boxEmpty(b) { return !(b[2] > b[0] && b[3] > b[1]); }
+  function cloneBox(b) { return [b[0], b[1], b[2], b[3]]; }
+
+  function intersect(a, b) {
+    const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
+    const x1 = Math.min(a[2], b[2]), y1 = Math.min(a[3], b[3]);
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
+  }
+  function contains(b, x, y) {
+    return x >= b[0] && y >= b[1] && x < b[2] && y < b[3];
+  }
+  // 仿射变换 m = [a,b,c,d,tx,ty] 作用于点
+  function mapPoint(m, p) {
+    return [m[0] * p[0] + m[1] * p[1] + m[4], m[2] * p[0] + m[3] * p[1] + m[5]];
+  }
+  // 半开整数框经整数仿射（带符号置换）变换后仍是半开整数框
+  function mapBox(m, b) {
+    const corners = [[b[0], b[1]], [b[2] - 1, b[1]], [b[0], b[3] - 1], [b[2] - 1, b[3] - 1]];
+    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+    for (const c of corners) {
+      const p = mapPoint(m, c);
+      if (p[0] < mnx) mnx = p[0];
+      if (p[1] < mny) mny = p[1];
+      if (p[0] > mxx) mxx = p[0];
+      if (p[1] > mxy) mxy = p[1];
+    }
+    return [mnx, mny, mxx + 1, mxy + 1];
+  }
+  // 正向矩阵为带符号正交阵，逆映射 = 线性部分转置
+  function invertPoint(m, g) {
+    const px = g[0] - m[4], py = g[1] - m[5];
+    return [m[0] * px + m[2] * py, m[1] * px + m[3] * py];
+  }
+  function invertMap(m) {
+    return [m[0], m[2], m[1], m[3], -(m[0] * m[4] + m[2] * m[5]), -(m[1] * m[4] + m[3] * m[5])];
+  }
+  // 复合：先做 M 再做 F，返回 F∘M
+  function compose(F, M) {
+    return [
+      F[0] * M[0] + F[1] * M[2],
+      F[0] * M[1] + F[1] * M[3],
+      F[2] * M[0] + F[3] * M[2],
+      F[2] * M[1] + F[3] * M[3],
+      F[0] * M[4] + F[1] * M[5] + F[4],
+      F[2] * M[4] + F[3] * M[5] + F[5]
+    ];
+  }
+  const IDENTITY = [1, 0, 0, 1, 0, 0];
+
+  const COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+  function err(code, message, roomId, recordIndex) {
+    return { code, message, room: roomId == null ? null : roomId, record: recordIndex == null ? null : recordIndex };
+  }
+
+  // ---------------------------------------------------------------- 归一化 + 校验
+  function normalize(data) {
+    const errors = [];
+    const warnings = [];
+    const model = { rooms: new Map(), rootId: null, crop: null, limits: LIMITS };
+
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, errors: [err('schema', '顶层必须是 JSON 对象')], warnings, model: null };
+    }
+    const rawRooms = data.rooms;
+    if (!Array.isArray(rawRooms)) {
+      return { ok: false, errors: [err('schema', '缺少 rooms 数组')], warnings, model: null };
+    }
+    if (rawRooms.length > LIMITS.MAX_ROOMS) {
+      errors.push(err('limit', `房间模板数量 ${rawRooms.length} 超过上限 ${LIMITS.MAX_ROOMS}`));
+    }
+    let totalRecords = 0;
+    for (const r of rawRooms) totalRecords += (r && Array.isArray(r.records)) ? r.records.length : 0;
+    if (totalRecords > LIMITS.MAX_RECORDS) {
+      errors.push(err('limit', `记录总数 ${totalRecords} 超过上限 ${LIMITS.MAX_RECORDS}`));
+    }
+
+    if (typeof data.root !== 'string' || !data.root) {
+      errors.push(err('schema', '缺少字符串类型的 root 根模板 id'));
+    }
+
+    // crop（可选的初始观察窗建议）
+    if (data.crop !== undefined) {
+      if (Array.isArray(data.crop) && data.crop.length === 4 &&
+          data.crop.every(isInt) && data.crop[2] > data.crop[0] && data.crop[3] > data.crop[1]) {
+        if (data.crop.every(isSafeCoord)) model.crop = data.crop.slice();
+        else errors.push(err('bounds', 'crop 坐标超出安全整数范围'));
+      } else {
+        errors.push(err('schema', 'crop 必须是 4 个整数组成的半开框 [x0,y0,x1,y1)'));
+      }
+    }
+
+    const seen = new Set();
+    rawRooms.forEach((raw, roomIdx) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        errors.push(err('schema', `rooms[${roomIdx}] 不是对象`));
+        return;
+      }
+      const id = raw.id;
+      if (typeof id !== 'string' || !id) {
+        errors.push(err('schema', `rooms[${roomIdx}] 缺少字符串 id`));
+        return;
+      }
+      if (seen.has(id)) {
+        errors.push(err('duplicate', `房间 id "${id}" 重复`, id));
+        return;
+      }
+      seen.add(id);
+
+      const b = raw.bounds;
+      if (!Array.isArray(b) || b.length !== 4 || !b.every(isInt) || b[2] <= b[0] || b[3] <= b[1]) {
+        errors.push(err('bounds', `房间 "${id}" 的 bounds 必须是 4 个整数且 x1>x0、y1>y0 的半开框`, id));
+        return;
+      }
+      if (!b.every(isSafeCoord)) {
+        errors.push(err('bounds', `房间 "${id}" 的 bounds 坐标超出安全整数范围`, id));
+        return;
+      }
+      const room = { id, bounds: b.slice(), records: [], refEdges: [] };
+      model.rooms.set(id, room);
+
+      if (!Array.isArray(raw.records)) {
+        errors.push(err('schema', `房间 "${id}" 缺少 records 数组`, id));
+        return;
+      }
+      raw.records.forEach((rr, i) => {
+        const loc = () => `房间 "${id}" records[${i}]`;
+        if (!rr || typeof rr !== 'object' || Array.isArray(rr)) {
+          errors.push(err('schema', `${loc()} 不是对象`, id, i));
+          return;
+        }
+        if (rr.op === 'paint' || rr.op === 'erase') {
+          const x = rr.x, y = rr.y;
+          const w = rr.w === undefined ? 1 : rr.w;
+          const h = rr.h === undefined ? 1 : rr.h;
+          if (!isInt(x) || !isInt(y) || !isInt(w) || !isInt(h) || w <= 0 || h <= 0) {
+            errors.push(err('schema', `${loc()} 的 x/y/w/h 必须是整数且 w,h>0`, id, i));
+            return;
+          }
+          const box = [x, y, x + w, y + h];
+          if (!box.every(isSafeCoord)) {
+            errors.push(err('bounds', `${loc()} 坐标超出安全整数范围`, id, i));
+            return;
+          }
+          if (rr.op === 'paint' && !(typeof rr.color === 'string' && COLOR_RE.test(rr.color))) {
+            errors.push(err('schema', `${loc()} 的 color 必须是 #rgb 或 #rrggbb`, id, i));
+            return;
+          }
+          // 裁框越界
+          if (box[0] < b[0] || box[1] < b[1] || box[2] > b[2] || box[3] > b[3]) {
+            errors.push(err('out-of-bounds',
+              `${loc()} 裁框 [${box.join(',')}] 越出模板 bounds [${b.join(',')}]`, id, i));
+          }
+          room.records.push({ op: rr.op, box, color: rr.op === 'paint' ? rr.color : null, index: i });
+        } else if (rr.op === 'ref') {
+          if (typeof rr.room !== 'string' || !rr.room) {
+            errors.push(err('schema', `${loc()} 缺少目标 room id`, id, i));
+            return;
+          }
+          const origin = Array.isArray(rr.origin) ? rr.origin : null;
+          if (!origin || origin.length !== 2 || !origin.every(isInt)) {
+            errors.push(err('schema', `${loc()} 的 origin 必须是两个整数`, id, i));
+            return;
+          }
+          if (!origin.every(isSafeCoord)) {
+            errors.push(err('bounds', `${loc()} 的 origin 超出安全整数范围`, id, i));
+            return;
+          }
+          const mirror = rr.mirrorX === true;
+          let q = rr.quarterTurns === undefined ? 0 : rr.quarterTurns;
+          if (!isInt(q)) {
+            errors.push(err('schema', `${loc()} 的 quarterTurns 必须是整数`, id, i));
+            return;
+          }
+          q = ((q % 4) + 4) % 4;
+          const [a, bb, c, d] = MAP[mirror ? 1 : 0][q];
+          const M = [a, bb, c, d, origin[0], origin[1]];
+          const rec = {
+            op: 'ref', targetId: rr.room, origin: origin.slice(),
+            mirrorX: mirror, quarterTurns: q, map: M,
+            box: null, targetOk: false, cyclic: false, index: i
+          };
+          room.records.push(rec);
+          room.refEdges.push(rec);
+        } else {
+          errors.push(err('schema', `${loc()} 的 op 只能是 paint / erase / ref`, id, i));
+        }
+      });
+    });
+
+    // 根模板
+    if (typeof data.root === 'string') {
+      if (model.rooms.has(data.root)) model.rootId = data.root;
+      else errors.push(err('missing-root', `根模板 "${data.root}" 不存在`));
+    }
+
+    // 引用目标解析、变换后裁框计算与越界检查
+    for (const room of model.rooms.values()) {
+      for (const rec of room.records) {
+        if (rec.op !== 'ref') continue;
+        const target = model.rooms.get(rec.targetId);
+        if (!target) {
+          errors.push(err('missing-ref',
+            `房间 "${room.id}" records[${rec.index}] 引用了不存在的模板 "${rec.targetId}"`,
+            room.id, rec.index));
+          rec.box = null;
+          continue;
+        }
+        rec.targetOk = true;
+        rec.box = mapBox(rec.map, target.bounds);
+        if (!rec.box.every(Number.isSafeInteger)) {
+          errors.push(err('bounds',
+            `房间 "${room.id}" records[${rec.index}] 变换后坐标超出安全整数范围`,
+            room.id, rec.index));
+        }
+        const b = room.bounds;
+        if (rec.box[0] < b[0] || rec.box[1] < b[1] || rec.box[2] > b[2] || rec.box[3] > b[3]) {
+          errors.push(err('out-of-bounds',
+            `房间 "${room.id}" records[${rec.index}] 引用 "${rec.targetId}" 变换后裁框 [${rec.box.join(',')}] 越出模板 bounds [${b.join(',')}]`,
+            room.id, rec.index));
+        }
+      }
+    }
+
+    // 同层引用裁框不得重叠（着色/擦除允许盖引用，故只查 ref×ref）
+    for (const room of model.rooms.values()) {
+      const refs = room.refEdges.filter(r => r.box);
+      refs.sort((p, q) => p.box[0] - q.box[0] || p.box[1] - q.box[1]);
+      let reported = 0;
+      for (let i = 0; i < refs.length && reported < 20; i++) {
+        for (let j = i + 1; j < refs.length; j++) {
+          const A = refs[i].box, B = refs[j].box;
+          if (B[0] >= A[2]) break; // x 轴已不可能相交
+          if (intersect(A, B)) {
+            const e = err('overlap',
+              `房间 "${room.id}" records[${refs[i].index}] 与 records[${refs[j].index}] 的引用裁框在 [${intersect(A, B).join(',')}] 重叠`,
+              room.id, refs[i].index);
+            e.extraIndex = refs[j].index;
+            errors.push(e);
+            if (++reported >= 20) break;
+          }
+        }
+      }
+    }
+
+    // 循环检测：Tarjan 强连通分量，记录回路边与成环记录链
+    const cycles = detectCycles(model);
+    for (const cyc of cycles) errors.push(cyc);
+
+    return { ok: errors.length === 0, errors, warnings, model, cycles };
+  }
+
+  function detectCycles(model) {
+    const indexOf = new Map(), low = new Map(), stack = [], onStack = new Set();
+    let timer = 0;
+    const sccs = [];
+    const adj = (room) => room.refEdges.filter(e => e.targetOk).map(e => model.rooms.get(e.targetId));
+
+    function strong(v) {
+      indexOf.set(v.id, timer); low.set(v.id, timer); timer++;
+      stack.push(v); onStack.add(v.id);
+      for (const w of adj(v)) {
+        if (!indexOf.has(w.id)) { strong(w); low.set(v.id, Math.min(low.get(v.id), low.get(w.id))); }
+        else if (onStack.has(w.id)) low.set(v.id, Math.min(low.get(v.id), indexOf.get(w.id)));
+      }
+      if (low.get(v.id) === indexOf.get(v.id)) {
+        const comp = [];
+        let w;
+        do { w = stack.pop(); onStack.delete(w.id); comp.push(w); } while (w !== v);
+        sccs.push(comp);
+      }
+    }
+    for (const room of model.rooms.values()) if (!indexOf.has(room.id)) strong(room);
+
+    const out = [];
+    const cyclicRooms = new Set();
+    for (const comp of sccs) {
+      if (comp.length === 1) {
+        const self = comp[0].refEdges.find(e => e.targetOk && e.targetId === comp[0].id);
+        if (!self) continue;
+        cyclicRooms.add(comp[0].id);
+        self.cyclic = true;
+        out.push(err('cycle',
+          `模板循环：房间 "${comp[0].id}" records[${self.index}] 直接引用自身`,
+          comp[0].id, self.index));
+        continue;
+      }
+      comp.forEach(r => cyclicRooms.add(r.id));
+      // 在 SCC 内找一条具体成环路径，给出相关记录
+      const start = comp[0];
+      const path = [];
+      const visited = new Set();
+      let cur = start;
+      while (true) {
+        visited.add(cur.id);
+        const edge = cur.refEdges.find(e => e.targetOk && cyclicRooms.has(e.targetId) &&
+          (e.targetId === start.id || !visited.has(e.targetId)));
+        if (!edge) break;
+        path.push({ room: cur.id, record: edge.index, target: edge.targetId });
+        edge.cyclic = true;
+        if (edge.targetId === start.id) break;
+        cur = model.rooms.get(edge.targetId);
+      }
+      const chain = path.map(p => `"${p.room}" records[${p.record}] -> "${p.target}"`).join('  ');
+      out.push(err('cycle',
+        `模板循环（${comp.length} 个房间互相引用）：${chain}`,
+        start.id, path.length ? path[0].record : null));
+    }
+    // 标记所有两端都在环 SCC 内的边为回路边（渲染时跳过，保证不死循环）
+    for (const room of model.rooms.values()) {
+      for (const e of room.refEdges) {
+        if (e.targetOk && cyclicRooms.has(room.id) && cyclicRooms.has(e.targetId)) e.cyclic = true;
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 窗口栅格化
+  // win = 根模板坐标系下的半开框，边长均 <= 256
+  function renderWindow(model, rootId, win) {
+    const issues = [];
+    const [x0, y0, x1, y1] = win;
+    const W = x1 - x0, H = y1 - y0;
+    if (W <= 0 || H <= 0 || W > LIMITS.MAX_WINDOW || H > LIMITS.MAX_WINDOW) {
+      throw new Error(`观察窗边长需在 1..${LIMITS.MAX_WINDOW} 之间`);
+    }
+    const kinds = new Uint8Array(W * H);
+    const colorIdx = new Uint16Array(W * H);
+    const palette = [];
+    const paletteMap = new Map();
+    const intern = (color) => {
+      let i = paletteMap.get(color);
+      if (i === undefined) { i = palette.length; palette.push(color); paletteMap.set(color, i); }
+      return i;
+    };
+    let frames = 0, fills = 0, scans = 0;
+
+    const fill = (clip, kind, ci) => {
+      const [cx0, cy0, cx1, cy1] = clip;
+      for (let gy = cy0; gy < cy1; gy++) {
+        let off = (gy - y0) * W + (cx0 - x0);
+        for (let gx = cx0; gx < cx1; gx++, off++) {
+          kinds[off] = kind;
+          if (kind === KIND.COLOR) colorIdx[off] = ci;
+        }
+      }
+      fills++;
+    };
+
+    const root = model.rooms.get(rootId);
+    if (!root) throw new Error(`根模板 "${rootId}" 不存在`);
+
+    function render(room, localRect, F, depth) {
+      frames++;
+      if (depth > LIMITS.MAX_DEPTH) {
+        issues.push({ code: 'depth', message: `递归深度超过 ${LIMITS.MAX_DEPTH}，分支已截断`, room: room.id });
+        return;
+      }
+      for (const rec of room.records) {
+        scans++;
+        if (!rec.box) continue;
+        const clip = intersect(localRect, rec.box);
+        if (!clip) continue;
+        if (rec.op === 'paint') {
+          fill(mapBox(F, clip), KIND.COLOR, intern(rec.color));
+        } else if (rec.op === 'erase') {
+          fill(mapBox(F, clip), KIND.ERASE, 0);
+        } else if (rec.op === 'ref') {
+          if (!rec.targetOk || rec.cyclic) continue; // 坏引用 / 回路边：校验报告已指出
+          const inv = invertMap(rec.map);
+          const subLocal = mapBox(inv, clip);
+          const F2 = compose(F, rec.map);
+          if (!F2.every(Number.isSafeInteger)) {
+            issues.push({ code: 'bounds', message: '复合变换超出安全整数范围，分支已截断', room: rec.targetId });
+            continue;
+          }
+          render(model.rooms.get(rec.targetId), subLocal, F2, depth + 1);
+        }
+      }
+    }
+    render(root, cloneBox(win), IDENTITY, 0);
+
+    const counts = [0, 0, 0];
+    for (const k of kinds) counts[k]++;
+    return {
+      width: W, height: H, origin: [x0, y0], kinds, colorIdx, palette,
+      counts: { blank: counts[0], color: counts[1], erase: counts[2] },
+      stats: { frames, fills, scans }, issues
+    };
+  }
+
+  // 收集观察窗内可见的引用裁框（用于叠加层显示）
+  function collectRefs(model, rootId, win) {
+    const out = [];
+    const root = model.rooms.get(rootId);
+    if (!root) return out;
+    function walk(room, localRect, F, depth) {
+      if (depth > LIMITS.MAX_DEPTH) return;
+      for (const rec of room.records) {
+        if (rec.op !== 'ref' || !rec.box) continue;
+        const clip = intersect(localRect, rec.box);
+        if (!clip) continue;
+        out.push({
+          room: room.id, record: rec.index, target: rec.targetId,
+          box: mapBox(F, clip), cyclic: rec.cyclic, broken: !rec.targetOk, depth
+        });
+        if (rec.targetOk && !rec.cyclic) {
+          const subLocal = mapBox(invertMap(rec.map), clip);
+          walk(model.rooms.get(rec.targetId), subLocal, compose(F, rec.map), depth + 1);
+        }
+      }
+    }
+    walk(root, cloneBox(win), IDENTITY, 0);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 单格来源追踪
+  function tracePoint(model, rootId, gx, gy) {
+    const root = model.rooms.get(rootId);
+    if (!root) throw new Error(`根模板 "${rootId}" 不存在`);
+
+    function walk(room, lx, ly, depth) {
+      const steps = [];
+      if (depth > LIMITS.MAX_DEPTH) return steps;
+      for (const rec of room.records) {
+        if (!rec.box || !contains(rec.box, lx, ly)) continue;
+        if (rec.op === 'paint' || rec.op === 'erase') {
+          steps.push({
+            room: room.id, record: rec.index, op: rec.op,
+            color: rec.color || null, box: cloneBox(rec.box), point: [lx, ly]
+          });
+        } else {
+          const step = {
+            room: room.id, record: rec.index, op: 'ref', target: rec.targetId,
+            box: cloneBox(rec.box), point: [lx, ly],
+            mirrorX: rec.mirrorX, quarterTurns: rec.quarterTurns,
+            origin: rec.origin ? rec.origin.slice() : null,
+            cyclic: rec.cyclic, broken: !rec.targetOk, child: [], childPoint: null
+          };
+          if (rec.targetOk && !rec.cyclic) {
+            const lp = invertPoint(rec.map, [lx, ly]);
+            step.childPoint = lp;
+            step.child = walk(model.rooms.get(rec.targetId), lp[0], lp[1], depth + 1);
+          }
+          steps.push(step);
+        }
+      }
+      return steps;
+    }
+
+    // 回放：blank 不改写；color/erase 覆盖；ref 的子结果非 blank 才覆盖
+    function replay(steps) {
+      let state = { kind: KIND.BLANK, color: null };
+      let winner = null;
+      for (const s of steps) {
+        if (s.op === 'paint') { state = { kind: KIND.COLOR, color: s.color }; winner = s; }
+        else if (s.op === 'erase') { state = { kind: KIND.ERASE, color: null }; winner = s; }
+        else if (s.op === 'ref' && s.child.length) {
+          const sub = replay(s.child);
+          if (sub.state.kind !== KIND.BLANK) { state = sub.state; winner = sub.winner; }
+        }
+      }
+      return { state, winner };
+    }
+
+    const tree = walk(root, gx, gy, 0);
+    const { state, winner } = replay(tree);
+
+    // 胜利者的完整记录链
+    const chain = [];
+    function findChain(steps, path) {
+      for (const s of steps) {
+        const p = path.concat([{ room: s.room, record: s.record, op: s.op }]);
+        if (s === winner) { chain.push(...p); return true; }
+        if (s.op === 'ref' && s.child && findChain(s.child, p)) return true;
+      }
+      return false;
+    }
+    findChain(tree, []);
+
+    return {
+      point: [gx, gy],
+      outcome: { kind: KIND_NAME[state.kind], color: state.color },
+      winner: winner ? { room: winner.room, record: winner.record, op: winner.op, color: winner.color || null } : null,
+      winnerChain: chain,
+      tree
+    };
+  }
+
+  return {
+    LIMITS, KIND, KIND_NAME,
+    normalize, renderWindow, collectRefs, tracePoint,
+    _internals: { MAP, mapBox, mapPoint, invertPoint, invertMap, compose, intersect, contains, detectCycles }
+  };
+});
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const E = window.NTCEngine;
+  const $ = (id) => document.getElementById(id);
+  const els = {};
+  ['fileInput','importBtn','sampleBtn','rootSelect','winX0','winY0','winW','winH','applyWin','fitWin',
+   'panL','panR','panU','panD','toggleRefs','toggleGrid','grid','canvasScroll','canvasCard','coordReadout',
+   'canvasMeta','bannerSlot','stBlank','stColor','stErase','stRooms','stRecords','stTime','errCount',
+   'traceEmpty','traceContent','traceCoord','traceOutcome','traceWinner','traceTree','errorsOk','errorList',
+   'roomSelect','recList','fileName','themeToggle','themeIcon','themeLabel','dropHint'
+  ].forEach(id => { els[id] = $(id); });
+
+  const SAMPLE = {"root":"hall","crop":[0,0,6,4],"rooms":[
+    {"id":"hall","bounds":[0,0,6,4],"records":[
+      {"op":"paint","x":3,"y":1,"color":"#a84345"},
+      {"op":"ref","room":"booth","origin":[3,1],"mirrorX":false,"quarterTurns":1}]},
+    {"id":"booth","bounds":[0,0,2,2],"records":[
+      {"op":"erase","x":0,"y":0},
+      {"op":"paint","x":1,"y":0,"color":"#2a7585"}]}]};
+
+  const state = {
+    raw: null, name: '', result: null, model: null,
+    rootId: null, win: [0, 0, 8, 6],
+    showRefs: true, showGrid: true,
+    selected: null, hover: null, refs: [], cell: 14,
+    theme: 'system'
+  };
+  const PREF_KEY = 'ntc-prefs-v1';
+
+  // ------------------------------------------------------------ 持久化（仅偏好）
+  function loadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+      if (p && typeof p === 'object') {
+        if (p.theme) state.theme = p.theme;
+        if (typeof p.showRefs === 'boolean') state.showRefs = p.showRefs;
+        if (typeof p.showGrid === 'boolean') state.showGrid = p.showGrid;
+      }
+    } catch (_) { /* 存储不可用时静默 */ }
+  }
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        theme: state.theme, showRefs: state.showRefs, showGrid: state.showGrid
+      }));
+    } catch (_) { /* 忽略配额/隐私模式 */ }
+  }
+
+  // ------------------------------------------------------------ 主题
+  function applyTheme() {
+    if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', state.theme);
+    const dark = state.theme === 'dark' ||
+      (state.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    els.themeIcon.textContent = dark ? '☾' : '☀';
+    els.themeLabel.textContent = state.theme === 'system' ? '跟随系统' : state.theme === 'dark' ? '深色' : '浅色';
+    drawCanvas();
+  }
+  els.themeToggle.addEventListener('click', () => {
+    state.theme = state.theme === 'system' ? 'light' : state.theme === 'light' ? 'dark' : 'system';
+    applyTheme(); savePrefs();
+  });
+
+  // ------------------------------------------------------------ 数据载入
+  function loadData(text, name) {
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) {
+      setBanner('danger', 'JSON 解析失败', e.message);
+      return;
+    }
+    const result = E.normalize(data);
+    state.raw = data; state.name = name; state.result = result;
+    state.model = result.model;
+    state.selected = null;
+    els.fileName.hidden = !name;
+    els.fileName.textContent = name;
+    els.fileName.title = name;
+
+    // 根模板下拉
+    els.rootSelect.innerHTML = '';
+    if (result.model) {
+      for (const room of result.model.rooms.values()) {
+        const opt = document.createElement('option');
+        opt.value = room.id; opt.textContent = `${room.id}  [${room.bounds.join(', ')}` + ']';
+        els.rootSelect.appendChild(opt);
+      }
+      state.rootId = result.model.rootId || (result.model.rooms.keys().next().value || null);
+      els.rootSelect.value = state.rootId;
+      const root = state.rootId && result.model.rooms.get(state.rootId);
+      if (root) {
+        const b = root.bounds;
+        const w = Math.min(256, b[2] - b[0]), h = Math.min(256, b[3] - b[1]);
+        state.win = data.crop && Array.isArray(data.crop) && data.crop.length === 4
+          ? [data.crop[0], data.crop[1], Math.min(256, data.crop[2] - data.crop[0]),
+             Math.min(256, data.crop[3] - data.crop[1])]
+          : [b[0], b[1], w, h];
+      }
+    } else {
+      state.rootId = null;
+    }
+    syncWinInputs(); renderErrors(); renderRoomSelect(); refresh();
+  }
+
+  els.importBtn.addEventListener('click', () => els.fileInput.click());
+  els.fileInput.addEventListener('change', () => {
+    const f = els.fileInput.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => loadData(String(reader.result), f.name);
+    reader.readAsText(f);
+    els.fileInput.value = '';
+  });
+  els.sampleBtn.addEventListener('click', () =>
+    loadData(JSON.stringify(SAMPLE), 'nested-tile-crop.json（示例）'));
+
+  // 拖拽
+  ['dragenter', 'dragover'].forEach(ev =>
+    document.body.addEventListener(ev, e => { e.preventDefault(); document.body.classList.add('dragging'); }));
+  ['dragleave', 'dragend'].forEach(ev =>
+    document.body.addEventListener(ev, e => { e.preventDefault(); document.body.classList.remove('dragging'); }));
+  document.body.addEventListener('drop', e => {
+    e.preventDefault(); document.body.classList.remove('dragging');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => loadData(String(reader.result), f.name);
+    reader.readAsText(f);
+  });
+
+  els.rootSelect.addEventListener('change', () => {
+    state.rootId = els.rootSelect.value;
+    state.selected = null;
+    const root = state.model.rooms.get(state.rootId);
+    const b = root.bounds;
+    state.win = [b[0], b[1], Math.min(256, b[2] - b[0]), Math.min(256, b[3] - b[1])];
+    syncWinInputs(); refresh();
+  });
+
+  // ------------------------------------------------------------ 观察窗
+  function syncWinInputs() {
+    els.winX0.value = String(state.win[0]); els.winY0.value = String(state.win[1]);
+    els.winW.value = String(state.win[2]); els.winH.value = String(state.win[3]);
+    [els.winX0, els.winY0, els.winW, els.winH].forEach(i => i.classList.remove('invalid'));
+  }
+  function readWinInputs() {
+    const vals = [els.winX0, els.winY0, els.winW, els.winH].map(i => {
+      const n = Number(i.value);
+      const ok = Number.isInteger(n);
+      i.classList.toggle('invalid', !ok);
+      return ok ? n : null;
+    });
+    if (vals.includes(null)) return null;
+    const [x0, y0, w, h] = vals;
+    if (w < 1 || h < 1 || w > 256 || h > 256) {
+      els.winW.classList.toggle('invalid', w < 1 || w > 256);
+      els.winH.classList.toggle('invalid', h < 1 || h > 256);
+      return null;
+    }
+    return [x0, y0, w, h];
+  }
+  els.applyWin.addEventListener('click', () => {
+    const w = readWinInputs();
+    if (!w) return;
+    state.win = w; state.selected = null; refresh();
+  });
+  [els.winX0, els.winY0, els.winW, els.winH].forEach(i =>
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') els.applyWin.click(); }));
+
+  els.fitWin.addEventListener('click', () => {
+    const root = state.model && state.model.rooms.get(state.rootId);
+    if (!root) return;
+    const b = root.bounds;
+    state.win = [b[0], b[1], Math.min(256, b[2] - b[0]), Math.min(256, b[3] - b[1])];
+    syncWinInputs(); state.selected = null; refresh();
+  });
+  function pan(dx, dy) {
+    const [x0, y0, w, h] = state.win;
+    state.win = [x0 + dx * Math.max(1, Math.floor(w / 2)), y0 + dy * Math.max(1, Math.floor(h / 2)), w, h];
+    syncWinInputs(); state.selected = null; refresh();
+  }
+  els.panL.addEventListener('click', () => pan(-1, 0));
+  els.panR.addEventListener('click', () => pan(1, 0));
+  els.panU.addEventListener('click', () => pan(0, -1));
+  els.panD.addEventListener('click', () => pan(0, 1));
+
+  els.toggleRefs.addEventListener('change', () => { state.showRefs = els.toggleRefs.checked; savePrefs(); drawCanvas(); });
+  els.toggleGrid.addEventListener('change', () => { state.showGrid = els.toggleGrid.checked; savePrefs(); drawCanvas(); });
+
+  // ------------------------------------------------------------ 标签页
+  document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.tab-panel').forEach(p => p.hidden = p.id !== 'panel-' + tab.dataset.tab);
+    drawCanvas();
+  }));
+
+  // ------------------------------------------------------------ 主刷新
+  let lastRender = null;
+  function refresh() {
+    if (!state.model || !state.rootId) {
+      setBanner('danger', '无法求值', '数据结构存在致命错误，修复后重新导入。');
+      return;
+    }
+    const [x0, y0, w, h] = state.win;
+    const t0 = performance.now();
+    let render;
+    try {
+      render = E.renderWindow(state.model, state.rootId, [x0, y0, x0 + w, y0 + h]);
+    } catch (e) {
+      setBanner('danger', '求值失败', e.message);
+      return;
+    }
+    const t1 = performance.now();
+    lastRender = render;
+    state.refs = E.collectRefs(state.model, state.rootId, [x0, y0, x0 + w, y0 + h]);
+    els.stBlank.textContent = String(render.counts.blank);
+    els.stColor.textContent = String(render.counts.color);
+    els.stErase.textContent = String(render.counts.erase);
+    els.stRooms.textContent = String(state.model.rooms.size);
+    let recCount = 0;
+    for (const room of state.model.rooms.values()) recCount += room.records.length;
+    els.stRecords.textContent = String(recCount);
+    els.stTime.textContent = (t1 - t0).toFixed(1);
+    els.canvasMeta.textContent =
+      `窗口 [${x0}, ${y0}, ${x0 + w}, ${y0 + h}) · ${w}×${h} 格 · 递归帧 ${render.stats.frames}`;
+    updateBanner();
+    drawCanvas();
+    if (state.selected) showTrace(state.selected[0], state.selected[1]);
+  }
+
+  function updateBanner() {
+    const errs = state.result ? state.result.errors : [];
+    if (!errs.length) { els.bannerSlot.innerHTML = ''; return; }
+    const sev = errs.some(e => ['cycle', 'overlap'].includes(e.code)) ? 'danger' : 'warn';
+    const word = sev === 'danger' ? '存在阻断性问题' : '存在校验问题';
+    const div = document.createElement('div');
+    div.className = 'banner ' + sev;
+    div.innerHTML = `<div><strong>${word}：${errs.length} 条</strong>
+      <div class="muted">循环边与坏引用在求值时跳过；详情见「校验问题」标签，可点击定位到具体记录。</div></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn'; btn.type = 'button'; btn.textContent = '查看';
+    btn.addEventListener('click', () => document.querySelector('.tab[data-tab="errors"]').click());
+    div.appendChild(btn);
+    els.bannerSlot.innerHTML = ''; els.bannerSlot.appendChild(div);
+  }
+  function setBanner(sev, title, msg) {
+    els.bannerSlot.innerHTML =
+      `<div class="banner ${sev}"><div><strong>${title}</strong><div class="muted">${escapeHtml(msg)}</div></div></div>`;
+  }
+
+  // ------------------------------------------------------------ 画布
+  const canvas = els.grid, ctx = canvas.getContext('2d');
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function computeCell() {
+    const avail = Math.max(220, els.canvasScroll.clientWidth - 24);
+    const [, , w, h] = state.win;
+    return Math.max(2, Math.min(40, Math.floor(avail / Math.max(w, h))));
+  }
+
+  function drawCanvas() {
+    if (!lastRender) {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = 320 * dpr; canvas.height = 200 * dpr;
+      canvas.style.width = '320px'; canvas.style.height = '200px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = cssVar('--surface-2'); ctx.fillRect(0, 0, 320, 200);
+      ctx.fillStyle = cssVar('--fg-faint');
+      ctx.font = '13px Inter, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('导入 JSON 后在此渲染', 160, 105);
+      return;
+    }
+    const r = lastRender;
+    const cell = computeCell();
+    state.cell = cell;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = r.width * cell, cssH = r.height * cell;
+    canvas.style.width = cssW + 'px'; canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const [ox, oy] = r.origin;
+    const blankA = cssVar('--blank-a'), blankB = cssVar('--blank-b');
+    const eraseColor = cssVar('--erase'), eraseSoft = cssVar('--erase-soft');
+    const line = cssVar('--line'), accent = cssVar('--accent'), danger = cssVar('--danger');
+
+    // 底格：空白用棋盘纹理区分
+    for (let gy = 0; gy < r.height; gy++) {
+      for (let gx = 0; gx < r.width; gx++) {
+        const i = gy * r.width + gx, k = r.kinds[i];
+        const px = gx * cell, py = gy * cell;
+        if (k === E.KIND.BLANK) {
+          ctx.fillStyle = ((gx + gy) & 1) ? blankB : blankA;
+          ctx.fillRect(px, py, cell, cell);
+        } else if (k === E.KIND.ERASE) {
+          ctx.fillStyle = eraseSoft;
+          ctx.fillRect(px, py, cell, cell);
+          ctx.save();
+          ctx.beginPath(); ctx.rect(px, py, cell, cell); ctx.clip();
+          ctx.strokeStyle = eraseColor; ctx.globalAlpha = .55; ctx.lineWidth = 1;
+          const step = Math.max(4, cell / 2);
+          for (let s = -cell; s < cell * 2; s += step) {
+            ctx.beginPath(); ctx.moveTo(px + s, py + cell + 1); ctx.lineTo(px + s + cell, py - 1); ctx.stroke();
+          }
+          ctx.restore(); ctx.globalAlpha = 1;
+        } else {
+          ctx.fillStyle = r.palette[r.colorIdx[i]];
+          ctx.fillRect(px, py, cell, cell);
+        }
+      }
+    }
+
+    // 栅格线
+    if (state.showGrid && cell >= 5) {
+      ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.globalAlpha = .8;
+      ctx.beginPath();
+      for (let x = 0; x <= r.width; x++) { ctx.moveTo(x * cell + .5, 0); ctx.lineTo(x * cell + .5, cssH); }
+      for (let y = 0; y <= r.height; y++) { ctx.moveTo(0, y * cell + .5); ctx.lineTo(cssW, y * cell + .5); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    // 引用裁框叠加
+    if (state.showRefs) {
+      for (const ref of state.refs) {
+        const [bx0, by0, bx1, by1] = ref.box;
+        const sx = (bx0 - ox) * cell, sy = (by0 - oy) * cell;
+        const sw = (bx1 - bx0) * cell, sh = (by1 - by0) * cell;
+        ctx.lineWidth = ref.cyclic ? 2 : 1.4;
+        ctx.strokeStyle = ref.cyclic ? danger : accent;
+        ctx.globalAlpha = ref.cyclic ? .9 : Math.max(.35, .95 - ref.depth * .12);
+        if (ref.cyclic) ctx.setLineDash([5, 4]); else ctx.setLineDash([]);
+        ctx.strokeRect(sx + 1, sy + 1, sw - 2, sh - 2);
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+      }
+    }
+
+    // 悬停 / 选中标记
+    const mark = (gx, gy, color, width) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.strokeRect(gx * cell + 1, gy * cell + 1, cell - 2, cell - 2);
+    };
+    if (state.hover) mark(state.hover[0], state.hover[1], cssVar('--fg'), 1.5);
+    if (state.selected) mark(state.selected[0], state.selected[1], accent, 2.5);
+  }
+
+  function eventCell(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const gx = Math.floor((ev.clientX - rect.left) / state.cell);
+    const gy = Math.floor((ev.clientY - rect.top) / state.cell);
+    if (!lastRender || gx < 0 || gy < 0 || gx >= lastRender.width || gy >= lastRender.height) return null;
+    return [gx, gy];
+  }
+  canvas.addEventListener('mousemove', ev => {
+    const c = eventCell(ev);
+    const key = c ? c.join(',') : '';
+    if ((state.hover ? state.hover.join(',') : '') !== key) {
+      state.hover = c; drawCanvas();
+    }
+    if (c && lastRender) {
+      els.coordReadout.textContent = `(${lastRender.origin[0] + c[0]}, ${lastRender.origin[1] + c[1]})`;
+    } else els.coordReadout.textContent = '— , —';
+  });
+  canvas.addEventListener('mouseleave', () => { state.hover = null; drawCanvas(); });
+  canvas.addEventListener('click', ev => {
+    const c = eventCell(ev);
+    if (!c || !lastRender) return;
+    const gx = lastRender.origin[0] + c[0], gy = lastRender.origin[1] + c[1];
+    state.selected = c;
+    drawCanvas();
+    showTrace(gx, gy);
+    document.querySelector('.tab[data-tab="trace"]').click();
+  });
+  canvas.addEventListener('keydown', ev => {
+    if (!lastRender) return;
+    const cur = state.selected || [0, 0];
+    let [x, y] = cur;
+    const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (moves[ev.key]) {
+      ev.preventDefault();
+      x = Math.min(lastRender.width - 1, Math.max(0, x + moves[ev.key][0]));
+      y = Math.min(lastRender.height - 1, Math.max(0, y + moves[ev.key][1]));
+      state.selected = [x, y];
+      drawCanvas();
+      showTrace(lastRender.origin[0] + x, lastRender.origin[1] + y);
+    } else if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      document.querySelector('.tab[data-tab="trace"]').click();
+    }
+  });
+
+  // ------------------------------------------------------------ 来源追踪
+  function showTrace(gx, gy) {
+    const t = E.tracePoint(state.model, state.rootId, gx, gy);
+    els.traceEmpty.hidden = true; els.traceContent.hidden = false;
+    els.traceCoord.textContent = `格 (${gx}, ${gy})`;
+    const o = t.outcome;
+    const chip = els.traceOutcome;
+    if (o.kind === 'blank') { chip.className = 'chip blank'; chip.textContent = '最终：空白（透底）'; }
+    else if (o.kind === 'erase') { chip.className = 'chip erase'; chip.textContent = '最终：擦除'; }
+    else {
+      chip.className = 'chip color';
+      chip.innerHTML = `最终：着色 <span class="swatch" style="background:${o.color};width:11px;height:11px"></span> ${o.color}`;
+    }
+
+    // 获胜链
+    els.traceWinner.innerHTML = '';
+    if (t.winnerChain.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'chain';
+      t.winnerChain.forEach((s, i) => {
+        const hop = document.createElement('button');
+        hop.type = 'button'; hop.className = 'hop';
+        hop.textContent = `${s.room}[${s.record}]`;
+        hop.title = '在「模板记录」中定位';
+        hop.addEventListener('click', () => focusRecord(s.room, s.record));
+        wrap.appendChild(hop);
+        if (i < t.winnerChain.length - 1) {
+          const ar = document.createElement('span'); ar.className = 'arrow'; ar.textContent = '→'; wrap.appendChild(ar);
+        }
+      });
+      const label = document.createElement('div');
+      label.className = 'muted';
+      label.textContent = `获胜记录链（${t.winner ? t.winner.room + ' records[' + t.winner.record + ']' : ''}）`;
+      els.traceWinner.append(label, wrap);
+    } else {
+      els.traceWinner.innerHTML = '<div class="muted" style="margin-top:8px">没有任何记录覆盖此格。</div>';
+    }
+    els.traceTree.innerHTML = '';
+    els.traceTree.appendChild(renderTree(t.tree, t.winner));
+  }
+
+  function renderTree(steps, winner) {
+    const frag = document.createDocumentFragment();
+    for (const s of steps) {
+      const li = document.createElement('li');
+      const isWinner = s === winner;
+      const row = document.createElement('div');
+      row.className = 'step' + (isWinner ? ' winner' : '');
+      const op = document.createElement('span');
+      op.className = 'op op-' + s.op; op.textContent = s.op;
+      row.appendChild(op);
+      const where = document.createElement('span');
+      where.className = 'where';
+      where.textContent = `${s.room}[${s.record}] @(${s.point[0]},${s.point[1]})`;
+      row.appendChild(where);
+      const jump = document.createElement('button');
+      jump.type = 'button'; jump.className = 'jump'; jump.textContent = '定位记录';
+      jump.addEventListener('click', () => focusRecord(s.room, s.record));
+      row.appendChild(jump);
+
+      if (s.op === 'paint') {
+        const d = document.createElement('span'); d.className = 'detail';
+        d.innerHTML = `颜色 <span class="swatch" style="display:inline-block;width:10px;height:10px;background:${s.color}"></span> ${s.color} · 框 [${s.box.join(',')})`;
+        row.appendChild(d);
+      } else if (s.op === 'erase') {
+        const d = document.createElement('span'); d.className = 'detail';
+        d.textContent = `擦除 · 框 [${s.box.join(',')})`;
+        row.appendChild(d);
+      } else {
+        const d = document.createElement('span'); d.className = 'detail';
+        const mir = s.mirrorX ? '镜像x ' : '';
+        d.textContent = `→ ${s.target}（${mir}逆旋${s.quarterTurns}×90° 原点[${s.origin.join(',')}]）`
+          + (s.cyclic ? ' · 循环截断' : s.broken ? ' · 目标缺失' : ` 子房点(${s.childPoint[0]},${s.childPoint[1]})`);
+        row.appendChild(d);
+        if (s.child && s.child.length) {
+          const ul = document.createElement('ul');
+          ul.appendChild(renderTree(s.child, winner));
+          li.append(row, ul);
+          frag.appendChild(li);
+          continue;
+        }
+      }
+      li.appendChild(row);
+      frag.appendChild(li);
+    }
+    return frag;
+  }
+
+  // ------------------------------------------------------------ 校验问题
+  const SEV_ORDER = { cycle: 0, overlap: 1, 'out-of-bounds': 2, 'missing-ref': 3, 'missing-root': 4, schema: 5, limit: 6 };
+  function renderErrors() {
+    const errs = (state.result && state.result.errors || []).slice()
+      .sort((a, b) => (SEV_ORDER[a.code] ?? 9) - (SEV_ORDER[b.code] ?? 9));
+    els.errCount.textContent = String(errs.length);
+    els.errorsOk.hidden = errs.length > 0;
+    els.errorList.innerHTML = '';
+    for (const e of errs) {
+      const row = document.createElement('div');
+      row.className = 'error-row sev-' + e.code;
+      const code = document.createElement('span'); code.className = 'code'; code.textContent = e.code;
+      const msg = document.createElement('div'); msg.className = 'msg'; msg.textContent = e.message;
+      row.append(code, msg);
+      if (e.room) {
+        const j = document.createElement('button');
+        j.type = 'button'; j.className = 'jump'; j.textContent = '定位';
+        j.addEventListener('click', () => {
+          focusRecord(e.room, e.record);
+          document.querySelector('.tab[data-tab="templates"]').click();
+        });
+        row.appendChild(j);
+      }
+      els.errorList.appendChild(row);
+    }
+  }
+
+  // ------------------------------------------------------------ 模板记录
+  function renderRoomSelect() {
+    els.roomSelect.innerHTML = '';
+    if (!state.model) return;
+    for (const room of state.model.rooms.values()) {
+      const opt = document.createElement('option');
+      opt.value = room.id;
+      opt.textContent = `${room.id} · ${room.records.length} 条 · bounds [${room.bounds.join(',')})`;
+      els.roomSelect.appendChild(opt);
+    }
+    if (state.rootId) els.roomSelect.value = state.rootId;
+    renderRecList();
+  }
+  els.roomSelect.addEventListener('change', renderRecList);
+
+  function renderRecList(focusIdx) {
+    els.recList.innerHTML = '';
+    if (!state.model || !els.roomSelect.value) return;
+    const room = state.model.rooms.get(els.roomSelect.value);
+    if (!room) return;
+    room.records.forEach((rec, i) => {
+      const row = document.createElement('div');
+      row.className = 'rec-row' + (i === focusIdx ? ' focus' : '');
+      row.dataset.idx = String(i);
+      const idx = document.createElement('span'); idx.className = 'idx'; idx.textContent = '[' + i + ']';
+      const op = document.createElement('span'); op.className = 'op op-' + rec.op; op.textContent = rec.op;
+      row.append(idx, op);
+      if (rec.op === 'paint' || rec.op === 'erase') {
+        const box = document.createElement('span'); box.className = 'box';
+        box.textContent = `框 [${rec.box.join(',')})` + (rec.op === 'paint' ? ' · ' + rec.color : '');
+        row.appendChild(box);
+      } else {
+        const d = document.createElement('span'); d.className = 'box';
+        d.textContent = `→ ${rec.targetId} · ${rec.mirrorX ? '镜像x ' : ''}逆旋${rec.quarterTurns} · 原点[${rec.origin.join(',')}]`;
+        row.appendChild(d);
+        if (rec.cyclic) { const b = document.createElement('span'); b.className = 'badge-cyclic'; b.textContent = '循环边'; row.appendChild(b); }
+        if (!rec.targetOk) { const b = document.createElement('span'); b.className = 'badge-broken'; b.textContent = '目标缺失'; row.appendChild(b); }
+        if (rec.box) { const box = document.createElement('span'); box.className = 'box'; box.textContent = `变换框 [${rec.box.join(',')})`; row.appendChild(box); }
+      }
+      els.recList.appendChild(row);
+    });
+    if (focusIdx != null) {
+      const el = els.recList.querySelector(`[data-idx="${focusIdx}"]`);
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+  function focusRecord(roomId, recordIdx) {
+    if (!state.model || !state.model.rooms.has(roomId)) return;
+    els.roomSelect.value = roomId;
+    renderRecList(recordIdx);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // ------------------------------------------------------------ 自适应
+  const ro = new ResizeObserver(() => drawCanvas());
+  ro.observe(els.canvasScroll);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+  // ------------------------------------------------------------ 启动
+  loadPrefs();
+  els.toggleRefs.checked = state.showRefs;
+  els.toggleGrid.checked = state.showGrid;
+  applyTheme();
+  loadData(JSON.stringify(SAMPLE), 'nested-tile-crop.json（示例）');
+})();
+</script>
