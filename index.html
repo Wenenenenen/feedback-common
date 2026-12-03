@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230b1120'/%3E%3Cpath d='M2 12h3l2-7 3 14 3-10 2 3h7' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <title>双声道掉点耦合修复台 · Dropout Covariance Repair</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M2 12h3l2-7 3 14 3-10 2 3h7"/>
+          <circle cx="12" cy="12" r="10" stroke-opacity="0.35"/>
+        </svg>
+      </span>
+      <div>
+        <h1>双声道掉点耦合修复台</h1>
+        <p class="brand-sub">两耳耦合预测误差 · 带状 QP 唯一解 · 48kHz / PCM16 / ≤60s / ≤12 阶 / ≤100 000 缺失码</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-sample" class="btn btn-primary" data-testid="load-sample">载入内置样例</button>
+      <button id="btn-zip" class="btn" data-testid="import-zip">导入案例 ZIP</button>
+      <button id="btn-wav" class="btn" data-testid="import-wav">导入 WAV</button>
+      <button id="btn-json" class="btn" data-testid="import-json">导入模型/工程 JSON</button>
+      <input type="file" id="file-zip" accept=".zip,application/zip" hidden />
+      <input type="file" id="file-wav" accept=".wav,audio/wav,audio/x-wav" hidden />
+      <input type="file" id="file-json" accept=".json,application/json" hidden />
+      <input type="file" id="file-project" accept=".json,application/json" hidden />
+    </div>
+  </header>
+
+  <div id="banner" class="banner banner-error" role="alert" hidden data-testid="error-banner">
+    <div class="banner-head">
+      <strong>文件字段校验未通过，当前工程已保留</strong>
+      <button id="banner-close" class="icon-btn" aria-label="关闭错误提示">✕</button>
+    </div>
+    <ul id="banner-errors" class="banner-list"></ul>
+  </div>
+
+  <main class="workspace">
+    <!-- ================= Left sidebar ================= -->
+    <aside class="sidebar">
+      <section class="card">
+        <h2>工程</h2>
+        <div id="project-meta" class="meta" data-testid="project-meta">
+          <span class="meta-dot"></span><span id="project-meta-text">未加载音频 — 可先载入内置样例</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-save-project" class="btn btn-ghost" disabled data-testid="save-project">保存工程 JSON</button>
+          <button id="btn-load-project" class="btn btn-ghost" data-testid="load-project">载入工程 JSON</button>
+        </div>
+        <p class="hint">工程 JSON 内嵌原始 WAV 与全部坏区、模型参数；导入坏文件只会报出字段路径，不会清空当前工程。</p>
+      </section>
+
+      <section class="card">
+        <h2>坏区掩膜 <span class="h2-sub">半开区间 [起, 止) · 同声道取并集</span></h2>
+        <div class="tool-group" role="group" aria-label="坏区编辑工具">
+          <button class="tool-btn active" data-tool="select" data-testid="tool-select">▣ 选择/读数</button>
+          <button class="tool-btn tool-mark" data-tool="mark" data-testid="tool-mark">＋ 标记坏区</button>
+          <button class="tool-btn tool-erase" data-tool="erase" data-testid="tool-erase">－ 擦除坏区</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-undo" class="btn btn-ghost" disabled data-testid="undo">↶ 撤销 <kbd>Ctrl+Z</kbd></button>
+          <button id="btn-redo" class="btn btn-ghost" disabled data-testid="redo">↷ 重做 <kbd>Ctrl+Y</kbd></button>
+        </div>
+        <div id="region-lists" class="region-lists" data-testid="region-lists"></div>
+        <p class="hint">在对应声道泳道上拖拽：标记工具加入半开坏区，擦除工具从并集中减去拖拽范围。点击色带选中区间，双击可试听。</p>
+      </section>
+
+      <section class="card">
+        <h2>耦合模型 <span class="h2-sub">A[k]：滞后 k 的 2×2 矩阵</span></h2>
+        <div class="model-meta">阶数 p = <b id="model-p" data-testid="model-p">—</b>
+          <span class="model-sr">w ∈ [1,8] 整数 · λ ∈ [0.001,4]</span>
+        </div>
+        <div id="a-grid" class="a-grid" data-testid="a-grid"></div>
+        <div class="param-row">
+          <label>w₀ 左耳 <input id="w0" type="number" min="1" max="8" step="1" data-testid="w0" /></label>
+          <label>w₁ 右耳 <input id="w1" type="number" min="1" max="8" step="1" data-testid="w1" /></label>
+          <label>λ 正则 <input id="lambda" type="number" min="0.001" max="4" step="0.001" data-testid="lambda" /></label>
+        </div>
+        <button id="btn-apply-model" class="btn btn-ghost full" data-testid="apply-model">应用参数并重新求解</button>
+      </section>
+    </aside>
+
+    <!-- ================= Main column ================= -->
+    <section class="main-col">
+      <section class="card transport-card">
+        <div class="transport">
+          <button id="btn-play" class="btn btn-play" disabled data-testid="play">▶ 播放</button>
+          <button id="btn-stop" class="btn btn-ghost" disabled data-testid="stop">■</button>
+          <span id="play-time" class="play-time" data-testid="play-time">0.000 / 0.000 s</span>
+          <div class="seg" role="group" aria-label="试听源">
+            <button class="seg-btn active" data-src="original" data-testid="src-original">原音（掉点）</button>
+            <button class="seg-btn" data-src="repaired" data-testid="src-repaired">修复后</button>
+          </div>
+          <button id="btn-play-region" class="btn btn-accent" disabled data-testid="play-region">▶ 试听选中区间</button>
+          <label class="check"><input type="checkbox" id="loop-region" data-testid="loop-region" /> 循环区间</label>
+        </div>
+        <div class="view-controls">
+          <span class="view-label">波形对比</span>
+          <div class="seg seg-sm" role="group" aria-label="波形显示模式">
+            <button class="seg-btn active" data-wave="overlay" data-testid="wave-overlay">叠加对比</button>
+            <button class="seg-btn" data-wave="original" data-testid="wave-original">仅原音</button>
+            <button class="seg-btn" data-wave="repaired" data-testid="wave-repaired">仅修复</button>
+          </div>
+          <div class="zoom-group">
+            <button id="btn-zoom-out" class="icon-btn" aria-label="缩小" data-testid="zoom-out">−</button>
+            <input id="zoom-slider" type="range" min="0" max="100" value="0" aria-label="时间轴缩放" data-testid="zoom-slider" />
+            <button id="btn-zoom-in" class="icon-btn" aria-label="放大" data-testid="zoom-in">＋</button>
+            <button id="btn-fit" class="btn btn-ghost" data-testid="fit">适应全曲</button>
+          </div>
+          <span class="hint inline-hint">滚轮缩放 · Shift+滚轮平移 · 选择工具拖空白平移</span>
+        </div>
+      </section>
+
+      <section class="card waveform-card">
+        <div class="overview-wrap">
+          <canvas id="overview" class="overview-canvas" data-testid="overview"></canvas>
+        </div>
+        <div class="wave-wrap" id="wave-wrap">
+          <canvas id="waveform" class="wave-canvas" data-testid="waveform"></canvas>
+          <canvas id="wave-overlay" class="wave-overlay" data-testid="wave-overlay-canvas"></canvas>
+          <div id="hover-tip" class="hover-tip" hidden data-testid="hover-tip"></div>
+        </div>
+        <div class="legend">
+          <span><i class="swatch" style="background:#94a3b8"></i>原音 PCM</span>
+          <span><i class="swatch" style="background:#fbbf24"></i>修复目标（未量化）</span>
+          <span><i class="swatch" style="background:#22d3ee"></i>左耳坏区</span>
+          <span><i class="swatch" style="background:#a78bfa"></i>右耳坏区</span>
+          <span class="legend-note">已知码逐样本固定；仅并集掩膜内的码作为变量参与联合求解</span>
+        </div>
+      </section>
+
+      <section class="card result-card">
+        <div class="result-head">
+          <h2>求解与目标值</h2>
+          <div id="solve-status" class="status status-idle" data-testid="solve-status">尚未加载数据</div>
+          <div class="result-actions">
+            <button id="btn-solve" class="btn btn-primary" disabled data-testid="solve">求解修复</button>
+            <button id="btn-export-wav" class="btn btn-accent" disabled data-testid="export-wav">导出 WAV</button>
+            <button id="btn-export-json" class="btn btn-accent" disabled data-testid="export-json">导出未量化 JSON</button>
+          </div>
+        </div>
+        <div id="stats-grid" class="stats-grid" data-testid="stats-grid"></div>
+        <div id="inspector" class="inspector" data-testid="inspector">
+          把鼠标移到波形上，可逐帧查看两耳的原码、修复目标值与量化导出值。
+        </div>
+        <div class="table-block">
+          <div class="table-head">
+            <span id="table-title">缺失位置明细</span>
+            <div class="pager">
+              <button id="page-prev" class="icon-btn" aria-label="上一页" data-testid="page-prev">‹</button>
+              <span id="page-info" data-testid="page-info">0 / 0</span>
+              <button id="page-next" class="icon-btn" aria-label="下一页" data-testid="page-next">›</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table id="missing-table" data-testid="missing-table">
+              <thead>
+                <tr><th>声道</th><th>帧</th><th>时间 (s)</th><th>原码 before</th><th>目标值 target（未量化）</th><th>WAV 量化</th></tr>
+              </thead>
+              <tbody id="missing-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-box">松开以导入<br /><b>案例 ZIP / WAV / JSON 工程</b></div>
+  </div>
+  <div id="toast" class="toast" hidden role="status" data-testid="toast"></div>
+
+  <script src="js/wav.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/waveview.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
