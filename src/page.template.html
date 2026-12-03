@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遗物藏点核算台 · Relic Cache Odds</title>
+<meta name="description" content="探险游戏遗物藏点权重核算：双向独占摆法、锁定联动、BigInt 精确总权重与约分概率、十进制票号区间反查">
+<style>__STYLES__</style>
+</head>
+<body>
+<div id="dropOverlay" aria-hidden="true"><div class="drop-box">📥 松开以导入 relic-cache-odds.json</div></div>
+
+<div class="wrap">
+  <header class="site-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">🏺</div>
+      <div>
+        <h1>遗物藏点核算台</h1>
+        <p class="sub">每个藏点恰放一件遗物、同一件只出现一次；锁定一个藏点后，其余点的条件概率自动联动。自研子集 DP + BigInt 精确账本，票号按藏点输入顺序的遗物编号字典序连续编排。</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="badge" id="sourceBadge"><span class="dot"></span><span id="sourceLabel">内置样例</span></span>
+      <button type="button" class="btn ghost sm" id="themeToggle" aria-label="切换明暗主题" title="切换明暗主题">🌙 暗色</button>
+    </div>
+  </header>
+
+  <div id="alertBox" role="alert" aria-live="assertive">
+    <button type="button" class="alert-close" id="alertClose" aria-label="关闭告警">✕</button>
+    <div class="alert-title">⚠️ 导入 / 输入有误</div>
+    <div id="alertBody"></div>
+  </div>
+
+  <div class="grid">
+    <!-- 左：配置编辑 -->
+    <section class="card" id="editorCard" aria-labelledby="editorTitle">
+      <h2 id="editorTitle">藏点 × 遗物 权重与锁定 <span class="tag">可编辑</span></h2>
+      <p class="desc">矩阵行按藏点输入顺序排列、列按 JSON 中 <code>relics</code> 数组顺序排列；直接改权重即重算。每个格子上的小锁可把该藏点锁定到该遗物，也可用行尾下拉选择 / 解锁。</p>
+      <div class="toolbar">
+        <button type="button" class="btn primary" id="importBtn">📂 导入 JSON</button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+        <button type="button" class="btn" id="loadSampleBtn">↺ 载入样例</button>
+        <button type="button" class="btn" id="exportConfigBtn">⬇ 导出当前配置 JSON</button>
+        <span class="spacer"></span>
+        <span class="badge" id="computeMeta" title="核算状态"><span class="dot" style="background:var(--brand)"></span><span id="computeText">已就绪</span></span>
+      </div>
+      <div class="table-scroll">
+        <table class="matrix" id="weightTable" aria-label="权重编辑矩阵">
+          <thead id="weightHead"></thead>
+          <tbody id="weightBody"></tbody>
+        </table>
+      </div>
+      <div class="legend">
+        <span><i class="swatch zero"></i>权重 0（该配对不产生有效摆法）</span>
+        <span><i class="swatch locked"></i>已锁定配对</span>
+        <span>小锁按钮：锁定 / 再次点击解除</span>
+      </div>
+
+      <details class="rulebook" open>
+        <summary>计算与票号约定（点击折叠）</summary>
+        <div class="rule-body">
+          <ul>
+            <li>有效摆法 = 每个藏点恰好一件、遗物互不重复，且所有选中权重均为正、全部锁定约束得到满足；摆法权重 = 各点权重之积。</li>
+            <li>总权重 <code>T = Σ 有效摆法权重</code>；藏点 <code>i</code> 放遗物 <code>r</code> 的概率 = 所有此类摆法权重之和 / <code>T</code>，用欧几里得 gcd 约分为最简分数。</li>
+            <li>排序：按藏点输入顺序逐位比较遗物<b>编号数值</b>（不是数组列序、也不是字符串序）；有效摆法依次编号，第 k 个摆法占据半开票号段 <code>[start, start+W)</code>，段长 W = 摆法权重，票号从 0 起。</li>
+            <li>算法为自研位掩码后缀 DP（<code>dp[i][mask]</code>）+ 正向前缀分子 DP + 票块下钻，全程 <code>BigInt</code>，不使用任何计数或匹配库；最多 16 藏点 / 16 遗物。</li>
+            <li>无解（如三点只能共享两件遗物、锁定冲突、锁定零权重）时，概率表与票号结果清空并给出原因；撤回改动后可立即重新查验。</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <!-- 右：核算结果 + 票号查询 -->
+    <div>
+      <section class="card" id="resultCard" aria-labelledby="resultTitle">
+        <h2 id="resultTitle">精确核算结果 <span class="tag">BigInt</span></h2>
+        <div class="stat-grid">
+          <div class="stat"><div class="k">藏点 / 遗物</div><div class="v" id="dimCount">–</div></div>
+          <div class="stat gold"><div class="k">总权重 T（票簿总长）</div><div class="v" id="totalWeight">–</div></div>
+          <div class="stat"><div class="k">有效摆法件数</div><div class="v" id="placementCount">–</div></div>
+          <div class="stat"><div class="k">已锁定藏点</div><div class="v" id="lockedCount">–</div></div>
+        </div>
+
+        <div id="noSolution" role="alert">
+          <h3>🚫 当前配置无解</h3>
+          <p id="noSolutionReason"></p>
+        </div>
+
+        <div class="prob-wrap" id="probWrap">
+          <table class="prob" id="probTable" aria-label="每点各遗物的约分概率">
+            <thead id="probHead"></thead>
+            <tbody id="probBody"></tbody>
+          </table>
+        </div>
+        <div class="prob-cleared-note" id="probCleared" hidden>当前配置无有效摆法，概率表已清空。请调整权重或解除冲突锁定。</div>
+      </section>
+
+      <section class="card" id="lookupCard" aria-labelledby="lookupTitle">
+        <h2 id="lookupTitle">十进制票号查验</h2>
+        <p class="desc">输入十进制票号（可含逗号分组），下钻定位唯一摆法及其半开区间。</p>
+        <form class="lookup-form" id="lookupForm">
+          <input type="text" class="num-input" id="ticketInput" inputmode="numeric" autocomplete="off"
+                 placeholder="例如 0、14、28" aria-label="十进制票号">
+          <button type="submit" class="btn gold" id="lookupBtn">🔍 查验票号</button>
+        </form>
+        <p class="lookup-hint" id="lookupHint">票号范围在核算后自动给出；越界票号不会返回摆法。</p>
+        <div id="lookupResult" aria-live="polite"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 见证 -->
+  <section class="card witness-wrap" id="witnessCard" aria-labelledby="witnessTitle">
+    <h2 id="witnessTitle">精确账本见证（可复制 / 导出）</h2>
+    <p class="desc">文本与页面数字逐字一致，包含总权重、每个「藏点 × 遗物」的分子与约分概率、排序约定和最近一次票号查验结果。</p>
+    <div class="witness-actions">
+      <button type="button" class="btn" id="copyWitnessBtn">📋 复制见证文本</button>
+      <button type="button" class="btn" id="exportWitnessBtn">⬇ 导出见证 JSON</button>
+      <button type="button" class="btn ghost" id="copyConfigBtn">📋 复制当前配置 JSON</button>
+    </div>
+    <textarea id="witnessText" readonly spellcheck="false" aria-label="精确账本见证文本"></textarea>
+  </section>
+
+  <p class="footer-note">Relic Cache Odds · 纯前端零依赖 · 引擎与页面共用 <code>src/engine.js</code>（UMD）· 所有整数任意精度</p>
+</div>
+
+<script type="application/json" id="embeddedSample">__SAMPLE__</script>
+<script>__ENGINE__</script>
+<script>__APP__</script>
+</body>
+</html>
