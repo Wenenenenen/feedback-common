@@ -1,0 +1,264 @@
+<title>相位一致性重建台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: app shell — control rail + analysis stage, stacking on narrow screens */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef2f5;
+  --fg: #16202b;
+  --muted: #5d6b7a;
+  --accent: #0e7c86;
+  --accent-soft: #d7eef0;
+  --danger: #b3372f;
+  --danger-soft: #f7e1df;
+  --warn: #9a6a12;
+  --grid: #d8dee4;
+  --border: #cdd5dd;
+  --shadow: 0 1px 3px rgba(16, 32, 48, 0.08), 0 6px 18px rgba(16, 32, 48, 0.06);
+  --radius: 12px;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1620;
+    --surface: #16212e;
+    --surface-2: #1d2b3a;
+    --fg: #e6edf3;
+    --muted: #8ba0b4;
+    --accent: #43c6cf;
+    --accent-soft: #14383d;
+    --danger: #ff8178;
+    --danger-soft: #3a211f;
+    --warn: #e0b25a;
+    --grid: #243445;
+    --border: #2a3c4e;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1620;
+  --surface: #16212e;
+  --surface-2: #1d2b3a;
+  --fg: #e6edf3;
+  --muted: #8ba0b4;
+  --accent: #43c6cf;
+  --accent-soft: #14383d;
+  --danger: #ff8178;
+  --danger-soft: #3a211f;
+  --warn: #e0b25a;
+  --grid: #243445;
+  --border: #2a3c4e;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 1280px; margin: 0 auto; padding-block: calc(env(safe-area-inset-top, 0px) + 20px) 40px; }
+header.top {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; margin-bottom: 20px;
+}
+h1 { font-family: var(--display); font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+.subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+button.theme {
+  background: var(--surface); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit;
+}
+button.theme:hover { border-color: var(--accent); }
+.grid { display: grid; grid-template-columns: 380px 1fr; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px;
+}
+.panel + .panel { margin-top: 18px; }
+.panel h2 {
+  font-family: var(--display); font-size: 13px; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); margin: 0 0 12px;
+}
+label.field { display: block; margin-bottom: 12px; }
+label.field span.lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+input[type="file"] { width: 100%; font: inherit; color: var(--muted); }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+input[type="number"], .row input {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--fg); border-radius: 8px; padding: 6px 8px; font-family: var(--mono);
+  font-size: 13px; min-width: 0;
+}
+.row { display: grid; grid-template-columns: 1fr repeat(4, 52px) 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.row.pair { grid-template-columns: 1fr repeat(3, 52px) 32px; }
+.row-note { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.legend { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 10px; }
+.legend code { font-family: var(--mono); background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+@media (max-width: 480px) {
+  .row { grid-template-columns: 44px repeat(4, 1fr) 30px; gap: 4px; }
+  .row.pair { grid-template-columns: 44px repeat(3, 1fr) 30px; }
+  .row input { padding: 6px 4px; }
+}
+.row .del {
+  background: transparent; border: 1px solid var(--border); color: var(--danger);
+  border-radius: 8px; height: 30px; cursor: pointer;
+}
+.row .del:hover { background: var(--danger-soft); }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+button.primary, button.ghost {
+  border-radius: 9px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer;
+}
+button.primary { background: var(--accent); color: #042024; border: 1px solid var(--accent); }
+button.primary:disabled { opacity: 0.55; cursor: default; }
+button.ghost { background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); }
+button.ghost:hover { border-color: var(--accent); }
+.progress { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin-top: 10px; }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width 0.15s linear; }
+.progress-text { font-size: 12px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
+.banner {
+  background: var(--danger-soft); border: 1px solid var(--danger); color: var(--danger);
+  border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; font-size: 13px;
+}
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.meta-item { background: var(--surface-2); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+.meta-item span { display: block; font-size: 11px; color: var(--muted); }
+.meta-item strong { font-family: var(--mono); font-size: 13px; font-weight: 600; word-break: break-all; }
+canvas { width: 100%; display: block; border-radius: 8px; background: var(--surface-2); }
+.controls-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+select {
+  background: var(--surface-2); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+.note { font-size: 12px; color: var(--warn); }
+.timing { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.export-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.tag {
+  display: inline-block; font-size: 11px; font-family: var(--mono);
+  background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 2px 7px;
+}
+.section-gap { margin-top: 18px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>相位一致性重建台</h1>
+      <div class="subtitle">48 kHz 双声道 · 幅度谱 + 稀疏相位约束的 Griffin–Lim 迭代重建</div>
+    </div>
+    <button class="theme" id="themeToggle" type="button">切换主题</button>
+  </header>
+
+  <div class="grid">
+    <!-- control rail -->
+    <div>
+      <section class="panel">
+        <h2>1 · 导入案例</h2>
+        <label class="field">
+          <span class="lbl">选择 phase-consistency-cases 内的 .json，或直接选 .zip</span>
+          <input type="file" id="fileInput" accept=".json,.zip">
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2>2 · 迭代轮数（1–32）</h2>
+        <label class="field">
+          <span class="lbl">轮数：<strong id="iterValue">16</strong></span>
+          <input type="range" id="iterations" min="1" max="32" step="1" value="16">
+        </label>
+        <div class="btn-row">
+          <button class="primary" id="runBtn" type="button">从同一初始谱重新求值</button>
+        </div>
+        <div class="progress" id="progress" hidden><div id="progressBar"></div></div>
+        <div class="progress-text" id="progressText"></div>
+      </section>
+
+      <section class="panel">
+        <h2>3 · 约束编辑</h2>
+        <div class="btn-row" style="margin-bottom:10px">
+          <button class="ghost" id="addAnchor" type="button">+ 单耳锚</button>
+          <button class="ghost" id="addPair" type="button">+ 双耳相位差</button>
+        </div>
+        <div style="margin-bottom:6px"><span class="tag">锚 <b id="anchorCount">0</b></span></div>
+        <div id="anchorRows"></div>
+        <div style="margin:12px 0 6px"><span class="tag">相位差 <b id="pairCount">0</b></span></div>
+        <div id="pairRows"></div>
+        <p class="legend">
+          <code>t</code> 帧 · <code>ch</code> 声道（0 左 / 1 右）· <code>k</code> 频点 ·
+          <code>q</code> ∈ 0–3，对应 <code>i</code> 的 q 次方。冲突会定位到帧与频点并拒绝求值。
+        </p>
+        <p class="note" id="historyNote" hidden>案例较大：频谱图仅显示最后一轮，残差曲线仍覆盖全部轮次。</p>
+      </section>
+    </div>
+
+    <!-- analysis stage -->
+    <div>
+      <div class="banner" id="errorBanner" hidden></div>
+
+      <section class="panel">
+        <h2>案例信息</h2>
+        <div class="meta-grid" id="meta"></div>
+      </section>
+
+      <section class="panel section-gap">
+        <h2>每轮残差（半谱复系数平方模总和，对数轴）</h2>
+        <canvas id="residualChart" height="220"></canvas>
+      </section>
+
+      <section class="panel section-gap">
+        <h2>两耳投影 / 回分析频谱</h2>
+        <div class="controls-row">
+          <label>轮次 <select id="specIter"></select></label>
+          <label>声道
+            <select id="specChannel">
+              <option value="0">左耳 L</option>
+              <option value="1">右耳 R</option>
+            </select>
+          </label>
+          <label>视图
+            <select id="specKind">
+              <option value="reanalysed">回分析幅度</option>
+              <option value="projected">投影幅度</option>
+              <option value="delta">回分析−投影 残差</option>
+            </select>
+          </label>
+        </div>
+        <canvas id="spectrogram" height="260"></canvas>
+        <p class="note">黄框＝单耳锚，红框＝双耳相位差所在频点。</p>
+      </section>
+
+      <section class="panel section-gap">
+        <h2>试听与导出（最后一轮重建）</h2>
+        <div class="controls-row">
+          <button class="primary" id="playBtn" type="button">试听</button>
+          <label class="field" style="margin:0; flex:1; min-width:140px">
+            <span class="lbl">音量</span>
+            <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8">
+          </label>
+          <span class="timing" id="timing"></span>
+        </div>
+        <div class="export-bar" id="exportBar" hidden>
+          <button class="ghost" id="expPcm" type="button">导出 PCM16 WAV</button>
+          <button class="ghost" id="expF64" type="button">导出未量化 Float64 WAV</button>
+          <button class="ghost" id="expJson" type="button">导出残差 JSON</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fflate/0.8.2/umd/index.js"></script>
+<script>
+const WORKER_SOURCE = /*__WORKER_SOURCE__*/;</script>
+<script>
+/*__MAIN_BUNDLE__*/
+</script>
