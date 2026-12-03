@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>幻兽谱系花纹核对台</title>
+<meta name="description" content="游戏幻兽谱系花纹概率核对：按分袋树做精确和积推断，共享亲本的多后代证据联动，输出每只幻兽各有序双串的约分概率。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%230c7a6d'/%3E%3Crect x='7' y='10' width='7' height='20' rx='2.5' fill='%23f1fbf8'/%3E%3Crect x='16.5' y='10' width='7' height='20' rx='2.5' fill='none' stroke='%23f1fbf8' stroke-width='2'/%3E%3Crect x='26' y='10' width='7' height='20' rx='2.5' fill='%23f1fbf8'/%3E%3C/svg%3E">
+<script>
+  // 主题首帧前应用，避免明暗闪烁；localStorage 不可用时静默退回系统偏好。
+  try {
+    var savedTheme = localStorage.getItem('familiar-lineage-theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') {
+      document.documentElement.setAttribute('data-theme', savedTheme);
+    }
+  } catch (e) { /* 隐私模式等场景忽略 */ }
+</script>
+<style>__STYLES__</style>
+</head>
+<body>
+<div id="dropOverlay" aria-hidden="true">
+  <div class="drop-box">📥 松开以导入 familiar-lineage.json
+    <span class="drop-sub">同构 JSON：switchK / individuals / bags / bagEdges，幻兽不超过 32 只</span>
+  </div>
+</div>
+
+<div class="wrap">
+  <header class="site-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+          <rect x="5" y="9" width="8" height="22" rx="3" fill="#f1fbf8"/>
+          <rect x="16" y="9" width="8" height="22" rx="3" fill="none" stroke="rgba(241,251,248,.65)" stroke-width="2"/>
+          <rect x="27" y="9" width="8" height="22" rx="3" fill="#f1fbf8"/>
+        </svg>
+      </div>
+      <div>
+        <h1>幻兽谱系花纹核对台</h1>
+        <p class="sub">两只幼兽共用一个未知亲本时，花纹证据必须沿同一条隐藏双串联动。本台按样例分袋树做自研精确和积推断（BigInt 整数账本 + gcd 约分），逐只核对各有序双串的概率。</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="badge" id="sourceBadge"><span class="dot live"></span><span id="sourceLabel">内置样例 · 檐 / 苔 / 铃 / 芝</span></span>
+      <button type="button" class="btn ghost sm" id="themeToggle" aria-label="切换明暗主题">
+        <span id="themeIcon" aria-hidden="true"></span><span id="themeLabel">暗色</span>
+      </button>
+      <button type="button" class="btn sm" id="sampleBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+        载入样例
+      </button>
+      <button type="button" class="btn sm" id="exportBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        导出配置
+      </button>
+      <button type="button" class="btn primary sm" id="importBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
+        导入 JSON
+      </button>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <div id="alertBox" role="alert" aria-live="assertive" hidden>
+    <button type="button" class="alert-close" id="alertClose" aria-label="关闭告警">✕</button>
+    <div>
+      <div class="alert-title" id="alertTitle">⚠️ 配置无法核算</div>
+      <div id="alertBody"></div>
+    </div>
+  </div>
+
+  <nav class="statusbar" id="statusBar" aria-label="核算状态"></nav>
+
+  <main class="layout">
+    <aside class="side">
+      <section class="card" id="listCard" aria-labelledby="listTitle">
+        <h2 id="listTitle"><span class="h2-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>幻兽名单 <span class="tag" style="font-size:11px;font-weight:600;color:var(--muted)">最多 32 只 · 点击选中</span></h2>
+        <p class="desc">创始个体显示整数先验组数；幼兽标注父 / 母。红点表示该个体涉及分袋违规。</p>
+        <div class="ind-list" id="indList"></div>
+      </section>
+
+      <section class="card" id="obsCard" aria-labelledby="obsTitle">
+        <div class="card-head-row">
+          <h2 id="obsTitle"><span class="h2-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>观察记录</h2>
+          <button type="button" class="btn crit sm" id="clearObsBtn">清空全部</button>
+        </div>
+        <p class="desc">每条观察锁定某只幻兽某一位上两条串的 1 的总数（0 / 1 / 2）。在右侧明细中增改，或在此删除。</p>
+        <div class="obs-list" id="obsList"></div>
+        <div class="obs-toolbar">
+          <button type="button" class="btn ghost sm" id="resetObsBtn">↺ 恢复样例观察（铃 · 第2位 = 1）</button>
+        </div>
+      </section>
+
+      <section class="card" id="bagsCard" aria-labelledby="bagsTitle">
+        <h2 id="bagsTitle"><span class="h2-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></span>分袋树与校验</h2>
+        <p class="desc">袋树须是连通树、覆盖全部个体与每个亲子组、同一幻兽所在袋连通（running intersection）。</p>
+        <div id="validationBox"></div>
+        <div class="bag-tree" id="bagTree"></div>
+      </section>
+    </aside>
+
+    <section class="main">
+      <section class="card" id="detailCard" aria-labelledby="detailTitle">
+        <h2 id="detailTitle" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">选中幻兽的有序双串概率</h2>
+        <div id="detailBody"><!-- app.js 渲染 --></div>
+      </section>
+
+      <section class="card" id="graphCard" aria-labelledby="graphTitle">
+        <h2 id="graphTitle"><span class="h2-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5 10 15.5M15.5 7.5 14 15.5M9 6h6"/></svg></span>谱系图与分袋覆盖</h2>
+        <p class="desc">实线为父 / 母 → 幼兽传递关系；虚线色块为袋及其成员。点击节点可选中幻兽，与名单、概率明细联动。</p>
+        <div class="graph-wrap" id="graphWrap">
+          <svg id="graphSvg" role="img" aria-label="幻兽谱系与分袋覆盖图"></svg>
+        </div>
+        <div class="graph-legend" id="graphLegend"></div>
+      </section>
+
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <h2>核算约定与算法</h2>
+    <div class="formula">首位：P(选串0)=P(选串1)=1/2　|　间隙 g 换串概率 = switchK[g]/16（独立）　|　通道整数化 C[t|p] = 512 · T(t|p)，512 = 2 × 16²</div>
+    <ul>
+      <li><b>有序双串</b>：每只幻兽的两条三位串按序排列；幼兽第 1 条来自父亲的一次传递、第 2 条来自母亲的一次传递。8 种串 × 8 种串 = 64 个有序状态。</li>
+      <li><b>共享亲本联动</b>：同一亲本的隐藏双串只有一份，向每个后代各做一次独立传递。分袋树的边分隔符就是相邻袋共享的幻兽（样例边 0–1 共享「檐、苔」）；叶→根收集、根→叶分发的和积消息把全部观察一次性传播到所有个体。只对单只幼兽各自算概率会丢失这种联动。</li>
+      <li><b>精确分数</b>：完整指派权重是先验整数 × 各传递通道整数的乘积；总账 Z 与各状态边际分子均为 BigInt，展示前用 gcd 约分（如样例中铃的 <code>(010,001)=41/192</code>）。Z = 0 即证据矛盾、无相容谱系，并定位「删掉哪条观察可恢复」。</li>
+      <li><b>导入与上限</b>：支持文件选择 / 拖放导入同构 JSON，幻兽 ≤ 32 只；可导出当前观察配置 JSON 再导入闭环。页面零运行时依赖、无抽样、无概率推断库，可直接 <code>file://</code> 打开。</li>
+    </ul>
+  </footer>
+</div>
+
+<script type="application/json" id="sampleJson">__SAMPLE__</script>
+<script>__ENGINE__</script>
+<script>__APP__</script>
+</body>
+</html>
