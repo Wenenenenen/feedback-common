@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>插播窗口编排核对 · Break Splice Ledger</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="2" y="8" width="36" height="24" rx="5" class="bm-track"/>
+        <rect x="6" y="13" width="9" height="14" rx="2" class="bm-seg bm-a"/>
+        <rect x="17" y="13" width="7" height="14" rx="2" class="bm-seg bm-b"/>
+        <rect x="26" y="13" width="8" height="14" rx="2" class="bm-seg bm-c"/>
+        <path d="M2 20h36" class="bm-axis"/>
+      </svg>
+      <div class="brand-text">
+        <h1>节目插播窗口编排核对</h1>
+        <p class="subtitle">切点对齐 · 半开区间含点 · 素材等长拼接 · 活动唯一 · 最优与字典序平局</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="themeBtn" class="btn ghost" type="button" aria-pressed="false">🌙 深色</button>
+      <button id="sampleBtn" class="btn ghost" type="button">↺ 载入小样</button>
+      <button id="pasteBtn" class="btn ghost" type="button">{} 粘贴 / 编辑 JSON</button>
+      <button id="importBtn" class="btn" type="button">⬆ 导入 JSON</button>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      <button id="exportBtn" class="btn primary" type="button">⬇ 下载交接单</button>
+    </div>
+  </header>
+
+  <div class="status-strip" id="statusStrip">
+    <div class="chip" id="chipBreaks" data-field="breaks">插播点 —</div>
+    <div class="chip" id="chipOptions" data-field="options">选项 —</div>
+    <div class="chip" id="chipCampaigns">活动 12 类</div>
+    <div class="chip" id="chipScale">90kHz tick</div>
+    <div class="banner" id="solveBanner" data-status="idle" role="status" aria-live="polite">
+      <span class="banner-dot"></span><span class="banner-text">正在载入内置小样…</span>
+    </div>
+  </div>
+
+  <main class="layout">
+    <section class="col-main">
+      <section class="card" id="timelineCard">
+        <div class="card-head">
+          <h2>节目时间轴 <span class="head-hint">点击轨面查询源时标</span></h2>
+          <div class="timeline-tools">
+            <label class="tick-query" for="tickInput">节目刻
+              <input id="tickInput" type="number" step="1" inputmode="numeric" placeholder="tick">
+            </label>
+            <button id="tickQueryBtn" class="btn small" type="button">点查</button>
+            <span class="tool-sep"></span>
+            <button id="zoomOut" class="btn small icon-btn" type="button" title="缩小时间轴" aria-label="缩小">−</button>
+            <button id="zoomReset" class="btn small" type="button" title="回到全片">全览</button>
+            <button id="zoomIn" class="btn small icon-btn" type="button" title="放大时间轴" aria-label="放大">+</button>
+          </div>
+        </div>
+        <div id="timelineWrap" class="timeline-wrap">
+          <svg id="timelineSvg" role="img" aria-label="节目区段、中选排期与全部候选区间时间轴"></svg>
+        </div>
+        <div id="inspectPanel" class="inspect-panel" data-empty="true">
+          <span class="inspect-hint">点查结果将显示在这里：节目时标 → 节目原片或素材源时标（含素材编号、源入出点、片段与活动）。</span>
+        </div>
+        <div class="legend" id="legend"></div>
+      </section>
+
+      <section class="card" id="ledgerCard">
+        <div class="card-head">
+          <h2>插播点与候选台账 <span class="head-hint">勾选「必播」或锁定一个选项后自动重新编排</span></h2>
+          <label class="filter-toggle"><input type="checkbox" id="hideInvalid"> 仅看问题 / 中选 / 锁定</label>
+        </div>
+        <div id="ledger" class="ledger" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <aside class="col-side">
+      <section class="card" id="diagnosisCard">
+        <h2>编排结论与诊断</h2>
+        <div id="diagnosisBody" class="diagnosis-body"></div>
+      </section>
+
+      <section class="card" id="validationCard">
+        <h2>候选合法性校验 <span class="count-badge" id="validCount">—</span></h2>
+        <div id="validationList" class="issue-list"></div>
+      </section>
+
+      <section class="card" id="handoffCard">
+        <h2>JSON 交接单</h2>
+        <p class="muted">导出覆盖整个节目 <code id="coverageText">—</code> 的交接单：排期段首尾相接、含每个片段的节目/源时标、必播与锁定状态、最优序列、总分与校验诊断。</p>
+        <div class="btn-row">
+          <button id="exportBtn2" class="btn primary" type="button">导出 JSON 交接单</button>
+          <button id="previewBtn" class="btn ghost" type="button">预览 JSON</button>
+        </div>
+      </section>
+
+      <section class="card help-card">
+        <h2>核对规则</h2>
+        <ul class="rules">
+          <li>选项区间 <code>[start,end)</code> 左闭右开，必须满足 <code>start ≤ cue &lt; end</code>，且两端对齐 <code>main</code> 节目切点。</li>
+          <li>每个素材段的源入/源出点必须落在该素材 <code>cuts</code> 上；各段源时长之和等于选项区间长度。</li>
+          <li>中选区间全片不可重叠（端点相接允许）；12 个活动全片至多出现一次，同一选项内重复也算不合法。</li>
+          <li>每个插播点至多一个选项；必播与锁定为硬约束。最高分优先，同分取播出顺序选项编号序列字典序最小（前缀较短者小）。</li>
+          <li>无解时区分「候选本身不合法」（红色候选清单）与「全片冲突」（合法候选间约束无解）。</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>Break Splice Ledger · 纯静态零依赖 · 所有编排与导出均在浏览器本地完成</span>
+    <span id="perfFoot"></span>
+  </footer>
+
+  <div class="modal" id="jsonModal" hidden>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>导入 / 编辑计划 JSON</h3>
+        <button class="modal-close" data-close="jsonModal" type="button" aria-label="关闭">×</button>
+      </div>
+      <p class="muted">粘贴完整计划后应用；也可在当前计划基础上修改（例如把源出点改成不存在的切点）后重新应用。解析失败会提示并保留当前计划。</p>
+      <textarea id="jsonEditor" class="json-editor" spellcheck="false" aria-label="计划 JSON 文本"></textarea>
+      <div class="modal-err" id="jsonModalErr" hidden></div>
+      <div class="btn-row right">
+        <button id="jsonCancel" class="btn ghost" type="button">取消</button>
+        <button id="jsonApply" class="btn primary" type="button">应用 JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="exportModal" hidden>
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h3>JSON 交接单（覆盖整段节目）</h3>
+        <button class="modal-close" data-close="exportModal" type="button" aria-label="关闭">×</button>
+      </div>
+      <pre id="exportPre" class="export-pre"></pre>
+      <div class="btn-row right">
+        <button id="copyBtn" class="btn ghost" type="button">复制 JSON</button>
+        <button id="downloadBtn" class="btn primary" type="button">下载 .json</button>
+        <button id="exportClose" class="btn ghost" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="dropOverlay" class="drop-overlay" hidden><div>松开以导入 JSON 计划</div></div>
+
+  <script src="js/sample-data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
