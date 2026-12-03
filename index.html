@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>分区背光校片台</title>
+<link rel="stylesheet" href="css/app.css">
+<script type="application/json" id="builtin-sample">{"width":3,"height":2,"profiles":[[16,0,0,0],[8,8,0,0],[0,16,0,0],[0,0,8,8]],"profile_map":[0,1,2,1,2,3],"weights":[1,2,1,1,1,1],"frames":[{"y":[16,8,0,4,0,0],"power":4,"locks":{}},{"y":[32,22,16,12,6,0],"power":5,"locks":{}},{"y":[16,20,32,8,16,0],"power":5,"locks":{}}],"guide":"四区编号0至3。profiles最多8组，每组四个非负整数，和为16。profile_map和weights按行优先，像素权重0至255。每帧y为同样顺序的目标码0至80，power为四区档位和的上限0至20，locks为区号到档位的映射。某像素背光量B等于档位与其权重组点积，最低显示码为ceil(B/8)，在最低显示码与B之间取最接近y的整数码。整段像素误差为逐帧逐点的权重乘绝对码差之和。"}</script>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2" y="2" width="8.5" height="8.5" rx="2" style="fill:var(--z0)"/>
+        <rect x="13.5" y="2" width="8.5" height="8.5" rx="2" style="fill:var(--z1)"/>
+        <rect x="2" y="13.5" width="8.5" height="8.5" rx="2" style="fill:var(--z2)"/>
+        <rect x="13.5" y="13.5" width="8.5" height="8.5" rx="2" style="fill:var(--z3)"/>
+      </svg>
+      <div class="brand-text">
+        <h1>分区背光校片台</h1>
+        <p>四分区背光 · 灰阶序列导入 · slew 与限额约束下的全片全局最优</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-load-sample" class="btn btn-ghost" type="button">
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        载入样片
+      </button>
+      <button id="btn-import" class="btn btn-outline" type="button">
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 15V4m0 0L7 9m5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        导入 JSON
+      </button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+      <button id="btn-theme" class="btn btn-icon" type="button" title="切换明暗主题" aria-label="切换明暗主题">
+        <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="jobbar">
+    <div class="chips" id="dataset-chips" aria-live="polite"></div>
+    <div class="jobbar-right">
+      <span id="feas-badge" class="badge badge-muted">等待数据</span>
+      <button id="btn-solve" class="btn btn-primary" type="button" disabled>
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M5 12.5 10 17l9-10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="solve-label">求解全片最优</span>
+      </button>
+      <button id="btn-dl-levels" class="btn btn-outline" type="button" disabled>
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        下载档位 JSON
+      </button>
+      <button id="btn-dl-errors" class="btn btn-outline" type="button" disabled>
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        下载逐帧误差 JSON
+      </button>
+    </div>
+  </div>
+
+  <div class="progress-track" id="progress-track" hidden><div class="progress-bar" id="progress-bar"></div></div>
+
+  <div class="conflict-banner" id="conflict-banner" hidden role="alert">
+    <span class="banner-mark" aria-hidden="true">!</span>
+    <div class="banner-body">
+      <strong id="conflict-title">存在不可达帧</strong>
+      <p id="conflict-detail"></p>
+    </div>
+    <button id="btn-conflict-goto" class="btn btn-danger-soft" type="button">定位该帧</button>
+  </div>
+
+  <div class="notice-banner" id="notice-banner" hidden role="status">
+    <span id="notice-text"></span>
+    <button id="notice-close" class="banner-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <main class="workspace">
+    <div class="col-main">
+
+      <section class="card preview-card">
+        <div class="card-head">
+          <h2>画面预览 <span class="card-sub" id="preview-frame-label">第 1 / 3 帧</span></h2>
+          <div class="seg" id="error-metric-seg" role="group" aria-label="误差图指标">
+            <button type="button" class="seg-btn active" data-metric="abs">误差码差</button>
+            <button type="button" class="seg-btn" data-metric="weighted">加权误差</button>
+          </div>
+        </div>
+        <div class="preview-grid">
+          <figure class="view">
+            <figcaption><span class="cap-dot cap-target"></span>目标码 y<span class="scale-note">0–80</span></figcaption>
+            <div class="canvas-stage">
+              <canvas id="cv-target" aria-label="目标灰阶画面"></canvas>
+            </div>
+            <div class="legend-bar"><span>0</span><div class="grad grad-gray"></div><span>80</span></div>
+          </figure>
+          <figure class="view">
+            <figcaption><span class="cap-dot cap-sim"></span>模拟显示 c<span class="scale-note">串光 + 黑位规则</span></figcaption>
+            <div class="canvas-stage">
+              <canvas id="cv-sim" aria-label="模拟显示画面"></canvas>
+              <div class="stage-msg" id="sim-msg" hidden>参数已修改，重新求解后显示模拟画面</div>
+            </div>
+            <div class="legend-bar"><span>0</span><div class="grad grad-gray"></div><span>80</span></div>
+          </figure>
+          <figure class="view">
+            <figcaption><span class="cap-dot cap-err"></span>误差图<span class="scale-note" id="error-scale-note">|c−y| · 0–80</span></figcaption>
+            <div class="canvas-stage">
+              <canvas id="cv-error" aria-label="误差热力图"></canvas>
+              <div class="stage-msg" id="err-msg" hidden>参数已修改，重新求解后显示误差</div>
+            </div>
+            <div class="legend-bar"><span id="err-leg-lo">0</span><div class="grad grad-heat" id="error-grad"></div><span id="err-leg-hi">80</span></div>
+          </figure>
+        </div>
+        <p class="hint">点击或悬停任意画面中的像素：三张画面共享选区，右侧面板给出该像素四个区的档位贡献、背光量 B、黑位下限与码差。</p>
+      </section>
+
+      <section class="card transport-card">
+        <div class="transport">
+          <button id="btn-first" class="btn btn-icon" type="button" title="首帧" aria-label="首帧">
+            <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7V5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-prev" class="btn btn-icon" type="button" title="上一帧（←）" aria-label="上一帧">
+            <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-play" class="btn btn-play" type="button" title="播放 / 暂停（空格）" aria-label="播放">
+            <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
+            <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-next" class="btn btn-icon" type="button" title="下一帧（→）" aria-label="下一帧">
+            <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-last" class="btn btn-icon" type="button" title="末帧" aria-label="末帧">
+            <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7V5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <input type="range" id="frame-slider" class="frame-slider" min="0" max="2" step="1" value="0" aria-label="帧时间轴">
+          <span class="frame-readout" id="frame-readout">第 1 / 3 帧</span>
+          <select id="play-speed" class="mini-select" aria-label="播放速度">
+            <option value="220">0.5×</option>
+            <option value="120" selected>1×</option>
+            <option value="60">2×</option>
+            <option value="35">4×</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="card charts-card">
+        <div class="chart-block">
+          <div class="chart-head">
+            <h3>四区档位轨迹 <span class="head-note">实线为最优档位，空心环为手工锁档</span></h3>
+            <div class="legend" id="zone-legend"></div>
+          </div>
+          <canvas id="cv-levels" class="chart-canvas" aria-label="四区档位随帧轨迹图"></canvas>
+        </div>
+        <div class="chart-block">
+          <div class="chart-head">
+            <h3>档位和与当帧限额</h3>
+            <div class="legend">
+              <span class="lg-swatch" style="background:var(--accent)"></span>档位和 ΣL
+              <span class="lg-dash" style="--dash:var(--cap)"></span>限额 power
+            </div>
+          </div>
+          <canvas id="cv-sum" class="chart-canvas chart-canvas-short" aria-label="档位和与限额对比图"></canvas>
+        </div>
+        <div class="chart-block">
+          <div class="chart-head">
+            <h3>逐帧加权绝对码差</h3>
+            <div class="legend"><span class="lg-swatch" style="background:var(--accent)"></span>Σ_p w_p·|c−y|</div>
+          </div>
+          <canvas id="cv-error-chart" class="chart-canvas chart-canvas-short" aria-label="逐帧加权误差柱状图"></canvas>
+        </div>
+        <div id="chart-tooltip" class="chart-tip" hidden></div>
+      </section>
+
+      <details class="card table-card" id="table-details">
+        <summary>逐帧约束与求解表 <span class="summary-hint" id="table-count"></span></summary>
+        <div class="table-wrap">
+          <table id="frame-table">
+            <thead>
+              <tr>
+                <th>帧</th>
+                <th>power 限额</th>
+                <th>区 0 锁</th>
+                <th>区 1 锁</th>
+                <th>区 2 锁</th>
+                <th>区 3 锁</th>
+                <th>求解档位 (L0 L1 L2 L3)</th>
+                <th>帧加权误差</th>
+              </tr>
+            </thead>
+            <tbody id="frame-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <aside class="col-side">
+      <section class="card constraints-card">
+        <div class="card-head">
+          <h2>当前帧约束</h2>
+          <span class="card-sub" id="constraint-frame-label">第 1 帧</span>
+        </div>
+        <label class="field" for="input-power">
+          <span>档位和上限 power（0–20，四区之和）</span>
+          <input type="number" id="input-power" min="0" max="20" step="1" inputmode="numeric" value="4">
+        </label>
+        <div class="lock-grid" id="lock-grid"></div>
+        <div class="solved-levels" id="solved-levels"></div>
+        <p class="hint">修改限额或锁档会立即作废旧解并禁用导出；点击「求解全片最优」重新计算。可达性检查会即时指出首个不可达帧。</p>
+      </section>
+
+      <section class="card inspector-card">
+        <div class="card-head">
+          <h2>像素贡献</h2>
+          <span class="card-sub" id="pixel-label">p0 · (0,0)</span>
+        </div>
+        <div id="inspector-body"></div>
+      </section>
+
+      <section class="card result-card">
+        <div class="card-head">
+          <h2>最优解指标</h2>
+          <span class="badge badge-muted" id="opt-badge">未求解</span>
+        </div>
+        <div class="stat-grid">
+          <div class="stat"><span class="stat-label">① 累计加权码差 C</span><strong id="stat-c">—</strong></div>
+          <div class="stat"><span class="stat-label">② 累计档位和 S</span><strong id="stat-s">—</strong></div>
+          <div class="stat"><span class="stat-label">求解耗时</span><strong id="stat-ms">—</strong></div>
+          <div class="stat"><span class="stat-label">③ 字典序</span><strong id="stat-lex">—</strong></div>
+        </div>
+        <p class="hint" id="result-note">目标按字典序依次比较 C → S → 逐帧逐区档位序列。求解器在 6⁴=1296 个档位状态上做精确动态规划，不是单帧贪心。</p>
+      </section>
+
+      <section class="card rules-card">
+        <details>
+          <summary>计算规则与导入格式</summary>
+          <div class="rules-body">
+            <p>每像素属于一个漏光权重组 <code>g</code>（profile，每组 4 个非负整数、和为 16，最多 8 组）。设四区档位为 <code>L₀…L₃∈0…5</code>：</p>
+            <pre>B   = Σ_z profile[g][z] · L_z
+lo  = ⌈B / 8⌉ = (B + 7) >> 3
+c   = clamp(y, lo, B)      // [lo, B] 内最接近目标码 y 的整数码
+误差 = weight[p] · |c − y|</pre>
+            <ul>
+              <li>序列开始前四区档位均为 0；首帧每区至多 1 档。</li>
+              <li>相邻帧同一区档位差 ≤ 1（slew）。</li>
+              <li>每帧 ΣL_z ≤ <code>power</code>（0–20）；<code>locks</code> 中区号→档位必须满足。</li>
+              <li>全片目标：最小化 Σ帧Σ像素 加权绝对码差，再最小化 Σ帧Σ区 档位和，最后取扁平档位序列字典序最小。</li>
+              <li>导入上限：≤ 8 权重组、≤ 900 帧、累计 ≤ 200 万像素；JSON 字段与 <code>samples/backlight-slew.json</code> 一致（width/height/profiles/profile_map/weights/frames）。</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>分区背光校片台 · 精确 DP 求解（状态 1296 · 每帧 65536 条 slew 边）</span>
+    <span>数据仅在本机浏览器内处理，不上传。</span>
+  </footer>
+</div>
+
+<div class="drop-overlay" id="drop-overlay" hidden>
+  <div class="drop-inner">
+    <svg viewBox="0 0 24 24" class="ico ico-lg" aria-hidden="true"><path d="M12 16V4m0 0 4 4m-4-4-4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    松开以导入灰阶序列 JSON
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="js/solver.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
