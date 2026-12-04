@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>压缩词典选型规划台 · 合包词典全局最优</title>
+<meta name="description" content="读取 samples/archive-dictionaries.json（最多 18 本词典、5 万页压测字节），在数量上限、锁定、禁用条件下求含词典头的全局最小合包总量，支持页归属查询与整套方案导出。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230e7c7b'/%3E%3Cpath d='M6 8h12M6 12h12M6 16h7' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主内容</a>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        <path d="M8 12h8M8 15h5"/>
+      </svg>
+    </span>
+    <div class="brand-text">
+      <h1>压缩词典选型规划台</h1>
+      <p class="subtitle">逐页压测字节 + 词典头成本 · 约束下的全局最小合包方案</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="source-badge" class="badge badge-source" data-testid="source-badge" title="当前数据来源">
+      <span class="badge-dot" aria-hidden="true"></span>
+      <span id="source-badge-text" class="badge-text">数据载入中…</span>
+    </span>
+    <button id="theme-toggle" class="btn btn-ghost btn-icon" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+      <span class="theme-icon" aria-hidden="true">🌙</span>
+    </button>
+    <button id="btn-sample" class="btn btn-ghost" type="button">载入样例</button>
+    <button id="btn-import" class="btn btn-ghost" type="button">导入 JSON</button>
+    <input id="file-input" type="file" accept=".json,application/json" hidden>
+    <button id="btn-stress" class="btn btn-ghost btn-accent-line" type="button" data-testid="stress-full">满额压测 18×50000</button>
+    <button id="btn-export-json" class="btn btn-primary" type="button" data-testid="export-json" disabled>导出整套方案</button>
+    <button id="btn-export-csv" class="btn btn-ghost" type="button" data-testid="export-csv" disabled>导出页归属 CSV</button>
+  </div>
+</header>
+
+<main id="main" class="layout">
+
+  <!-- 左：条件控制 -->
+  <aside class="panel controls-panel" aria-labelledby="controls-title">
+    <h2 id="controls-title" class="panel-title">选型条件</h2>
+
+    <div class="cap-block">
+      <label class="field-label" for="cap-input">词典数量上限</label>
+      <div class="cap-input-row">
+        <input id="cap-input" data-testid="cap-input" type="number" min="0" max="18" step="1" inputmode="numeric" value="2"
+               aria-describedby="cap-help">
+        <span class="unit-suffix">本</span>
+      </div>
+      <p id="cap-help" class="hint">入选词典数不得超过该值（<strong>含锁定词典</strong>）。硬上限：18 本词典、50,000 页；文件默认 <span id="cap-default">2</span>。</p>
+    </div>
+
+    <div class="dict-list-head">
+      <span>词典状态</span>
+      <span class="hint">三态：可用 / 锁定必选 / 禁用排除</span>
+    </div>
+    <div id="dict-list" class="dict-list" role="list" aria-label="词典列表与状态切换"></div>
+
+    <button id="btn-recompute" class="btn btn-primary btn-block" type="button" data-testid="recompute">重新求解</button>
+    <p id="solve-meta" class="solve-meta" aria-live="polite" data-testid="solve-meta">尚未求解</p>
+  </aside>
+
+  <!-- 右：结果 -->
+  <div class="content-col">
+
+    <section id="load-error-panel" class="panel alert-panel alert-error" hidden aria-live="assertive" data-testid="load-error">
+      <h2 class="alert-title">数据无法载入</h2>
+      <ul id="load-error-list" class="reason-list"></ul>
+    </section>
+
+    <section id="infeasible-panel" class="panel alert-panel alert-danger" hidden aria-live="assertive" data-testid="infeasible">
+      <h2 class="alert-title">当前锁定条件无解</h2>
+      <ul id="infeasible-reasons" class="reason-list" data-testid="infeasible-reasons"></ul>
+      <p class="hint">求解器已枚举全部 <span id="infeasible-subsets">262,144</span> 个词典子集，没有满足条件的方案。可按上述原因调大数量上限、取消锁定或解除禁用后重新求解。</p>
+    </section>
+
+    <section id="summary-panel" class="panel" hidden aria-labelledby="summary-title">
+      <h2 id="summary-title" class="panel-title">最优方案总览</h2>
+      <div class="stat-grid">
+        <div class="stat stat-hero">
+          <span class="stat-label">全局最小总字节</span>
+          <strong class="stat-value" id="stat-total" data-testid="total-bytes">—</strong>
+          <span class="stat-sub" id="stat-total-human">—</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">页内采用字节合计</span>
+          <strong class="stat-value stat-value-sm" id="stat-pages">—</strong>
+          <span class="stat-sub">逐页归属求和</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">词典头合计</span>
+          <strong class="stat-value stat-value-sm" id="stat-headers">—</strong>
+          <span class="stat-sub">含未被页使用的锁定头</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">原始字节合计</span>
+          <strong class="stat-value stat-value-sm" id="stat-raw">—</strong>
+          <span class="stat-sub">全部页存原字节</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">相对全原始节省</span>
+          <strong class="stat-value stat-value-sm stat-ok" id="stat-saved">—</strong>
+          <span class="stat-sub" id="stat-saved-pct">—</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">入选 / 实被使用</span>
+          <strong class="stat-value stat-value-sm" id="stat-count">—</strong>
+          <span class="stat-sub" id="stat-count-sub">—</span>
+        </div>
+      </div>
+
+      <div id="selected-dicts" class="selected-dicts" aria-label="入选词典明细"></div>
+
+      <div class="rule-note">
+        <p><strong>决胜口径：</strong>总字节最小 → 平手取入选词典更少 → 再平手按入选编号升序逐项字典序更小。页内同码量时原始字节优先，其次取小编号词典。</p>
+        <p class="hint" id="engine-meta"></p>
+      </div>
+    </section>
+
+    <section class="panel query-panel" aria-labelledby="query-title">
+      <h2 id="query-title" class="panel-title">页归属查询</h2>
+      <div class="query-row">
+        <label class="sr-only" for="page-query">输入页编号查询归属</label>
+        <input id="page-query" data-testid="page-query-input" type="text" inputmode="numeric" autocomplete="off"
+               placeholder="输入页编号精确查询，例如 1、12345；留空浏览全部">
+        <button id="page-query-btn" class="btn btn-primary" type="button" data-testid="page-query-btn">查询归属</button>
+        <button id="page-query-clear" class="btn btn-ghost" type="button">清空</button>
+      </div>
+      <div id="page-query-result" class="query-result" data-testid="page-query-result" aria-live="polite">
+        <p class="hint">输入页编号后点「查询归属」，可看到该页在当前方案下存原字节还是使用某本词典，以及全部候选压测值与平局判定。</p>
+      </div>
+    </section>
+
+    <section class="panel table-panel" aria-labelledby="table-title">
+      <div class="table-head">
+        <h2 id="table-title" class="panel-title">逐页归属明细</h2>
+        <div class="table-filters">
+          <label class="filter-label" for="filter-attribution">归属
+            <select id="filter-attribution" data-testid="filter-attribution">
+              <option value="all">全部</option>
+              <option value="raw">仅原字节</option>
+            </select>
+          </label>
+          <label class="filter-label" for="page-size">每页
+            <select id="page-size" data-testid="page-size">
+              <option value="50">50 行</option>
+              <option value="100" selected>100 行</option>
+              <option value="200">200 行</option>
+              <option value="500">500 行</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="page-table">
+          <caption class="sr-only">当前方案下每页的存储归属、采用字节与节省</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="col-id">页 ID</th>
+              <th scope="col" class="num">原始字节</th>
+              <th scope="col">归属方式</th>
+              <th scope="col">使用词典</th>
+              <th scope="col" class="num">采用字节</th>
+              <th scope="col" class="num">节省</th>
+            </tr>
+          </thead>
+          <tbody id="page-tbody" data-testid="page-tbody"></tbody>
+        </table>
+        <p id="table-empty" class="table-empty" hidden>没有符合筛选条件的页面。</p>
+      </div>
+      <nav class="pagination" aria-label="明细分页">
+        <button id="page-prev" class="btn btn-ghost btn-sm" type="button">← 上一页</button>
+        <span id="page-info" class="page-info" data-testid="page-info">—</span>
+        <button id="page-next" class="btn btn-ghost btn-sm" type="button">下一页 →</button>
+      </nav>
+    </section>
+
+    <section class="panel about-panel" aria-labelledby="about-title">
+      <h2 id="about-title" class="panel-title">模型与求解说明</h2>
+      <ul class="about-list">
+        <li>数据来自 <code>samples/archive-dictionaries.json</code>：<code>dictionaries[].header</code> 是词典入包的头字节；<code>pages[].raw</code> 是该页原字节，<code>pages[].sizes</code> 是该页用各词典压测后的字节（仅已选且测过的词典可用）。</li>
+        <li>总字节 = Σ 每页采用字节 + Σ 所有<strong>已选</strong>词典头；锁定词典即使没有任何页使用，头也计入总量。</li>
+        <li>求解器对最多 2^18 个词典子集做<strong>全量精确枚举</strong>，并用收益分层差分 + 子集 zeta 变换把满额（18 词典 × 50,000 页）求解压到数百毫秒；「满额压测」按钮可当场验证 8 秒预算。</li>
+        <li>「导出整套方案」下载 JSON（含全部 50,000 页归属、设置、决胜口径与计时）；「导出页归属 CSV」供表格软件复核。也可拖入或导入同结构 JSON 自行换数据。</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <span>压缩词典选型规划台 · 纯原生 HTML/CSS/JS，无外部依赖 · 核心求解器 <code>src/planner.js</code> 配有 Node 差分测试</span>
+</footer>
+
+<div id="drop-overlay" class="drop-overlay" hidden aria-hidden="true">
+  <div class="drop-card">松开鼠标，载入 JSON 数据</div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="src/sample-data.js"></script>
+<script src="src/planner.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
