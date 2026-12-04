@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>海岸关卡 · 涨潮预演地图</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="8" fill="#0f6cbd"/>
+          <path d="M5 20c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M5 25c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2" fill="none" stroke="#bfe0ff" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M9 12l4-4 4 4" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-text">
+          <h1>海岸关卡 · 涨潮预演</h1>
+          <p class="brand-sub" id="source-label">正在载入 samples/tide-map.json …</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn" id="btn-sample" type="button" title="重新读取 samples/tide-map.json">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+          重载样例
+        </button>
+        <button class="btn" id="btn-import" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 3l4 4h-3v6h-2V7H8l4-4zM5 15v4h14v-4h2v6H3v-6h2z"/></svg>
+          导入 JSON
+        </button>
+        <input type="file" id="file-input" accept=".json,application/json" hidden />
+        <span class="action-divider" aria-hidden="true"></span>
+        <button class="btn" id="btn-export-inflow" type="button" title="导出整张进水标高图（JSON）">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 3l5 5h-3v7h-4V8H7l5-5zM5 17h14v2H5v-2z"/></svg>
+          导出标高图
+        </button>
+        <button class="btn" id="btn-export-png" type="button" title="把当前地图视图导出为 PNG 图片">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4 5h16v14H4V5zm2 2v10h12V7H6zm2 7l2.5-3 2 2.5 2-2.5L18 14H8z"/></svg>
+          导出 PNG
+        </button>
+        <button class="btn btn-primary" id="btn-export-route" type="button" title="导出当前所选格的进水路线（JSON）">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm12 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 7a5 5 0 0 1 5 5v0a5 5 0 0 0 5 5h2v-2h-2a3 3 0 0 1-3-3 7 7 0 0 0-7-7V7z"/></svg>
+          导出路线
+        </button>
+        <button class="btn btn-icon" id="btn-help" type="button" aria-label="算法与操作说明" title="算法与操作说明">?</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="map-card" aria-label="地图视图">
+        <div class="map-toolbar">
+          <div class="seg" role="group" aria-label="地图着色方式">
+            <button type="button" class="seg-btn is-active" data-metric="flood">涨潮水情</button>
+            <button type="button" class="seg-btn" data-metric="inflow">进水标高</button>
+            <button type="button" class="seg-btn" data-metric="height">格底高程</button>
+          </div>
+          <div class="layer-toggles">
+            <label class="chk"><input type="checkbox" id="layer-barriers" checked /><span>堤坝</span></label>
+            <label class="chk"><input type="checkbox" id="layer-route" checked /><span>路线</span></label>
+            <label class="chk"><input type="checkbox" id="layer-labels" checked /><span>标注</span></label>
+          </div>
+          <div class="zoom-group">
+            <button class="btn btn-icon" id="btn-zoom-out" type="button" aria-label="缩小">−</button>
+            <span class="zoom-label" id="zoom-label" title="相对适应视图的缩放">100%</span>
+            <button class="btn btn-icon" id="btn-zoom-in" type="button" aria-label="放大">+</button>
+            <button class="btn" id="btn-fit" type="button">适应</button>
+          </div>
+        </div>
+
+        <div class="map-wrap" id="map-wrap">
+          <canvas id="map-canvas" tabindex="0" aria-label="潮汐地图：滚轮缩放，拖拽平移，点击格子查看路线，点击堤线编辑标高"></canvas>
+          <div class="map-hint">滚轮缩放 · 拖拽平移 · 单击格子查路线 · 单击堤线改挡水标高</div>
+          <div class="tooltip" id="tooltip" hidden></div>
+          <div class="drop-overlay" id="drop-overlay" hidden>
+            <div class="drop-card">松开以导入 <code>tide-map.json</code></div>
+          </div>
+          <div class="map-loading" id="map-loading">正在计算进水标高…</div>
+        </div>
+      </section>
+
+      <aside class="sidebar" aria-label="控制面板">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>当前水位</h2>
+            <div class="level-readout">
+              <input type="number" id="level-num" class="num-input" step="1" aria-label="当前水位标高（整数）" />
+              <span class="unit">标高</span>
+            </div>
+          </div>
+          <input type="range" id="level-range" class="range" step="1" aria-label="当前水位滑块" />
+          <div class="range-bounds"><span id="level-min">−</span><span>整数标高 · 等于进水标高即算已淹</span><span id="level-max">+</span></div>
+          <div class="stat-grid" id="stats-grid"></div>
+        </section>
+
+        <section class="panel" id="cell-panel">
+          <div class="panel-head"><h2>所选格 · 进水路线</h2><span class="pill" id="cell-status-pill"></span></div>
+          <div id="cell-content">
+            <div class="empty-hint">
+              <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+              <p>点击地图中的任意格子</p>
+              <p class="muted">查看它从任一海口进入的最低水位路线与逐格裁决过程</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="barrier-panel" hidden>
+          <div class="panel-head"><h2>挡水堤标高</h2><span class="pill pill-dike" id="barrier-key-label"></span></div>
+          <div id="barrier-content"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>图例</h2></div>
+          <div id="legend"></div>
+          <div class="legend-symbols">
+            <span class="lg-item"><i class="sym sym-inlet"></i>海口</span>
+            <span class="lg-item"><i class="sym sym-barrier"></i>挡水边（堤顶标高）</span>
+            <span class="lg-item"><i class="sym sym-route"></i>裁决路线</span>
+            <span class="lg-item"><i class="sym sym-selected"></i>所选格</span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <details id="barrier-list-details">
+            <summary class="panel-head summary-head"><h2>挡水边列表</h2><span class="muted small" id="barrier-count"></span></summary>
+            <input type="search" id="barrier-filter" class="text-input" placeholder="筛选行列号，如 0,1 或 255" />
+            <div class="barrier-list" id="barrier-list"></div>
+          </details>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="help-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <div class="modal-head">
+        <h2 id="help-title">算法与操作说明</h2>
+        <button class="btn btn-icon" id="btn-help-close" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <h3>进水标高是什么</h3>
+        <p>对每个格子，枚举（由程序用多源 minimax 最短路计算）从<b>任一海口</b>出发、只走上下左右四邻的路径。一条路径需要的水位 = 沿途<b>所有格底标高</b>与<b>所有挡水边堤顶标高</b>的最大值；海口格本身的格底也计入。该格的<b>进水标高</b>是所有路径所需水位的最小值。</p>
+        <h3>路线如何裁决</h3>
+        <p>点击格子后，在达到该进水标高的最优路线中，依次按：</p>
+        <ol>
+          <li>所需水位更小；</li>
+          <li>步数（邻接边数）更少；</li>
+          <li>从<b>所点格</b>起沿路线向海口方向，逐格比较行列号 <code>(row, col)</code> 的字典序（行优先，小者胜；坐标从 0 开始，与 JSON 一致）。</li>
+        </ol>
+        <h3>淹没与水深</h3>
+        <p>当前水位 <code>L</code> 满足 <code>L ≥ 进水标高</code> 即算已淹（<b>等于</b>也淹）；水深 = <code>L − 格底标高</code>。修改水位或任一挡水堤顶标高后，全图进水标高、淹情与路线立即重算。</p>
+        <h3>导入与导出</h3>
+        <ul>
+          <li>启动时自动读取 <code>samples/tide-map.json</code>；也可点“导入 JSON”或直接把文件拖进窗口。支持最大 512×512。</li>
+          <li>“导出标高图”下载自描述 JSON：完整 <code>inflow</code> 矩阵、格底、淹情、水深与原始堤坝。</li>
+          <li>“导出路线”下载当前所选格的裁决路线（含逐格坐标、格底、经过的堤与裁决规则）。</li>
+          <li>“导出 PNG”保存当前地图视图截图。</li>
+        </ul>
+        <p class="muted small">提示：本地直接双击打开 index.html 时浏览器可能阻止读取 samples 下的 JSON，此时会载入内置样例副本；用 <code>python3 -m http.server</code> 在仓库根目录启动后访问即可自动读取真实文件。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="js/tide-core.js"></script>
+  <script src="js/sample-fallback.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
