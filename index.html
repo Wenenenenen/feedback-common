@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>折面刻纹方向线追踪器 · Unfolded Hatch Tracer</title>
+  <meta name="description" content="在三角折面上按指定起点、切向与长度追踪刻纹方向线：跨共边展平续线，识别顶点/开放边/非流形/禁行边停因，导出穿面顺序片段。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8442e'/%3E%3Cpath d='M6 24 L16 7 L26 24 Z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M10 20 L22 12' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">刻</div>
+      <div>
+        <h1>折面刻纹方向线追踪器</h1>
+        <p class="tagline">三角表面 · 跨棱绕共边展平 · 穿面片段与停因导出（最多 2 万面）</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      <button class="btn" id="btnImport" type="button">导入 JSON</button>
+      <button class="btn" id="btnSample" type="button">载入示例</button>
+      <button class="btn" id="btnCopy" type="button">复制结果</button>
+      <button class="btn" id="btnCsv" type="button">导出 CSV</button>
+      <button class="btn btn-primary" id="btnExport" type="button">导出结果 JSON</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel" aria-label="参数与结果面板">
+      <section class="card">
+        <h2>模型</h2>
+        <div class="meta-grid">
+          <div class="meta-cell"><span class="num" id="metaVertices">–</span><span class="lbl">顶点</span></div>
+          <div class="meta-cell"><span class="num" id="metaFaces">–</span><span class="lbl">三角面</span></div>
+          <div class="meta-cell"><span class="num" id="metaEdges">–</span><span class="lbl">边</span></div>
+        </div>
+        <div class="row-between">
+          <span class="file-name" id="fileName">尚未加载模型</span>
+          <button class="btn btn-ghost btn-small" id="btnResetBlocked" type="button">恢复原始禁行边</button>
+        </div>
+        <div class="warn-box" id="warnBox" hidden></div>
+      </section>
+
+      <section class="card">
+        <h2>起线参数</h2>
+        <label class="field" for="inpFace">
+          <span>起始面 face（零基索引）</span>
+          <input id="inpFace" type="number" min="0" step="1" value="0" inputmode="numeric">
+        </label>
+
+        <div class="bary-group">
+          <div class="bary-title">起点 at · 严格面内重心坐标（各项和为 1，支持 1/3 分数）</div>
+          <div class="bary-inputs">
+            <input id="at0" type="text" value="1/3" aria-label="at 重心分量 0">
+            <input id="at1" type="text" value="1/3" aria-label="at 重心分量 1">
+            <input id="at2" type="text" value="1/3" aria-label="at 重心分量 2">
+          </div>
+          <div class="bary-vertex-hint" id="atHint">对应面顶点：–</div>
+        </div>
+
+        <div class="bary-group">
+          <div class="bary-title">方向参考点 toward · 重心坐标（可在同面或延伸平面，和为 1）</div>
+          <div class="bary-inputs">
+            <input id="tw0" type="text" value="2/3" aria-label="toward 重心分量 0">
+            <input id="tw1" type="text" value="1/3" aria-label="toward 重心分量 1">
+            <input id="tw2" type="text" value="0" aria-label="toward 重心分量 2">
+          </div>
+        </div>
+
+        <label class="field" for="inpLength">
+          <span>长度 length（世界长度，支持分数，如 3/2）</span>
+          <input id="inpLength" type="text" value="3/2" inputmode="decimal">
+        </label>
+
+        <div class="dir-readout" id="dirReadout">方向向量：–</div>
+        <button class="btn btn-primary btn-block" id="btnTrace" type="button">追踪刻纹</button>
+        <p class="hint">修改参数后自动重算；也可用右侧工具栏的「设起点 / 设方向」在模型上点击拾取。</p>
+      </section>
+
+      <section class="card">
+        <h2>禁行边 <span class="count-badge" id="blockedCount">0</span></h2>
+        <div class="blocked-list" id="blockedList"></div>
+        <p class="hint">选择「切换禁行边」模式后点击预览中的棱边即可加禁 / 解除；红色虚线为当前禁行边。追踪碰到禁行边会停在交点。</p>
+      </section>
+
+      <section class="card">
+        <h2>追踪结果（按穿面顺序）</h2>
+        <div class="stop-banner" id="stopBanner" data-reason="">尚未追踪</div>
+        <div class="stats-grid" id="statsGrid"></div>
+        <div class="seg-table-wrap">
+          <table class="seg-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>面</th>
+                <th>段长</th>
+                <th>出口边</th>
+                <th>段末</th>
+              </tr>
+            </thead>
+            <tbody id="segBody">
+              <tr><td colspan="5" style="color:var(--ink-faint);text-align:center;padding:14px">暂无片段</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+
+    <section class="stage" aria-label="预览区">
+      <div class="stage-toolbar">
+        <div class="tabs" role="tablist" aria-label="预览视图">
+          <button class="tab active" data-view="3d" type="button" role="tab" aria-selected="true">3D 预览</button>
+          <button class="tab" data-view="unfold" type="button" role="tab" aria-selected="false">展开视图</button>
+        </div>
+        <div class="mode-group" id="modeGroup" role="group" aria-label="点击工具">
+          <button class="mode-btn active" data-mode="browse" type="button">浏览</button>
+          <button class="mode-btn" data-mode="at" type="button">设起点</button>
+          <button class="mode-btn" data-mode="toward" type="button">设方向</button>
+          <button class="mode-btn danger" data-mode="edge" type="button">切换禁行边</button>
+        </div>
+        <button class="btn btn-ghost btn-small" id="btnFit" type="button">复位视角</button>
+      </div>
+
+      <div class="canvas-stack" id="canvasStack">
+        <canvas id="canvas3d" aria-label="三维模型与刻纹预览"></canvas>
+        <canvas id="canvasUnfold" hidden aria-label="穿面展开直线视图"></canvas>
+        <div class="legend" aria-hidden="true">
+          <span><i class="dot start"></i>起点</span>
+          <span><i class="line-sample"></i>刻纹片段（数字=顺序）</span>
+          <span><i class="dot length"></i>长度</span>
+          <span><i class="dot vertex"></i>顶点</span>
+          <span><i class="dot open"></i>开放边</span>
+          <span><i class="dot nm"></i>非流形</span>
+          <span><i class="dot blk"></i>禁行边</span>
+        </div>
+        <div class="toast" id="toast" hidden></div>
+      </div>
+
+      <div class="statusbar" id="statusbar">正在初始化…</div>
+    </section>
+  </main>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
