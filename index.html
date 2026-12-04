@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>偏振透看片 · 复振幅校样台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161d2a'/%3E%3Cline x1='6' y1='20' x2='26' y2='12' stroke='%236ea8fe' stroke-width='3' stroke-linecap='round'/%3E%3Cline x1='6' y1='12' x2='26' y2='20' stroke='%23ff7a90' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    // 主题尽早应用，避免闪烁
+    (function () {
+      try {
+        var t = localStorage.getItem('pf-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch (e) { /* 隐私模式下忽略 */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="34" height="34">
+          <defs>
+            <linearGradient id="bm-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#6ea8fe"/>
+              <stop offset="1" stop-color="#b07cff"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="28" height="28" rx="7" fill="none" stroke="url(#bm-g)" stroke-width="2.4"/>
+          <line x1="6" y1="20" x2="26" y2="12" stroke="url(#bm-g)" stroke-width="2.6" stroke-linecap="round"/>
+          <line x1="6" y1="12" x2="26" y2="20" stroke="#ff7a90" stroke-width="1.6" stroke-linecap="round" opacity="0.85"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>偏振透看片 · 校样台</h1>
+        <p class="tagline">复振幅双分量逐片传播 · 深度 / 轴序实时调整 · 点像素核查每束光轨迹</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-import" class="btn primary" type="button">导入 JSON</button>
+      <input id="file-input" type="file" accept=".json,application/json" hidden>
+      <button id="btn-load-sample" class="btn" type="button">载入样片</button>
+      <button id="btn-demo" class="btn" type="button">256×192 顺序演示</button>
+      <button id="btn-swap" class="btn accent" type="button" hidden>⇄ 互换波片顺序</button>
+      <button id="btn-theme" class="btn icon" type="button" title="切换明暗主题" aria-label="切换明暗主题">🌙</button>
+      <button id="btn-export-config" class="btn" type="button" disabled>导出配置</button>
+      <button id="btn-export-grid" class="btn" type="button" disabled>导出强度网格</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <div class="banner-body">
+      <strong id="banner-title"></strong>
+      <ul id="banner-list"></ul>
+    </div>
+    <button id="banner-close" class="banner-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <div id="drop-hint" class="drop-hint" hidden>
+    <div class="drop-box">松开鼠标，导入偏振片 JSON</div>
+  </div>
+
+  <main class="layout">
+    <section class="stage-col">
+      <div class="card stage-card">
+        <div class="card-head">
+          <h2>透看画面 <span class="head-sub">最终强度 = Σ 各光源 |ex|²+|ey|²</span></h2>
+          <div class="chips">
+            <span id="dataset-name" class="chip" title="当前数据文件">未载入</span>
+            <span id="canvas-size" class="chip">—</span>
+            <span id="film-count" class="chip">0 片</span>
+            <span id="source-count" class="chip">0 光源</span>
+          </div>
+        </div>
+
+        <div id="stage-wrap" class="stage-wrap">
+          <canvas id="cv-main" width="12" height="8" tabindex="0"
+                  aria-label="偏振强度画面；点击选择像素，方向键移动"></canvas>
+          <svg id="cv-overlay" class="cv-overlay" aria-hidden="true"></svg>
+          <div id="film-tags" class="film-tags"></div>
+          <div id="stage-loading" class="stage-loading">正在载入 samples/polarized-film.json …</div>
+        </div>
+
+        <div class="stage-toolbar">
+          <label class="ctl">标尺
+            <select id="scale-mode">
+              <option value="auto">自动（÷ 最大强度）</option>
+              <option value="fixed">固定上限</option>
+            </select>
+          </label>
+          <label class="ctl" id="scale-fixed-wrap" hidden>上限
+            <input id="scale-max" type="number" min="0" step="0.1" value="1" inputmode="decimal">
+          </label>
+          <label class="ctl check"><input id="scale-invert" type="checkbox"> 反相</label>
+          <span id="hover-readout" class="hover-readout"></span>
+          <span id="grid-stats" class="grid-stats"></span>
+        </div>
+        <p class="hint-line">点击画面任意像素查看轨迹；画面聚焦后可用 <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> 移动选择。
+          灰阶 = 强度经标尺映射；数值核查以右侧与导出 JSON 为准（双精度计算，与公式绝对误差 &lt; 1e-6）。</p>
+      </div>
+
+      <div class="card films-card">
+        <div class="card-head">
+          <h2>光学片列表</h2>
+          <div class="legend">命中片按 <code>(z 深度 ↑, id ↑)</code> 排序；片框为左闭右开整数坐标，像素取中心</div>
+        </div>
+        <div id="film-list" class="film-list"></div>
+        <details class="schema-help" open>
+          <summary>数据格式与复振幅公式（包内 format 原文）</summary>
+          <pre id="format-text" class="format-pre"></pre>
+          <p class="formula-line">
+            对每片：<code>c=cos axis</code>，<code>s=sin axis</code>；
+            主轴分量 <code>p = c·ex + s·ey</code>，横轴分量 <code>q = −s·ex + c·ey</code>；
+            乘系数 <code>p′ = a·p</code>、<code>q′ = b·q</code> 后转回：
+            <code>ex′ = c·p′ − s·q′</code>，<code>ey′ = s·p′ + c·q′</code>；
+            光强 <code>I = |ex|² + |ey|²</code>。每束光的两个分量一起逐片传播，不同光源只加最终强度。
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <aside class="inspector-col">
+      <div class="card inspector-card">
+        <div class="card-head inspector-head">
+          <h2>像素核查</h2>
+          <span id="pixel-label" class="pixel-label">未选择像素</span>
+        </div>
+        <div id="inspector-body" class="inspector-body">
+          <p class="muted">载入样片后会自动选中画布中心像素。点击左侧画面中的任意像素，
+            这里会列出<b>每束光（每个光源）</b>在初始及每一片之后的 <code>ex / ey</code> 复分量与总强度，
+            以及所有光源在各阶段的强度合计。</p>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-copy-trace" class="btn" type="button" disabled>复制选中像素 JSON</button>
+        </div>
+      </div>
+
+      <div class="card api-card">
+        <h2>自动化核查接口</h2>
+        <p class="muted">本页无构建、无外部依赖。浏览器控制台或 Playwright 中可用：</p>
+        <pre class="api-pre">window.PolarCore.tracePixel(model, x, y)
+window.__POLARIZED_FILM__.getState()
+window.__POLARIZED_FILM__.setFilmAxis(id, angle)
+window.__POLARIZED_FILM__.setFilmZ(id, z)
+window.__POLARIZED_FILM__.selectPixel(x, y)</pre>
+        <p class="muted">Node 中 <code>require('js/polarcore.js')</code> 即同一实现；
+          <code>test/verify.js</code> 会与 <code>tools/oracle.py</code> 独立预言机逐例对拍。</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <span>偏振透看片校样台 · 纯静态 / 无外部依赖 / 数据不出本机</span>
+    <span id="foot-status" class="foot-status"></span>
+  </footer>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script type="application/json" id="builtin-sample">{"format":"框为左上原点的[x0,y0,x1,y1]，像素取中心。复数用[实部,虚部]，光源ex、ey为两个屏幕轴复振幅。片的axis为角度，a和b为平行与垂直主轴的复振幅透射系数。c=cos(axis)，s=sin(axis)，主轴分量为c*ex+s*ey，横轴分量为-s*ex+c*ey，分别乘a和b后转回屏幕轴。光强为abs(ex)^2+abs(ey)^2。理想线偏振片a=1、b=0，半波片a=1、b=-1。","canvas":[12,8],"sources":[{"id":1,"box":[0,0,12,8],"ex":[1,0],"ey":[0,0]}],"films":[{"id":5,"z":1,"box":[2,1,9,7],"axis":30,"a":[1,0],"b":[0,1]},{"id":2,"z":2,"box":[0,0,12,8],"axis":45,"a":[1,0],"b":[0,0]}]}</script>
+  <script type="application/json" id="builtin-demo">{
+  "name": "256x192 波片顺序演示",
+  "format": "框为左上原点的[x0,y0,x1,y1]，像素取中心。复数用[实部,虚部]，光源ex、ey为两个屏幕轴复振幅。片的axis为角度，a和b为平行与垂直主轴的复振幅透射系数。c=cos(axis)，s=sin(axis)，主轴分量为c*ex+s*ey，横轴分量为-s*ex+c*ey，分别乘a和b后转回屏幕轴。光强为abs(ex)^2+abs(ey)^2。理想线偏振片a=1、b=0，半波片a=1、b=-1。",
+  "canvas": [256, 192],
+  "sources": [
+    { "id": 1, "box": [0, 0, 256, 192], "ex": [1, 0], "ey": [0, 0] }
+  ],
+  "films": [
+    { "id": 1, "z": 1, "box": [0, 0, 256, 192], "axis": 0, "a": [1, 0], "b": [0, 0], "note": "水平起偏片" },
+    { "id": 11, "z": 2, "box": [12, 14, 92, 60], "axis": 15, "a": [1, 0], "b": [0, 1], "note": "QWP 15°" },
+    { "id": 12, "z": 2, "box": [164, 14, 244, 60], "axis": 45, "a": [1, 0], "b": [0, 1], "note": "QWP 45°" },
+    { "id": 16, "z": 2, "box": [100, 14, 156, 60], "axis": 10, "a": [1, 0], "b": [-1, 0], "note": "HWP 10°" },
+    { "id": 13, "z": 3, "box": [12, 132, 92, 178], "axis": 22.5, "a": [1, 0], "b": [-1, 0], "note": "HWP 22.5°" },
+    { "id": 14, "z": 3, "box": [164, 132, 244, 178], "axis": 30, "a": [1, 0], "b": [0, 1], "note": "QWP 30°" },
+    { "id": 17, "z": 3, "box": [100, 132, 156, 178], "axis": 60, "a": [1, 0], "b": [0, 1], "note": "QWP 60°" },
+    { "id": 18, "z": 4, "box": [12, 70, 92, 122], "axis": 20, "a": [1, 0], "b": [0, 1], "note": "QWP 20°" },
+    { "id": 19, "z": 4, "box": [164, 70, 244, 122], "axis": 45, "a": [1, 0], "b": [-1, 0], "note": "HWP 45°" },
+    { "id": 20, "z": 4, "box": [100, 70, 156, 122], "axis": 30, "a": [1, 0], "b": [0, 1], "role": "swap-a", "note": "顺序敏感对 A：QWP 30°（初始在前）" },
+    { "id": 21, "z": 5, "box": [100, 70, 156, 122], "axis": 5, "a": [1, 0], "b": [-1, 0], "role": "swap-b", "note": "顺序敏感对 B：HWP 5°（初始在后）" },
+    { "id": 2, "z": 10, "box": [0, 0, 256, 192], "axis": 45, "a": [1, 0], "b": [0, 0], "note": "45° 检偏片" }
+  ]
+}</script>
+  <script src="js/polarcore.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
