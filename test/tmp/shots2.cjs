@@ -1,0 +1,21 @@
+const http=require('http'),fs=require('fs'),path=require('path');
+const {chromium}=require('playwright');
+const ROOT=path.join(__dirname,'..','..');
+const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json'};
+const server=http.createServer((req,res)=>{const p=decodeURIComponent(req.url.split('?')[0]);const f=path.normalize(path.join(ROOT,p==='/'?'/index.html':p));fs.readFile(f,(e,d)=>{if(e){res.writeHead(404);res.end('nf');return;}res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'});res.end(d);});});
+server.listen(0,'127.0.0.1',async()=>{const port=server.address().port;
+const b=await chromium.launch({headless:true,args:['--no-sandbox']});
+const pg=await b.newPage({viewport:{width:1440,height:1000}});
+const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.goto(`http://127.0.0.1:${port}/index.html`,{waitUntil:'networkidle'});
+await pg.waitForFunction(()=>window.__POLARIZED_FILM__);
+await pg.click('#btn-demo');
+await pg.waitForFunction(()=>document.getElementById('dataset-name').textContent.includes('demo-256x192'));
+await pg.waitForTimeout(600);
+await pg.locator('.stage-card').screenshot({path:path.join(__dirname,'shot-demo-initial.png')});
+// 把中心对 A 的轴角拖到 60（API），截一张看轴线旋转
+await pg.evaluate(()=>window.__POLARIZED_FILM__.setFilmAxis(20,60));
+await pg.waitForTimeout(400);
+await pg.locator('.stage-wrap').screenshot({path:path.join(__dirname,'shot-axis60.png')});
+console.log('errors:',errs);
+await b.close();server.close();process.exit(0);});
