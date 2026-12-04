@@ -1,0 +1,928 @@
+<title>展签绘制排序核对</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ============================================================
+   设计计划（制图桌面 / drafting-table）
+   布局：吸顶工具条 + 指标带 + 双画布对照网格 + 播放控制 +
+        约束 / 费用表 / 导出三段式底栏，窄屏自动单列。
+   颜色：冷灰图纸底、墨色文字、蓝图青强调；语义色独立于强调色。
+   字体：Space Grotesk 承担数字与标题，Inter + Noto Sans SC 正文，
+        等宽字体用于 id 与费用列。
+   ============================================================ */
+:root {
+  --bg: #eceff3;
+  --surface: #ffffff;
+  --surface-2: #f6f8fa;
+  --fg: #1b2430;
+  --fg-soft: #55627a;
+  --line: #d3dae3;
+  --line-strong: #aab6c4;
+  --accent: #1468a0;
+  --accent-fg: #ffffff;
+  --accent-soft: #dcecf8;
+  --good: #2e7d4f;
+  --good-soft: #dcefe2;
+  --warn: #b4552d;
+  --warn-soft: #f7e4da;
+  --danger: #b03a36;
+  --danger-soft: #f7dede;
+  --grid-line: #e2e7ed;
+  --shadow: 0 1px 2px rgba(20, 32, 48, .06), 0 4px 14px rgba(20, 32, 48, .07);
+  --radius: 12px;
+  --font-display: 'Space Grotesk', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Noto Sans SC', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11161e;
+    --surface: #19212d;
+    --surface-2: #202a38;
+    --fg: #e5eaf1;
+    --fg-soft: #9aa8ba;
+    --line: #2c3747;
+    --line-strong: #46566a;
+    --accent: #6cb6e8;
+    --accent-fg: #0c1620;
+    --accent-soft: #1d3448;
+    --good: #7cc797;
+    --good-soft: #1d3327;
+    --warn: #e09a79;
+    --warn-soft: #3a2a21;
+    --danger: #e58a86;
+    --danger-soft: #3a2322;
+    --grid-line: #24303e;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .3);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11161e;
+  --surface: #19212d;
+  --surface-2: #202a38;
+  --fg: #e5eaf1;
+  --fg-soft: #9aa8ba;
+  --line: #2c3747;
+  --line-strong: #46566a;
+  --accent: #6cb6e8;
+  --accent-fg: #0c1620;
+  --accent-soft: #1d3448;
+  --good: #7cc797;
+  --good-soft: #1d3327;
+  --warn: #e09a79;
+  --warn-soft: #3a2a21;
+  --danger: #e58a86;
+  --danger-soft: #3a2322;
+  --grid-line: #24303e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .3);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+h1 { font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+h2 { font-size: 15px; font-weight: 600; }
+h3 { font-size: 13px; font-weight: 600; color: var(--fg-soft); letter-spacing: .4px; text-transform: uppercase; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.num, td.num, th.num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+
+/* ---------- 吸顶页头 ---------- */
+.topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 20;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  margin-left: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+  margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.topbar .sub { color: var(--fg-soft); font-size: 12px; }
+.topbar .spacer { flex: 1; }
+.btn {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 500;
+  transition: border-color .15s, background .15s;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--fg-soft); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+main { max-width: 1180px; margin: 0 auto; padding-block: 18px 60px; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- 错误条 ---------- */
+.banner {
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  border: 1px solid;
+  display: none;
+  gap: 10px;
+  align-items: flex-start;
+}
+.banner.show { display: flex; }
+.banner.error { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.banner .close { margin-left: auto; border: none; background: none; color: inherit; font-size: 16px; }
+
+/* ---------- 导入区 ---------- */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+  min-width: 0;
+}
+.import-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.import-row textarea {
+  width: 100%;
+  min-height: 96px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.meta-line { color: var(--fg-soft); font-size: 12.5px; display: flex; gap: 14px; flex-wrap: wrap; }
+.meta-line b { color: var(--fg); font-weight: 600; }
+label.field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-soft); }
+select, input[type="number"], input[type="text"] {
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-2);
+  padding: 5px 8px;
+}
+input[type="file"] { max-width: 220px; font-size: 12.5px; color: var(--fg-soft); }
+
+/* ---------- 指标带 ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  min-width: 0;
+}
+.stat .k { font-size: 11.5px; color: var(--fg-soft); letter-spacing: .5px; text-transform: uppercase; }
+.stat .v { font-family: var(--font-display); font-size: 24px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stat .v.good { color: var(--good); }
+.stat .v.accent { color: var(--accent); }
+.stat .hint { font-size: 11.5px; color: var(--fg-soft); }
+
+/* ---------- 双画布对照 ---------- */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.canvas-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.canvas-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.canvas-head .tag {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+  letter-spacing: .4px;
+}
+.tag.orig { background: var(--surface-2); color: var(--fg-soft); border: 1px solid var(--line); }
+.tag.opt { background: var(--accent-soft); color: var(--accent); }
+.canvas-wrap {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 10px;
+  overflow-x: auto;
+}
+canvas.sheet {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 99px;
+  padding: 3px 10px 3px 6px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.chip .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+.chip.empty .swatch { background: repeating-linear-gradient(45deg, var(--line-strong) 0 3px, transparent 3px 6px); }
+.chip.done { border-color: var(--accent); }
+.chip.current { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.chip .pos { font-family: var(--font-mono); color: var(--fg-soft); font-size: 11px; }
+.step-note { font-size: 12.5px; color: var(--fg-soft); min-height: 20px; }
+.step-note b { color: var(--fg); }
+
+/* ---------- 播放控制 ---------- */
+.player { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.player input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.player .k-label { font-family: var(--font-mono); font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+
+/* ---------- 表格 ---------- */
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 11.5px; letter-spacing: .4px; text-transform: uppercase; color: var(--fg-soft); font-weight: 600; }
+tbody tr.current { background: var(--accent-soft); }
+tbody tr:hover { background: var(--surface-2); }
+.pill { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--fg-soft); }
+.pill.empty { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+
+/* ---------- 费用表 ---------- */
+.cost-grid { border-collapse: collapse; margin-top: 10px; }
+.cost-grid th, .cost-grid td { text-align: center; }
+.cost-grid input { width: 76px; text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.cost-grid input.invalid { border-color: var(--danger); background: var(--danger-soft); }
+.cost-grid .axis { font-size: 11.5px; color: var(--fg-soft); font-weight: 600; }
+.cost-grid .rowhead { text-align: right; font-family: var(--font-mono); font-weight: 600; }
+
+/* ---------- 约束 ---------- */
+.constraint-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.constraint-lists ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.constraint-lists li { font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.arrow { font-family: var(--font-mono); color: var(--fg-soft); }
+.arrow.hard { color: var(--danger); font-weight: 700; }
+
+/* ---------- 导出 ---------- */
+.export-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.export-box {
+  width: 100%; min-height: 120px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface-2); padding: 8px 10px;
+  font-family: var(--font-mono); font-size: 12px;
+}
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: var(--fg); color: var(--bg);
+  padding: 8px 16px; border-radius: 99px; font-size: 13px;
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+  z-index: 50;
+}
+.toast.show { opacity: .94; }
+
+.section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
+.section-head h2 { white-space: nowrap; }
+.section-head .spacer { flex: 1; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+@media (max-width: 860px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare, .two-col, .constraint-lists { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="topbar">
+  <div>
+    <h1>展签绘制排序核对</h1>
+    <div class="sub">正面积相交保序 · 贴边可换 · 空遮罩照计费 · 自实现位掩码 DP 求最小换材费用</div>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn" id="btn-sample" type="button">载入示例</button>
+  <button class="btn ghost" id="btn-theme" type="button" title="切换明暗主题">◐ 主题</button>
+</div>
+
+<main>
+  <div class="banner error" id="banner" role="alert">
+    <span id="banner-text"></span>
+    <button class="close" id="banner-close" type="button" aria-label="关闭">×</button>
+  </div>
+
+  <!-- 导入 -->
+  <section class="panel">
+    <div class="section-head">
+      <h2>实例导入</h2>
+      <span class="spacer"></span>
+      <span class="meta-line" id="import-meta"></span>
+    </div>
+    <div class="import-row" style="margin-top:8px">
+      <label class="field">JSON 文件
+        <input type="file" id="file-input" accept=".json,application/json">
+      </label>
+      <button class="btn" id="btn-toggle-paste" type="button">粘贴 JSON</button>
+    </div>
+    <div id="paste-wrap" hidden>
+      <textarea id="paste-area" spellcheck="false" placeholder='{"canvas":[12,6],"materials":[...],"initial":"A","cost":[[...]],"draws":[...]}'></textarea>
+      <div class="import-row" style="margin-top:8px">
+        <button class="btn primary" id="btn-apply-paste" type="button">应用粘贴内容</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 指标 -->
+  <section class="stats">
+    <div class="stat"><div class="k">原序总费用</div><div class="v" id="stat-orig">–</div><div class="hint" id="stat-orig-hint"></div></div>
+    <div class="stat"><div class="k">优化总费用</div><div class="v accent" id="stat-opt">–</div><div class="hint" id="stat-opt-hint"></div></div>
+    <div class="stat"><div class="k">节省</div><div class="v good" id="stat-save">–</div><div class="hint">同费取编号数值字典序最小</div></div>
+    <div class="stat"><div class="k">求解规模</div><div class="v" id="stat-scale" style="font-size:18px">–</div><div class="hint" id="stat-time"></div></div>
+  </section>
+
+  <!-- 双画布 -->
+  <section class="compare">
+    <div class="panel canvas-card">
+      <div class="canvas-head">
+        <h2>重排前 · 原始输入次序</h2>
+        <span class="tag orig">ORIGINAL</span>
+      </div>
+      <div class="canvas-wrap"><canvas class="sheet" id="canvas-orig"></canvas></div>
+      <div class="chips" id="chips-orig"></div>
+      <div class="step-note" id="note-orig"></div>
+    </div>
+    <div class="panel canvas-card">
+      <div class="canvas-head">
+        <h2>重排后 · 最优次序</h2>
+        <span class="tag opt">OPTIMIZED</span>
+      </div>
+      <div class="canvas-wrap"><canvas class="sheet" id="canvas-opt"></canvas></div>
+      <div class="chips" id="chips-opt"></div>
+      <div class="step-note" id="note-opt"></div>
+    </div>
+  </section>
+
+  <!-- 播放 -->
+  <section class="panel player">
+    <button class="btn primary" id="btn-play" type="button">▶ 播放</button>
+    <button class="btn" id="btn-step-back" type="button">‹ 一步</button>
+    <button class="btn" id="btn-step-fwd" type="button">一步 ›</button>
+    <button class="btn ghost" id="btn-reset" type="button">回到起点</button>
+    <input type="range" id="step-slider" min="0" max="0" value="0">
+    <span class="k-label" id="k-label">0 / 0</span>
+  </section>
+
+  <!-- 逐步费用 -->
+  <section class="panel">
+    <div class="section-head">
+      <h2>逐步费用对照</h2>
+      <span class="spacer"></span>
+      <span class="meta-line">费用按“行材质 → 列材质”收取，从初始材质起算，结束不换回</span>
+    </div>
+    <div class="two-col" style="margin-top:8px">
+      <div class="table-scroll">
+        <h3>原始次序</h3>
+        <table id="table-orig"><thead><tr>
+          <th>#</th><th>绘制</th><th>材质</th><th>切换</th><th class="num">本步</th><th class="num">累计</th><th></th>
+        </tr></thead><tbody></tbody></table>
+      </div>
+      <div class="table-scroll">
+        <h3>最优次序</h3>
+        <table id="table-opt"><thead><tr>
+          <th>#</th><th>绘制</th><th>材质</th><th>切换</th><th class="num">本步</th><th class="num">累计</th><th></th>
+        </tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 约束 -->
+  <section class="panel">
+    <div class="section-head"><h2>覆盖关系与次序约束</h2></div>
+    <div class="constraint-lists" style="margin-top:8px">
+      <div>
+        <h3>正面积相交 · 必须保持输入先后</h3>
+        <ul id="list-hard"></ul>
+      </div>
+      <div>
+        <h3>仅贴边 · 允许换序</h3>
+        <ul id="list-touch"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 费用表 -->
+  <section class="panel">
+    <div class="section-head">
+      <h2>换材费用表（可编辑）</h2>
+      <span class="spacer"></span>
+      <label class="field">初始材质
+        <select id="initial-select"></select>
+      </label>
+    </div>
+    <p class="meta-line" style="margin-top:6px">单元格为从“行材质”换到“列材质”的费用，仅接受非负数；修改后自动重新求解。</p>
+    <div class="table-scroll">
+      <table class="cost-grid" id="cost-grid"></table>
+    </div>
+  </section>
+
+  <!-- 导出 -->
+  <section class="panel">
+    <div class="section-head">
+      <h2>导出次序与逐步费用</h2>
+      <span class="spacer"></span>
+      <span class="meta-line">沙箱内下载可能被拦截，请用复制按钮取走内容</span>
+    </div>
+    <div class="export-row" style="margin-top:8px">
+      <button class="btn" id="btn-copy-json" type="button">复制 JSON</button>
+      <button class="btn" id="btn-copy-csv" type="button">复制 CSV</button>
+      <button class="btn ghost" id="btn-download" type="button">尝试下载 JSON 文件</button>
+    </div>
+    <textarea class="export-box" id="export-box" readonly spellcheck="false"></textarea>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/*__SOLVER__*/
+</script>
+<script>
+(function () {
+  'use strict';
+  const D = window.DrawReorder;
+  const STORAGE_KEY = 'draw-reorder-state-v1';
+  const SAMPLE = {"format":"canvas为画布宽高。rects元素为整数半开矩形[x0,y0,x1,y1]，在画布范围内。materials定义费用矩阵行列顺序，从行材质换到列材质，费用为非负整数。每条draw以不透明颜色覆盖并集。","canvas":[12,6],"materials":["A","B","C"],"initial":"A","cost":[[0,7,2],[4,0,5],[3,1,0]],"draws":[{"id":4,"material":"B","color":"#8aaf9d","rects":[[0,0,7,4]]},{"id":2,"material":"A","color":"#b6a468","rects":[[5,2,9,6]]},{"id":1,"material":"C","color":"#ae786a","rects":[[9,0,12,2]]},{"id":7,"material":"B","color":"#6d90b8","rects":[[0,4,4,6]]}]};
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    banner: $('banner'), bannerText: $('banner-text'), bannerClose: $('banner-close'),
+    fileInput: $('file-input'), pasteWrap: $('paste-wrap'), pasteArea: $('paste-area'),
+    btnTogglePaste: $('btn-toggle-paste'), btnApplyPaste: $('btn-apply-paste'), btnSample: $('btn-sample'),
+    btnTheme: $('btn-theme'), importMeta: $('import-meta'),
+    statOrig: $('stat-orig'), statOpt: $('stat-opt'), statSave: $('stat-save'),
+    statOrigHint: $('stat-orig-hint'), statOptHint: $('stat-opt-hint'),
+    statScale: $('stat-scale'), statTime: $('stat-time'),
+    canvasOrig: $('canvas-orig'), canvasOpt: $('canvas-opt'),
+    chipsOrig: $('chips-orig'), chipsOpt: $('chips-opt'),
+    noteOrig: $('note-orig'), noteOpt: $('note-opt'),
+    btnPlay: $('btn-play'), btnStepBack: $('btn-step-back'), btnStepFwd: $('btn-step-fwd'),
+    btnReset: $('btn-reset'), slider: $('step-slider'), kLabel: $('k-label'),
+    tableOrig: $('table-orig').querySelector('tbody'),
+    tableOpt: $('table-opt').querySelector('tbody'),
+    listHard: $('list-hard'), listTouch: $('list-touch'),
+    costGrid: $('cost-grid'), initialSelect: $('initial-select'),
+    btnCopyJson: $('btn-copy-json'), btnCopyCsv: $('btn-copy-csv'), btnDownload: $('btn-download'),
+    exportBox: $('export-box'), toast: $('toast'),
+  };
+
+  let raw = null;        // 最近一次成功导入的原始 JSON（导出用）
+  let inst = null;       // 规范化实例
+  let solution = null;   // solve() 结果
+  let origSim = null;    // 原始次序模拟
+  let stepK = 0;         // 当前已执行步数（两块画布同步）
+  let playTimer = null;
+  let solveTimer = null;
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- 主题 ---------- */
+  function applyTheme(t) {
+    if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    else if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    try { localStorage.setItem('draw-reorder-theme', t); } catch (e) {}
+    if (inst) renderCanvases();
+  }
+  els.btnTheme.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') ||
+      ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  });
+
+  /* ---------- 提示与错误 ---------- */
+  let toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove('show'), 1800);
+  }
+  function showError(msg) {
+    els.bannerText.textContent = msg;
+    els.banner.classList.add('show');
+  }
+  function clearError() { els.banner.classList.remove('show'); }
+  els.bannerClose.addEventListener('click', clearError);
+
+  /* ---------- 导入 ---------- */
+  function loadJsonText(text, source) {
+    let parsed;
+    try { parsed = JSON.parse(text); }
+    catch (e) { showError(`${source}不是合法 JSON：${e.message}`); return; }
+    const r = D.normalizeInstance(parsed);
+    if (!r.ok) { showError(`${source}校验失败：${r.error}`); return; }
+    clearError();
+    raw = parsed;
+    inst = r.instance;
+    stepK = 0;
+    stopPlay();
+    persist();
+    recompute(true);
+  }
+
+  els.btnSample.addEventListener('click', () => loadJsonText(JSON.stringify(SAMPLE), '示例数据'));
+  els.btnTogglePaste.addEventListener('click', () => { els.pasteWrap.hidden = !els.pasteWrap.hidden; });
+  els.btnApplyPaste.addEventListener('click', () => {
+    const t = els.pasteArea.value.trim();
+    if (!t) { showError('粘贴区为空'); return; }
+    loadJsonText(t, '粘贴的 JSON');
+  });
+  els.fileInput.addEventListener('change', ev => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => loadJsonText(String(reader.result), `文件 ${f.name}`);
+    reader.onerror = () => showError(`读取文件失败：${reader.error}`);
+    reader.readAsText(f);
+  });
+
+  /* ---------- 持久化（仅本浏览器的便利记忆） ---------- */
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        raw,
+        cost: inst ? Array.from(inst.cost) : null,
+        initial: inst ? inst.initial : null,
+      }));
+    } catch (e) {}
+  }
+
+  /* ---------- 重新求解 ---------- */
+  function recompute(resetSlider) {
+    if (!inst) return;
+    solution = D.solve(inst);
+    origSim = D.simulate(inst.draws.map((_, i) => i), inst);
+    const n = inst.draws.length;
+    if (resetSlider) {
+      stepK = 0;
+      els.slider.max = String(n);
+    }
+    stepK = Math.min(stepK, n);
+    els.slider.value = String(stepK);
+    renderAll();
+    persist();
+  }
+  function scheduleRecompute() {
+    clearTimeout(solveTimer);
+    solveTimer = setTimeout(() => recompute(false), 180);
+  }
+
+  /* ---------- 画布 ---------- */
+  const CELL = 40;
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function renderSheet(canvas, order, k) {
+    const W = inst.width, H = inst.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W * CELL * dpr;
+    canvas.height = H * CELL * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W * CELL, H * CELL);
+    ctx.fillStyle = cssVar('--surface');
+    ctx.fillRect(0, 0, W * CELL, H * CELL);
+
+    // 先铺方格纸网格：之后的不透明填充会自然盖住区域内的格线
+    ctx.strokeStyle = cssVar('--grid-line');
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x++) { ctx.moveTo(x * CELL + .5, 0); ctx.lineTo(x * CELL + .5, H * CELL); }
+    for (let y = 0; y <= H; y++) { ctx.moveTo(0, y * CELL + .5); ctx.lineTo(W * CELL, y * CELL + .5); }
+    ctx.stroke();
+
+    // 依次不透明覆盖前 k 个绘制（同一次绘制的多块遮罩同色）
+    for (let p = 0; p < k; p++) {
+      const draw = inst.draws[order[p]];
+      ctx.fillStyle = draw.color;
+      for (const [x0, y0, x1, y1] of draw.rects) {
+        ctx.fillRect(x0 * CELL, y0 * CELL, (x1 - x0) * CELL, (y1 - y0) * CELL);
+      }
+    }
+
+    // 已执行绘制的遮罩描淡边，便于分辨同一次绘制的多块矩形
+    ctx.strokeStyle = cssVar('--line-strong');
+    ctx.lineWidth = 1;
+    for (let p = 0; p < k; p++) {
+      for (const [x0, y0, x1, y1] of inst.draws[order[p]].rects) {
+        if (x1 > x0 && y1 > y0) {
+          ctx.strokeRect(x0 * CELL + .5, y0 * CELL + .5,
+            (x1 - x0) * CELL - 1, (y1 - y0) * CELL - 1);
+        }
+      }
+    }
+
+    // 当前步：青色加粗描边 + id 标签
+    if (k > 0 && k <= order.length) {
+      const cur = inst.draws[order[k - 1]];
+      ctx.strokeStyle = cssVar('--accent');
+      ctx.lineWidth = 2.5;
+      for (const [x0, y0, x1, y1] of cur.rects) {
+        ctx.strokeRect(x0 * CELL + 1.5, y0 * CELL + 1.5,
+          Math.max(1, (x1 - x0) * CELL - 3), Math.max(1, (y1 - y0) * CELL - 3));
+      }
+      const first = cur.rects[0];
+      if (first) {
+        const label = 'id ' + cur.id;
+        ctx.font = '600 13px ' + getComputedStyle(document.body).fontFamily;
+        const tw = ctx.measureText(label).width + 10;
+        const lx = Math.min(first[0] * CELL + 4, W * CELL - tw - 2);
+        const ly = Math.max(first[1] * CELL + 4, 2);
+        ctx.fillStyle = cssVar('--accent');
+        ctx.fillRect(lx, ly, tw, 19);
+        ctx.fillStyle = cssVar('--accent-fg');
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, lx + 5, ly + 10);
+      }
+    }
+  }
+
+  function renderCanvases() {
+    if (!inst) return;
+    renderSheet(els.canvasOrig, inst.draws.map((_, i) => i), stepK);
+    renderSheet(els.canvasOpt, solution.order, stepK);
+  }
+
+  /* ---------- 次序 chip ---------- */
+  function renderChips(container, order, sim) {
+    container.innerHTML = '';
+    order.forEach((idx, p) => {
+      const d = inst.draws[idx];
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (d.rects.length === 0 ? ' empty' : '') +
+        (p < stepK ? ' done' : '') + (p === stepK - 1 ? ' current' : '');
+      chip.title = `第 ${p + 1} 个执行 · 绘制 id ${d.id} · 材质 ${inst.materials[d.matIdx]}` +
+        (d.rects.length === 0 ? ' · 空遮罩（仍计费）' : '');
+      chip.innerHTML =
+        `<span class="swatch" style="background:${d.rects.length ? d.color : 'transparent'}"></span>` +
+        `<span class="pos">#${p + 1}</span> id ${d.id}` +
+        `<span class="pos">${inst.materials[d.matIdx]}</span>`;
+      container.appendChild(chip);
+    });
+  }
+
+  function stepNote(sim, order, label) {
+    if (stepK === 0) return `起点：画布为空白，当前材质为 <b>${inst.materials[inst.initial]}</b>，尚未产生费用。`;
+    const s = sim.steps[stepK - 1];
+    const tail = s.empty ? '（<b>空遮罩</b>，画面无变化但换材照常计费）' : '';
+    return `${label}第 ${stepK} 步执行绘制 <b>id ${s.id}</b>：${s.from} → ${s.to}，` +
+      `本步 ${fmt(s.stepCost)}，累计 <b>${fmt(s.cumCost)}</b>${tail}`;
+  }
+
+  /* ---------- 表格 ---------- */
+  function fmt(v) {
+    return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+  }
+  function renderTable(tbody, sim) {
+    tbody.innerHTML = '';
+    sim.steps.forEach((s, i) => {
+      const tr = document.createElement('tr');
+      if (i === stepK - 1) tr.className = 'current';
+      tr.innerHTML =
+        `<td class="num">${i + 1}</td>` +
+        `<td class="num">id ${s.id}</td>` +
+        `<td>${s.to}</td>` +
+        `<td class="num">${s.from} → ${s.to}</td>` +
+        `<td class="num">${fmt(s.stepCost)}</td>` +
+        `<td class="num">${fmt(s.cumCost)}</td>` +
+        `<td>${s.empty ? '<span class="pill empty">空遮罩</span>' : ''}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  /* ---------- 约束 ---------- */
+  function renderConstraints() {
+    els.listHard.innerHTML = '';
+    if (!solution.hardConstraints.length) {
+      els.listHard.innerHTML = '<li><span class="pill">无</span> 所有绘制之间都没有正面积相交</li>';
+    }
+    solution.hardConstraints.forEach(c => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="pill">相交</span> 绘制 <b>id ${c.fromId}</b>
+        <span class="arrow hard">→</span> 绘制 <b>id ${c.toId}</b>
+        <span class="meta-line">前者必须先执行</span>`;
+      els.listHard.appendChild(li);
+    });
+    els.listTouch.innerHTML = '';
+    if (!solution.touchPairs.length) {
+      els.listTouch.innerHTML = '<li><span class="pill">无</span> 不存在仅贴边的绘制对</li>';
+    }
+    solution.touchPairs.forEach(([a, b]) => {
+      const li = document.createElement('li');
+      const da = inst.draws[a], db = inst.draws[b];
+      li.innerHTML = `<span class="pill">贴边</span> 绘制 <b>id ${da.id}</b>
+        <span class="arrow">↔</span> 绘制 <b>id ${db.id}</b>
+        <span class="meta-line">零面积接触，先后可自由交换</span>`;
+      els.listTouch.appendChild(li);
+    });
+  }
+
+  /* ---------- 费用表 ---------- */
+  function renderCostGrid() {
+    const m = inst.materials.length;
+    els.costGrid.innerHTML = '';
+    const thead = document.createElement('tr');
+    thead.innerHTML = '<th class="axis">行 → 列</th>' +
+      inst.materials.map(x => `<th class="axis">${x}</th>`).join('');
+    els.costGrid.appendChild(thead);
+    for (let i = 0; i < m; i++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<th class="rowhead">${inst.materials[i]}</th>`;
+      for (let j = 0; j < m; j++) {
+        const td = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.step = 'any';
+        input.value = fmt(inst.cost[i * m + j]);
+        input.setAttribute('aria-label', `从 ${inst.materials[i]} 换到 ${inst.materials[j]} 的费用`);
+        input.addEventListener('input', () => {
+          const v = parseFloat(input.value);
+          if (!Number.isFinite(v) || v < 0) {
+            input.classList.add('invalid');
+            return;
+          }
+          input.classList.remove('invalid');
+          inst.cost[i * m + j] = v;
+          scheduleRecompute();
+        });
+        td.appendChild(input);
+        tr.appendChild(td);
+      }
+      els.costGrid.appendChild(tr);
+    }
+
+    els.initialSelect.innerHTML = '';
+    inst.materials.forEach((name, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = name;
+      if (i === inst.initial) opt.selected = true;
+      els.initialSelect.appendChild(opt);
+    });
+  }
+  els.initialSelect.addEventListener('change', () => {
+    inst.initial = parseInt(els.initialSelect.value, 10);
+    recompute(false);
+  });
+
+  /* ---------- 指标与元信息 ---------- */
+  function renderStats() {
+    els.statOrig.textContent = fmt(origSim.total);
+    els.statOpt.textContent = fmt(solution.total);
+    const saved = origSim.total - solution.total;
+    els.statSave.textContent = fmt(saved);
+    els.statOrigHint.textContent = '输入次序逐笔模拟';
+    els.statOptHint.textContent = '次序：' + solution.orderIds.join(' → ');
+    els.statScale.textContent = `${inst.draws.length} 笔 / ${countRects()} 矩形`;
+    els.statTime.textContent = `DP 状态 ${solution.stateCount.toLocaleString()} · ${solution.elapsedMs.toFixed(1)} ms`;
+    els.importMeta.innerHTML =
+      `画布 <b>${inst.width}×${inst.height}</b> · 材质 <b>${inst.materials.join('、')}</b> · 初始 <b>${inst.materials[inst.initial]}</b>`;
+  }
+  function countRects() { return inst.draws.reduce((s, d) => s + d.rects.length, 0); }
+
+  /* ---------- 播放 ---------- */
+  function stopPlay() {
+    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    els.btnPlay.textContent = '▶ 播放';
+  }
+  function setStep(k) {
+    stepK = Math.max(0, Math.min(inst.draws.length, k));
+    els.slider.value = String(stepK);
+    renderDynamic();
+  }
+  els.btnPlay.addEventListener('click', () => {
+    if (playTimer) { stopPlay(); return; }
+    if (stepK >= inst.draws.length) stepK = 0;
+    els.btnPlay.textContent = '⏸ 暂停';
+    if (reduceMotion) { setStep(inst.draws.length); stopPlay(); return; }
+    playTimer = setInterval(() => {
+      if (stepK >= inst.draws.length) { stopPlay(); return; }
+      setStep(stepK + 1);
+    }, 750);
+  });
+  els.btnStepFwd.addEventListener('click', () => { stopPlay(); setStep(stepK + 1); });
+  els.btnStepBack.addEventListener('click', () => { stopPlay(); setStep(stepK - 1); });
+  els.btnReset.addEventListener('click', () => { stopPlay(); setStep(0); });
+  els.slider.addEventListener('input', () => { stopPlay(); setStep(parseInt(els.slider.value, 10)); });
+
+  /* ---------- 导出 ---------- */
+  function buildExportJson() {
+    return {
+      canvas: inst.width + '×' + inst.height,
+      materials: inst.materials,
+      initialMaterial: inst.materials[inst.initial],
+      costMatrix: inst.materials.map((_, i) =>
+        inst.materials.map((_, j) => inst.cost[i * inst.materials.length + j])),
+      originalOrder: {
+        drawIds: origSim.steps.map(s => s.id),
+        totalCost: origSim.total,
+        steps: origSim.steps.map((s, i) => stepOut(s, i)),
+      },
+      optimizedOrder: {
+        drawIds: solution.orderIds,
+        totalCost: solution.total,
+        steps: solution.steps.map((s, i) => stepOut(s, i)),
+      },
+      hardConstraints: solution.hardConstraints.map(c => ({ from: c.fromId, to: c.toId })),
+      touchPairs: solution.touchPairs.map(([a, b]) => [inst.draws[a].id, inst.draws[b].id]),
+    };
+  }
+  function stepOut(s, i) {
+    return { position: i + 1, drawId: s.id, from: s.from, to: s.to,
+      stepCost: s.stepCost, cumulativeCost: s.cumCost, emptyMask: s.empty };
+  }
+  function buildCsv() {
+    const head = ['order', 'position', 'drawId', 'fromMaterial', 'toMaterial', 'stepCost', 'cumulativeCost', 'emptyMask'];
+    const rows = [];
+    const push = (tag, sim) => sim.steps.forEach((s, i) => {
+      rows.push([tag, i + 1, s.id, s.from, s.to, fmt(s.stepCost), fmt(s.cumCost), s.empty ? 'true' : 'false']);
+    });
+    push('original', origSim);
+    push('optimized', solution);
+    return [head.join(','), ...rows.map(r => r.join(','))].join('\n');
+  }
+  function copyText(text, label) {
+    const done = () => toast(`${label}已复制到剪贴板`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackSelect(text, label));
+    } else fallbackSelect(text, label);
+  }
+  function fallbackSelect(text, label) {
+    els.exportBox.value = text;
+    els.exportBox.focus();
+    els.exportBox.select();
+    try { document.execCommand('copy'); toast(`${label}已复制（兼容模式）`); }
+    catch (e) { toast('复制失败，请手动选择文本框内容'); }
+  }
+  els.btnCopyJson.addEventListener('click', () => copyText(els.exportBox.value, 'JSON'));
+  els.btnCopyCsv.addEventListener('click', () => copyText(buildCsv(), 'CSV'));
+  els.btnDownload.addEventListener('click', () => {
+    const blob = new Blob([els.exportBox.value], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'draw-reorder-result.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  function renderExport() {
+    els.exportBox.value = JSON.stringify(buildExportJson(), null, 2);
+  }
+
+  /* ---------- 总渲染 ---------- */
+  function renderDynamic() {
+    els.kLabel.textContent = `${stepK} / ${inst.draws.length}`;
+    renderCanvases();
+    renderChips(els.chipsOrig, inst.draws.map((_, i) => i), origSim);
+    renderChips(els.chipsOpt, solution.order, solution);
+    els.noteOrig.innerHTML = stepNote(origSim, null, '原始次序');
+    els.noteOpt.innerHTML = stepNote(solution, null, '最优次序');
+    renderTable(els.tableOrig, origSim);
+    renderTable(els.tableOpt, solution);
+  }
+  function renderAll() {
+    renderStats();
+    renderConstraints();
+    renderCostGrid();
+    renderExport();
+    renderDynamic();
+  }
+
+  /* ---------- 启动 ---------- */
+  try {
+    const savedTheme = localStorage.getItem('draw-reorder-theme');
+    if (savedTheme) applyTheme(savedTheme);
+  } catch (e) {}
+
+  let booted = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && saved.raw) {
+      const r = D.normalizeInstance(saved.raw);
+      if (r.ok) {
+        raw = saved.raw;
+        inst = r.instance;
+        if (Array.isArray(saved.cost) && saved.cost.length === inst.cost.length) {
+          inst.cost.set(saved.cost.map(v => Number.isFinite(v) && v >= 0 ? v : 0));
+        }
+        if (Number.isInteger(saved.initial) && saved.initial >= 0 && saved.initial < inst.materials.length) {
+          inst.initial = saved.initial;
+        }
+        recompute(true);
+        booted = true;
+      }
+    }
+  } catch (e) {}
+  if (!booted) loadJsonText(JSON.stringify(SAMPLE), '示例数据');
+})();
+</script>
