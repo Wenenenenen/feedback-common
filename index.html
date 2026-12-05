@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>耳返混音台 · Mix-Minus Return Desk</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12h2l2.5-7 4 14L14.5 12H21"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>耳返混音台 <span class="brand-en">MIX-MINUS RETURN DESK</span></h1>
+        <p class="tagline">整数延时取样 · Q8 增益渐变 · 按源排除全部同源发送 —— 嘉宾不会在耳返里听到自己</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="caseBadge" class="case-badge" title="当前载入的案例">内置案例</span>
+      <button type="button" id="btnImportZip" class="btn" aria-label="导入 return-mix-cases 格式的 ZIP 包">导入案例 ZIP</button>
+      <button type="button" id="btnImportFiles" class="btn" aria-label="导入 case.json 与 WAV 文件">导入 JSON+WAV</button>
+      <button type="button" id="btnSelfCheck" class="btn btn-accent">口径自检</button>
+      <input type="file" id="zipInput" accept=".zip,application/zip" hidden>
+      <input type="file" id="filesInput" accept=".json,.wav,audio/wav,audio/x-wav" multiple hidden>
+    </div>
+  </header>
+
+  <div id="errorBanner" class="banner banner-error" role="alert" hidden>
+    <span id="errorText"></span>
+    <button type="button" id="errorClose" class="banner-close" aria-label="关闭错误提示">×</button>
+  </div>
+
+  <section id="selfCheckPanel" class="selfcheck" aria-live="polite" hidden>
+    <div class="selfcheck-head">
+      <strong>口径自检结果</strong>
+      <span id="selfCheckStatus" class="selfcheck-status"></span>
+      <button type="button" id="selfCheckClose" class="banner-close" aria-label="关闭自检面板">×</button>
+    </div>
+    <ul id="selfCheckList" class="selfcheck-list"></ul>
+  </section>
+
+  <main class="layout">
+    <!-- ================= 左列：耳返 / 路由 / 改动 ================= -->
+    <aside class="col-side">
+      <section class="panel">
+        <h2 class="panel-title">① 选择耳返</h2>
+        <div id="returnTabs" class="return-tabs" role="tablist" aria-label="耳返列表"></div>
+        <div id="returnInfo" class="return-info"></div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">② 路由与发送</h2>
+        <div id="routeList" class="route-list"></div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">③ 增益改动（文件顺序）</h2>
+        <div class="table-wrap events-wrap">
+          <table class="data-table" id="eventsTable">
+            <thead>
+              <tr><th>#</th><th>帧</th><th>发送</th><th>目标</th><th>长度</th><th>生效</th></tr>
+            </thead>
+            <tbody id="eventsBody"></tbody>
+          </table>
+        </div>
+        <p id="eventsNote" class="panel-note"></p>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">本帧各耳返输出</h2>
+        <div id="returnStrip" class="return-strip"></div>
+      </section>
+
+      <section class="panel rules-panel">
+        <h2 class="panel-title">包内约定（rules.txt 摘要）</h2>
+        <div id="rulesText" class="rules-text"></div>
+      </section>
+    </aside>
+
+    <!-- ================= 中列： transport / 波形 / 导出 / 曲线 / 审计 ================= -->
+    <section class="col-main">
+      <section class="panel transport-panel">
+        <div class="transport">
+          <button type="button" id="btnPlay" class="btn btn-play" aria-label="播放或暂停（空格）" title="播放 / 暂停（空格）">
+            <span class="icon-play" aria-hidden="true">▶</span><span class="btn-play-label">播放</span>
+          </button>
+          <button type="button" id="btnStop" class="btn" aria-label="停止并回到第 0 帧" title="停止">■</button>
+          <div class="frame-control">
+            <label class="frame-field" for="frameInput">帧
+              <input id="frameInput" type="number" min="0" step="1" inputmode="numeric" aria-label="查询帧号">
+            </label>
+            <input id="frameSlider" class="frame-slider" type="range" min="0" max="95999" step="1" value="0" aria-label="帧定位滑杆">
+            <span id="frameTimecode" class="timecode">00:00.000</span>
+          </div>
+          <span id="playState" class="play-state" aria-live="polite">就绪</span>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="waveCanvas" class="wave-canvas" aria-label="所选耳返整段波形，点击定位，拖动框选区间"></canvas>
+        </div>
+        <p class="canvas-hint">单击波形定位查询帧；在波形上按住拖动可框选导出区间；虚线为当前播放头。</p>
+      </section>
+
+      <section class="panel export-panel">
+        <h2 class="panel-title">④ 试听 / 导出区间 <span class="title-note">半开 [起帧, 止帧)，左闭右开</span></h2>
+        <div class="range-row">
+          <label class="range-field" for="rangeStart">起帧
+            <input id="rangeStart" type="number" min="0" step="1" value="0" inputmode="numeric">
+          </label>
+          <span class="range-arrow" aria-hidden="true">→</span>
+          <label class="range-field" for="rangeEnd">止帧
+            <input id="rangeEnd" type="number" min="1" step="1" value="96000" inputmode="numeric">
+          </label>
+          <span id="rangeDuration" class="range-duration"></span>
+          <span class="range-spacer"></span>
+          <button type="button" id="btnAuditionRange" class="btn">试听选区</button>
+          <button type="button" id="btnExportWav" class="btn btn-primary">导出 WAV</button>
+        </div>
+        <div id="exportStatus" class="export-status" aria-live="polite">导出为 48kHz 单声道 PCM16 WAV；区间渲染与整段渲染后裁切逐位相同。</div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">⑤ 各路发送增益曲线 <span class="title-note">Q8 整数，256 = 原音量；纵轴固定 ±512</span></h2>
+        <div class="canvas-wrap gain-wrap">
+          <canvas id="gainCanvas" class="gain-canvas" aria-label="各发送随帧变化的 Q8 增益曲线，点击定位帧"></canvas>
+        </div>
+        <div id="gainLegend" class="gain-legend"></div>
+      </section>
+
+      <section class="panel audit-panel">
+        <h2 class="panel-title">⑥ 任意帧审计 <span id="auditFrameTitle" class="title-note"></span></h2>
+        <div class="audit-grid">
+          <div class="audit-block">
+            <h3>源轨取样（n − delay，轨外补 0）</h3>
+            <div class="table-wrap">
+              <table class="data-table audit-table" id="sourceAuditTable">
+                <thead><tr><th>源</th><th>delay</th><th>取样帧</th><th>PCM16</th><th>状态</th></tr></thead>
+                <tbody id="sourceAuditBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="audit-block">
+            <h3>发送：增益 × 源样本（整数乘积）</h3>
+            <div class="table-wrap">
+              <table class="data-table audit-table" id="sendAuditTable">
+                <thead><tr><th>发送</th><th>源</th><th>Q8增益</th><th>倍率</th><th>取样帧</th><th>源样本</th><th>乘积</th></tr></thead>
+                <tbody id="sendAuditBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <h3 class="return-audit-title" id="returnAuditTitle">返送汇总</h3>
+        <div id="returnAudit" class="return-audit"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="statusBar" class="status-main" role="status">正在加载内置案例…</span>
+    <span id="statusRight" class="status-right"></span>
+  </footer>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-card">
+      <strong>释放以导入案例</strong>
+      <span>支持 return-mix-cases ZIP，或同时选择 case.json 与各 WAV</span>
+    </div>
+  </div>
+
+  <script src="js/mixer.js"></script>
+  <script src="js/case-data.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
