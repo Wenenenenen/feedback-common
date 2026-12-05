@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>节庆巡游错峰排练 · 通道拱门类调度台</title>
+  <meta name="description" content="导入 parade-slots.json，为最多 12 支巡游队在单队通行拱门通道上求加权延迟最优的错峰排练方案，手绘回溯求解器，支持候选禁用/恢复、通道占用图与方案导出。" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script>
+    // 尽早确定主题，避免明暗闪烁
+    (function () {
+      try {
+        var saved = localStorage.getItem('parade-stagger-theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+      } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    })();
+  </script>
+</head>
+<body>
+
+  <header class="topbar">
+    <svg class="brand-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="brandGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#f59e0b" />
+          <stop offset="1" stop-color="#dc3c3d" />
+        </linearGradient>
+      </defs>
+      <path d="M24 5v9" stroke="#b45309" stroke-width="2.4" stroke-linecap="round" />
+      <path d="M24 6.5 33 9.4 24 12.3Z" fill="#dc3c3d" />
+      <path d="M9 42V23a15 15 0 0 1 30 0v19" stroke="url(#brandGrad)" stroke-width="4.6" stroke-linecap="round" />
+      <path d="M17.5 42V25a6.5 6.5 0 0 1 13 0v17" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" opacity="0.35" />
+      <path d="M5 42h38" stroke="url(#brandGrad)" stroke-width="4.6" stroke-linecap="round" />
+    </svg>
+    <div class="brand-text">
+      <h1>节庆巡游 · 错峰排练调度台</h1>
+      <p>队伍依次穿过单队通行的拱门通道 —— 给头队挑最早时段，后队可能就进不了场；用加权最优延迟把各队错开。</p>
+    </div>
+    <span class="source-badge" title="当前数据来源">
+      <span class="source-dot" id="source-dot"></span>
+      数据 <code id="source-label">samples/parade-slots.json</code>
+    </span>
+    <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="4.2" />
+        <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4 19 19M19 5l-1.6 1.6M6.6 17.4 5 19" />
+      </svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />
+      </svg>
+    </button>
+  </header>
+
+  <main class="container">
+
+    <!-- 工具栏 -->
+    <div class="card toolbar" role="toolbar" aria-label="数据与求解操作">
+      <div class="toolbar-group">
+        <button class="btn" id="btn-import" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8" /><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+          导入 JSON
+        </button>
+        <input type="file" id="file-input" accept=".json,application/json" hidden />
+        <button class="btn btn--ghost" id="btn-reload-sample" type="button" title="重新读取 samples/parade-slots.json">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+          重载样例
+        </button>
+      </div>
+
+      <div class="toolbar-group">
+        <button class="btn btn--ghost" id="btn-reset-candidates" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+          恢复全部候选
+        </button>
+      </div>
+
+      <div class="toolbar-spacer"></div>
+
+      <div class="toolbar-group">
+        <button class="btn" id="btn-copy-json" type="button" title="复制当前结果 JSON">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+          复制 JSON
+        </button>
+        <button class="btn" id="btn-export-md" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg>
+          导出报告
+        </button>
+        <button class="btn" id="btn-export-json" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4" /><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" /></svg>
+          导出方案 JSON
+        </button>
+        <button class="btn btn--primary" id="btn-solve" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v4M3 5h4M6 17v4m-2-2h4" /><path d="m13 3 2.2 5.8L21 11l-5.8 2.2L13 19l-2.2-5.8L5 11l5.8-2.2Z" /></svg>
+          <svg class="btn-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></svg>
+          <span class="btn-label">重新求解</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 导入 / 校验错误 -->
+    <div class="alert-box" id="alert-box" role="alert">
+      <h3 id="alert-title">数据无法导入</h3>
+      <ul id="alert-list"></ul>
+    </div>
+
+    <!-- 求解状态 -->
+    <div class="status-banner" id="status-banner" aria-live="polite">
+      <span class="status-icon" id="status-icon"></span>
+      <div>
+        <div class="status-title" id="status-title">正在载入样例…</div>
+        <div class="status-detail" id="status-detail">页面打开后会自动读取 samples/parade-slots.json 并求解。</div>
+      </div>
+      <div class="status-actions" id="status-actions"></div>
+    </div>
+
+    <!-- 统计 -->
+    <section class="stats-grid" aria-label="求解统计">
+      <div class="stat-tile" id="tile-cost">
+        <div class="stat-label">最优加权代价</div>
+        <div class="stat-value is-hero"><span id="stat-cost">—</span><span class="unit" id="stat-cost-unit"></span></div>
+        <div class="stat-sub" id="stat-cost-sub">Σ 权重 × 延迟</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label">参赛队伍</div>
+        <div class="stat-value"><span id="stat-teams">—</span></div>
+        <div class="stat-sub">上限 12 队</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label">共用通道</div>
+        <div class="stat-value"><span id="stat-zones">—</span></div>
+        <div class="stat-sub" id="stat-zones-sub">同名 zone 即同一拱门</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label">可用候选</div>
+        <div class="stat-value"><span id="stat-candidates">—</span></div>
+        <div class="stat-sub" id="stat-candidates-sub">每队 ≤ 8 个延迟</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label">搜索耗时 / 节点</div>
+        <div class="stat-value"><span id="stat-ms">—</span><span class="unit">ms</span></div>
+        <div class="stat-sub" id="stat-nodes">手写分支限界</div>
+      </div>
+    </section>
+
+    <!-- 主区域 -->
+    <div class="main-grid">
+
+      <!-- 左：队伍与候选 -->
+      <section class="card panel" id="panel-teams" aria-label="队伍与候选延迟">
+        <div class="panel-head">
+          <h2>队伍与候选延迟</h2>
+          <span class="panel-hint">点击延迟芯片可禁用 / 恢复；斜纹芯片撞停用窗，不可选</span>
+        </div>
+        <div class="team-list" id="team-list"></div>
+        <div class="candidate-legend" aria-label="芯片状态图例">
+          <span><i class="legend-chip is-selected"></i>当前最优选中</span>
+          <span><i class="legend-chip"></i>可用候选（点击禁用）</span>
+          <span><i class="legend-chip is-off"></i>已禁用（点击恢复）</span>
+          <span><i class="legend-chip is-blocked"></i>撞停用窗</span>
+        </div>
+      </section>
+
+      <!-- 右：通道占用图 -->
+      <section class="card panel chart-card" id="panel-chart" aria-label="各通道占用图">
+        <div class="panel-head">
+          <h2>各通道占用</h2>
+          <span class="panel-hint">每一行是一条单队通行通道；时间轴单位为拍，半开区间</span>
+        </div>
+        <div class="chart-legend" id="chart-legend" aria-label="队伍图例"></div>
+        <div class="chart-mount" id="chart-mount"></div>
+        <div class="chart-empty-overlay" id="chart-empty-overlay">
+          <div class="chart-empty-card">
+            <h3 id="empty-overlay-title">当前候选下无解</h3>
+            <p id="empty-overlay-text">请恢复候选或调整数据后重新求解。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 无解诊断 -->
+    <section class="card diagnosis-card" id="diagnosis-card" hidden aria-label="无解诊断">
+      <h2>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.4v.1" /></svg>
+        无解诊断
+      </h2>
+      <ul class="diag-list" id="diag-list"></ul>
+    </section>
+
+    <!-- 表格视图（图表的无障碍孪生） -->
+    <section class="card table-card" id="table-card" aria-label="方案明细表">
+      <div class="panel-head">
+        <h2>通道占用明细表</h2>
+        <span class="panel-hint">与上方占用图完全一致；所有数值也可在此阅读</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>通道</th>
+              <th>队伍</th>
+              <th class="num">选定延迟</th>
+              <th>该通道实际占用（左闭右开）</th>
+              <th>通道停用窗</th>
+            </tr>
+          </thead>
+          <tbody id="occupancy-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 规则说明 -->
+    <section class="card rules-card" aria-label="规则与算法说明">
+      <details open>
+        <summary>模型规则与求解算法</summary>
+        <div class="rules-body">
+          <ul>
+            <li>数据来自 <code>samples/parade-slots.json</code>：最多 <b>12</b> 支队伍，每队最多 <b>8</b> 个候选延迟；<code>zone</code> 同名即共用同一条单队通行通道。</li>
+            <li>每队只选一个延迟 <code>d</code>；选定后该队<b>整条路线的所有通道窗一起后移</b> <code>d</code> 拍。</li>
+            <li>所有时窗都是非负整数<b>半开区间</b> <code>[from,to)</code>：<code>[0,1)</code> 与 <code>[1,2)</code> 在时刻 1 首尾交接，<b>不算冲突</b>。</li>
+            <li>同一队伍在同一通道上的重叠窗先合并为并集，<b>只算一队</b>；不同队伍不得在同一通道的同一时间占用。</li>
+            <li>队伍的任何平移窗都不得与全局停用窗 <code>closed</code> 相交。</li>
+            <li>目标：最小化 <code>Σ 权重 × 选定延迟</code>（延迟取 offsets 中的拍数数值）；代价相同时，按队编号 id 升序的延迟序列取<b>字典序最小</b>。</li>
+            <li>芯片可随时禁用 / 恢复；每次变更自动重新求解，导出的 JSON / Markdown 报告包含方案、通道占用与独立校验结果。</li>
+          </ul>
+          <div class="algo">
+            求解器 <code>js/solver.js</code> 为<b>手写</b>的字典序深度优先分支限界（未使用任何现成排程 / CSP 求解库）：
+            预处理候选占用与冲突位掩码 → 停用窗一元过滤 → 按队 id 固定顺序、延迟升序搜索 → 前向检查删域 →
+            “前缀代价 + 未分配队最小加权延迟”下界剪枝。搜索顺序即字典序，配合严格更优才更新 incumbent 的分支限界，
+            可同时保证全局最优与同费字典序最小。<code>tests/solver.test.cjs</code> 用独立暴力枚举在数百组随机小例上比对最优值与字典序。
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <p class="footer-note">
+      纯静态页面 · 零运行时依赖 · 本地预览：<code>node tools/serve.mjs 8931</code> 或 <code>python3 -m http.server 8931</code>
+    </p>
+  </main>
+
+  <!-- 拖放导入遮罩 -->
+  <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+    <div class="drop-frame">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8" /><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+      <strong>松开以导入 parade-slots JSON</strong>
+      <span>文件需包含 teams（≤12 队，每队 offsets ≤8）与 closed 字段</span>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span class="toast-dot"></span><span id="toast-text"></span>
+  </div>
+
+  <script src="js/palette.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/sample-data.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
