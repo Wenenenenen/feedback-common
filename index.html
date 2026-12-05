@@ -1,0 +1,858 @@
+<title>表情修形校样台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* 布局概念：顶部工具条 + 三栏工作台（控制 / 视口 / 标定数据），窄屏堆叠 */
+  :root{
+    --bg:#f3f5f8; --panel:#ffffff; --panel2:#eaeef4; --ink:#1d2431; --muted:#5c6675;
+    --line:#d8dee8; --accent:#2c5cc4; --accent-soft:#e3ebfb; --accent-ink:#ffffff;
+    --ok:#1c7a4d; --warn:#9a5b00; --bad:#b3322c;
+    --chip:#eef1f6;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#141922; --panel:#1c232f; --panel2:#242e3d; --ink:#e3e9f2; --muted:#98a3b5;
+      --line:#303b4c; --accent:#7ea4f5; --accent-soft:#243550; --accent-ink:#0f1520;
+      --ok:#4fc08a; --warn:#e0a34a; --bad:#e5746c;
+      --chip:#242e3d;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#141922; --panel:#1c232f; --panel2:#242e3d; --ink:#e3e9f2; --muted:#98a3b5;
+    --line:#303b4c; --accent:#7ea4f5; --accent-soft:#243550; --accent-ink:#0f1520;
+    --ok:#4fc08a; --warn:#e0a34a; --bad:#e5746c;
+    --chip:#242e3d;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--ink); font-family:var(--sans);
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px));
+    padding-block:0 32px; margin:0; font-size:14px; line-height:1.55;
+  }
+  button, input{font:inherit; color:inherit}
+  button{cursor:pointer}
+  button:focus-visible, input:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+
+  .topbar{
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+    padding-block:14px; border-bottom:1px solid var(--line); margin-bottom:14px;
+  }
+  .brand{font-weight:700; font-size:17px; letter-spacing:.01em}
+  .brand small{display:block; font-weight:400; font-size:12px; color:var(--muted)}
+  .top-actions{margin-left:auto; display:flex; flex-wrap:wrap; gap:8px}
+  .btn{
+    border:1px solid var(--line); background:var(--panel); border-radius:8px;
+    padding:7px 12px; font-weight:500; display:inline-flex; align-items:center; gap:6px;
+  }
+  .btn:hover{border-color:var(--accent); color:var(--accent)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+  .btn.primary:hover{filter:brightness(1.08); color:var(--accent-ink)}
+  .btn.danger:hover{border-color:var(--bad); color:var(--bad)}
+
+  #banner{
+    border:1px solid var(--bad); border-left-width:4px; background:var(--panel);
+    border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:13px;
+  }
+  #banner strong{color:var(--bad)}
+  #banner .mono{font-family:var(--mono)}
+
+  .layout{display:grid; grid-template-columns:292px minmax(0,1fr) 356px; gap:14px; align-items:start}
+  @media (max-width:1120px){ .layout{grid-template-columns:1fr} }
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; min-width:0}
+  .panel h2{
+    font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted);
+    margin:0 0 10px; font-weight:600;
+  }
+  .panel + .panel{margin-top:14px}
+
+  .ctl-row{display:grid; grid-template-columns:64px 1fr 58px; align-items:center; gap:8px; margin-bottom:8px}
+  .ctl-row label{font-size:13px; color:var(--muted)}
+  .ctl-row input[type="range"]{width:100%; accent-color:var(--accent)}
+  .ctl-row input[type="number"]{
+    width:58px; padding:3px 6px; border:1px solid var(--line); border-radius:6px;
+    background:var(--bg); font-family:var(--mono); font-size:12px;
+  }
+  .formula{
+    font-family:var(--mono); font-size:11.5px; color:var(--muted);
+    background:var(--panel2); border-radius:6px; padding:6px 8px; margin-top:4px;
+  }
+
+  .status-list{display:grid; gap:6px; font-size:13px}
+  .status-list .row{display:flex; justify-content:space-between; gap:8px}
+  .status-list .k{color:var(--muted)}
+  .chip{
+    display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px;
+    background:var(--chip); font-weight:500; white-space:nowrap;
+  }
+  .chip.ok{color:var(--ok)} .chip.warn{color:var(--warn)} .chip.bad{color:var(--bad)}
+
+  .wbar{display:grid; grid-template-columns:76px 1fr 64px; gap:8px; align-items:center; margin-bottom:5px; font-size:12px}
+  .wbar .nm{font-family:var(--mono); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .wbar .track{height:8px; background:var(--panel2); border-radius:4px; overflow:hidden}
+  .wbar .fill{height:100%; background:var(--accent); border-radius:4px}
+  .wbar .val{font-family:var(--mono); text-align:right; font-variant-numeric:tabular-nums}
+
+  .viewport{position:relative; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; min-width:0}
+  #view{display:block; width:100%; height:560px; touch-action:none; cursor:grab}
+  #view:active{cursor:grabbing}
+  @media (max-width:1120px){ #view{height:400px} }
+  .view-hint{
+    position:absolute; left:10px; bottom:10px; font-size:12px; color:var(--muted);
+    background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 8px;
+  }
+  .legend{position:absolute; right:10px; top:10px; display:flex; gap:10px; font-size:12px; color:var(--muted);
+    background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 10px}
+  .legend i{display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px}
+
+  .pose{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; background:var(--panel)}
+  .pose-head{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px}
+  .pose-head .pid{font-weight:600; font-size:13px}
+  .pose-head input.pid{width:64px; padding:2px 6px; border:1px solid var(--line); border-radius:6px; background:var(--bg); font-family:var(--mono); font-size:12px}
+  .pose-head .pc{width:52px; padding:2px 4px; border:1px solid var(--line); border-radius:6px; background:var(--bg); font-family:var(--mono); font-size:12px}
+  .pose-head .sp{flex:1}
+  .mini{border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:2px 8px; font-size:12px}
+  .mini:hover{border-color:var(--accent); color:var(--accent)}
+  .mini.danger:hover{border-color:var(--bad); color:var(--bad)}
+  .delta-wrap{overflow-x:auto}
+  .delta-table{border-collapse:collapse; width:100%; font-size:12px; font-family:var(--mono)}
+  .delta-table th{font-family:var(--sans); font-weight:500; color:var(--muted); text-align:left; padding:2px 4px; font-size:11px}
+  .delta-table td{padding:2px 2px}
+  .delta-table input{width:56px; padding:2px 4px; border:1px solid var(--line); border-radius:5px; background:var(--bg); font-family:var(--mono); font-size:12px}
+  .delta-table .rowdel{border:none; background:none; color:var(--muted); padding:2px 6px}
+  .delta-table .rowdel:hover{color:var(--bad)}
+  .pose-actions{margin-top:6px; display:flex; gap:6px}
+  .empty-note{color:var(--muted); font-size:13px; padding:6px 0}
+
+  .verify-wrap{overflow-x:auto}
+  .verify-table{border-collapse:collapse; width:100%; font-size:12px}
+  .verify-table th{text-align:left; color:var(--muted); font-weight:500; padding:3px 6px; border-bottom:1px solid var(--line); font-size:11px; text-transform:uppercase; letter-spacing:.05em}
+  .verify-table td{padding:4px 6px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums}
+  .verify-table .mono{font-family:var(--mono)}
+
+  .overlay{position:fixed; inset:0; background:rgba(10,14,20,.5); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50}
+  .sheet{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; width:min(680px,100%); max-height:86vh; display:flex; flex-direction:column; gap:10px}
+  .sheet h3{margin:0; font-size:15px}
+  .sheet p{margin:0; font-size:12.5px; color:var(--muted)}
+  .sheet textarea{
+    width:100%; min-height:280px; resize:vertical; font-family:var(--mono); font-size:12px;
+    border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); padding:8px;
+  }
+  .sheet .row{display:flex; gap:8px; justify-content:flex-end}
+  #copyState{font-size:12px; color:var(--ok); align-self:center; margin-right:auto}
+</style>
+
+<header class="topbar">
+  <div class="brand">表情修形校样台
+    <small>紧支撑核 RBF 修形场 · 精确有理数求解</small>
+  </div>
+  <div class="top-actions">
+    <button class="btn" id="btnSample" type="button">载入示例数据</button>
+    <label class="btn" for="fileInput">导入 JSON…</label>
+    <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    <button class="btn primary" id="btnExport" type="button">导出修形结果</button>
+  </div>
+</header>
+
+<div id="banner" hidden></div>
+
+<main class="layout">
+  <div>
+    <section class="panel">
+      <h2>当前姿势控制量</h2>
+      <div id="controlSliders"></div>
+      <h2 style="margin-top:14px">影响半径 R</h2>
+      <div class="ctl-row">
+        <label for="radiusRange">R</label>
+        <input type="range" id="radiusRange" min="1" max="64" step="1">
+        <input type="number" id="radiusNum" min="1" max="64" step="1">
+      </div>
+      <div class="formula">K = max(0, 1 − D/R²)²<br>D = 四维控制量平方距离</div>
+    </section>
+
+    <section class="panel">
+      <h2>求解状态</h2>
+      <div class="status-list" id="statusBox"></div>
+    </section>
+
+    <section class="panel">
+      <h2>核权重（当前姿势）</h2>
+      <div id="weightBars"></div>
+    </section>
+  </div>
+
+  <section class="viewport">
+    <canvas id="view"></canvas>
+    <div class="legend">
+      <span><i id="lgBase"></i>基础网格</span>
+      <span><i id="lgDef"></i>修形结果</span>
+      <span><i id="lgKey"></i>标定顶点</span>
+    </div>
+    <div class="view-hint">拖拽旋转 · 滚轮缩放</div>
+  </section>
+
+  <div>
+    <section class="panel">
+      <h2>标定姿势（<span id="poseCount">0</span>/48）</h2>
+      <div id="poseList"></div>
+      <button class="btn" id="btnAddPose" type="button">＋ 添加标定姿势</button>
+    </section>
+
+    <section class="panel">
+      <h2>标定点还原校验</h2>
+      <div class="verify-wrap">
+        <table class="verify-table">
+          <thead><tr><th>姿势</th><th>控制量</th><th>最大残差</th><th>结果</th></tr></thead>
+          <tbody id="verifyBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="overlay" id="exportOverlay" hidden>
+  <div class="sheet">
+    <h3>导出修形结果</h3>
+    <p>顶点坐标 = 基础网格 + 最新有效位移，以约分分数写出（分母为 1 时写作整数）。沙箱环境无法直接下载，请复制保存。</p>
+    <textarea id="exportText" readonly spellcheck="false"></textarea>
+    <div class="row">
+      <span id="copyState"></span>
+      <button class="btn" id="btnCopy" type="button">复制到剪贴板</button>
+      <button class="btn" id="btnCloseExport" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= 精确数学内核（无 DOM 依赖，可单测） ================= */
+// ==MATH-BEGIN==
+function bgcd(a,b){a=a<0n?-a:a;b=b<0n?-b:b;while(b!==0n){const t=a%b;a=b;b=t;}return a===0n?1n:a;}
+class Q{
+  constructor(n,d){
+    n=BigInt(n); d=d===undefined?1n:BigInt(d);
+    if(d<0n){n=-n;d=-d;}
+    if(n===0n){this.n=0n;this.d=1n;return;}
+    const g=bgcd(n,d); this.n=n/g; this.d=d/g;
+  }
+  add(o){return new Q(this.n*o.d+o.n*this.d, this.d*o.d);}
+  sub(o){return new Q(this.n*o.d-o.n*this.d, this.d*o.d);}
+  mul(o){return new Q(this.n*o.n, this.d*o.d);}
+  div(o){return new Q(this.n*o.d, this.d*o.n);}
+  isZero(){return this.n===0n;}
+  neg(){return new Q(-this.n,this.d);}
+  absGt(o){ // |this| > |o|
+    const a=this.n<0n?-this.n:this.n, b=o.n<0n?-o.n:o.n;
+    return a*o.d > b*this.d;
+  }
+  toFloat(){return Number(this.n)/Number(this.d);}
+  toString(){return this.d===1n?this.n.toString():this.n.toString()+"/"+this.d.toString();}
+}
+function dist2(a,b){let s=0;for(let k=0;k<4;k++){const d=a[k]-b[k];s+=d*d;}return s;}
+function kernelNum(D,R2){const t=Math.max(0,R2-D);return BigInt(t)*BigInt(t);} // K = num / R^4
+
+/* 精确求解 M·C = B（M: n×n BigInt，B: n×m BigInt）
+   分数自由 Bareiss 消元 + 有理回代。不可逆返回 {ok:false}。 */
+function solveExact(M,B){
+  const n=M.length, m=(B[0]||[]).length;
+  const A=M.map((row,i)=>row.concat(B[i]));
+  let prev=1n;
+  for(let k=0;k<n-1;k++){
+    let p=-1;
+    for(let i=k;i<n;i++){ if(A[i][k]!==0n){p=i;break;} }
+    if(p<0) return {ok:false};
+    if(p!==k){const t=A[p];A[p]=A[k];A[k]=t;}
+    const akk=A[k][k];
+    for(let i=k+1;i<n;i++){
+      const aik=A[i][k];
+      for(let j=k+1;j<n+m;j++){
+        A[i][j]=(akk*A[i][j]-aik*A[k][j])/prev;
+      }
+      A[i][k]=0n;
+    }
+    prev=akk;
+  }
+  if(A[n-1][n-1]===0n) return {ok:false};
+  const C=Array.from({length:n},()=>new Array(m));
+  for(let i=n-1;i>=0;i--){
+    for(let c=0;c<m;c++){
+      let acc=new Q(A[i][n+c]);
+      for(let j=i+1;j<n;j++){
+        if(A[i][j]!==0n) acc=acc.sub(new Q(A[i][j]).mul(C[j][c]));
+      }
+      C[i][c]=acc.div(new Q(A[i][i]));
+    }
+  }
+  return {ok:true, C};
+}
+
+/* 奇异时求零空间向量，返回其支撑（一组相关样本的行下标） */
+function nullVectorSupport(M){
+  const n=M.length;
+  const A=M.map(r=>r.map(x=>new Q(x)));
+  const pivotCols=[]; let row=0;
+  for(let col=0;col<n&&row<n;col++){
+    let p=-1;
+    for(let i=row;i<n;i++){ if(!A[i][col].isZero()){p=i;break;} }
+    if(p<0) continue;
+    if(p!==row){const t=A[p];A[p]=A[row];A[row]=t;}
+    const piv=A[row][col];
+    for(let i=0;i<n;i++){
+      if(i===row||A[i][col].isZero()) continue;
+      const f=A[i][col].div(piv);
+      for(let j=col;j<n;j++) A[i][j]=A[i][j].sub(f.mul(A[row][j]));
+    }
+    pivotCols.push(col); row++;
+  }
+  if(pivotCols.length===n) return [];
+  const inPivot=new Set(pivotCols);
+  let free=-1;
+  for(let j=n-1;j>=0;j--){ if(!inPivot.has(j)){free=j;break;} }
+  const x=Array.from({length:n},()=>new Q(0n));
+  x[free]=new Q(1n);
+  for(let r=pivotCols.length-1;r>=0;r--){
+    const pc=pivotCols[r];
+    let s=new Q(0n);
+    for(let j=pc+1;j<n;j++) if(!A[r][j].isZero()) s=s.add(A[r][j].mul(x[j]));
+    x[pc]=s.div(A[r][pc]).neg();
+  }
+  const sup=[];
+  for(let i=0;i<n;i++) if(!x[i].isZero()) sup.push(i);
+  return sup;
+}
+
+/* 由当前数据组建模并求解。返回 {ok, vset, coeffs, radius, deps} */
+function computeModel(state){
+  const poses=state.poses, n=poses.length, R=state.radius, R2=R*R;
+  const vidx=new Map();
+  for(const p of poses) for(const d of p.delta){
+    if(Number.isInteger(d[0])&&d[0]>=0&&d[0]<state.vertices.length&&!vidx.has(d[0]))
+      vidx.set(d[0], vidx.size);
+  }
+  const vset=[...vidx.keys()];
+  if(n===0||vset.length===0) return {ok:true, vset, coeffs:[], radius:R};
+  const M=Array.from({length:n},()=>new Array(n).fill(0n));
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++)
+    M[i][j]=kernelNum(dist2(poses[i].controls,poses[j].controls),R2);
+  const R4=BigInt(R)**4n;
+  const m=vset.length*3;
+  const B=Array.from({length:n},()=>new Array(m).fill(0n));
+  poses.forEach((p,pi)=>{
+    for(const d of p.delta){
+      const vi=vidx.get(d[0]); if(vi===undefined) continue;
+      B[pi][vi*3]=R4*BigInt(d[1]||0);
+      B[pi][vi*3+1]=R4*BigInt(d[2]||0);
+      B[pi][vi*3+2]=R4*BigInt(d[3]||0);
+    }
+  });
+  const sol=solveExact(M,B);
+  if(!sol.ok){
+    const sup=nullVectorSupport(M);
+    return {ok:false, deps:sup.map(i=>poses[i].id)};
+  }
+  const coeffs=[];
+  for(let c=0;c<m;c++){
+    const col=new Array(n);
+    for(let j=0;j<n;j++) col[j]=sol.C[j][c];
+    coeffs.push(col);
+  }
+  return {ok:true, vset, coeffs, radius:R};
+}
+
+/* 在指定控制量处求位移场。返回 {disp:Map(v->[Q,Q,Q]), weights:[Q], outOfRange} */
+function evaluateField(model, poses, controls){
+  const n=poses.length;
+  const weights=[]; let any=false;
+  if(model.coeffs.length>0){
+    const R=model.radius, R2=R*R, R4=BigInt(R)**4n;
+    for(let j=0;j<n;j++){
+      const w=new Q(kernelNum(dist2(controls,poses[j].controls),R2),R4);
+      weights.push(w); if(!w.isZero()) any=true;
+    }
+  }
+  const disp=new Map();
+  if(any){
+    model.vset.forEach((v,vi)=>{
+      const d=[new Q(0n),new Q(0n),new Q(0n)];
+      for(let k=0;k<3;k++){
+        const col=model.coeffs[vi*3+k];
+        let acc=new Q(0n);
+        for(let j=0;j<n;j++) if(!weights[j].isZero()) acc=acc.add(col[j].mul(weights[j]));
+        d[k]=acc;
+      }
+      disp.set(v,d);
+    });
+  }
+  return {disp, weights, outOfRange: model.coeffs.length>0 && !any};
+}
+// ==MATH-END==
+
+/* ================= 数据与状态 ================= */
+const SAMPLE={
+  "format":"vertices为基础整数坐标，faces与delta的顶点编号从零开始。delta每项为顶点编号和三个整数位移。控制量是[-32,32]内的四个整数，共用整数半径R在[1,64]。令D为四维平方距离，K=max(0,1-D/R^2)^2。对于每个顶点的每一分量，系数满足矩阵K(pi,pj)乘系数向量等于标定位移向量。当前位移为所有系数乘对应K(当前控制量,pj)之和。网格最多4096顶点。",
+  "vertices":[[0,0,0],[2,0,0],[0,2,0],[2,2,0]],
+  "faces":[[0,1,2],[2,1,3]],
+  "radius":5,
+  "controls":[1,1,0,0],
+  "poses":[
+    {"id":11,"controls":[0,0,0,0],"delta":[[1,0,0,1]]},
+    {"id":19,"controls":[2,3,0,0],"delta":[[3,0,1,2]]}
+  ]
+};
+const MAX_POSES=48, MAX_VERTS=4096, CMIN=-32, CMAX=32, RMIN=1, RMAX=64;
+
+let state=null;
+let lastGood=null;      // 最近一次可逆求解得到的模型 {vset, coeffs, radius}
+let activeModel=null;   // 当前用于预览/导出的模型（= lastGood 或空模型）
+let singularInfo=null;  // {deps:[ids]}
+let floatVerts=[];      // 当前变形后的浮点顶点
+let curWeights=[];      // 当前控制量下各姿势权重（Q）
+let curOutOfRange=false;
+
+const EMPTY_MODEL={ok:true,vset:[],coeffs:[],radius:1};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const $=id=>document.getElementById(id);
+
+function cloneData(d){return JSON.parse(JSON.stringify(d));}
+
+function validateData(d){
+  const errs=[];
+  if(!d||typeof d!=="object") return ["不是有效的 JSON 对象"];
+  if(!Array.isArray(d.vertices)||d.vertices.length===0) errs.push("vertices 缺失或为空");
+  else{
+    if(d.vertices.length>MAX_VERTS) errs.push("顶点数超过 "+MAX_VERTS);
+    d.vertices.forEach((v,i)=>{
+      if(!Array.isArray(v)||v.length!==3||!v.every(Number.isInteger)) errs.push("顶点 "+i+" 不是三元整数");
+    });
+  }
+  const nv=(d.vertices||[]).length;
+  if(!Array.isArray(d.faces)) errs.push("faces 缺失");
+  else d.faces.forEach((f,i)=>{
+    if(!Array.isArray(f)||f.length!==3||!f.every(x=>Number.isInteger(x)&&x>=0&&x<nv)) errs.push("面 "+i+" 非法");
+  });
+  if(!Number.isInteger(d.radius)||d.radius<RMIN||d.radius>RMAX) errs.push("radius 须为 ["+RMIN+","+RMAX+"] 内整数");
+  if(!Array.isArray(d.controls)||d.controls.length!==4||!d.controls.every(x=>Number.isInteger(x)&&x>=CMIN&&x<=CMAX))
+    errs.push("controls 须为 ["+CMIN+","+CMAX+"] 内四个整数");
+  if(!Array.isArray(d.poses)) errs.push("poses 缺失");
+  else{
+    if(d.poses.length>MAX_POSES) errs.push("标定姿势数超过 "+MAX_POSES);
+    d.poses.forEach((p,i)=>{
+      if(!Array.isArray(p.controls)||p.controls.length!==4||!p.controls.every(x=>Number.isInteger(x)&&x>=CMIN&&x<=CMAX))
+        errs.push("姿势 "+i+" 的 controls 非法");
+      if(!Array.isArray(p.delta)) errs.push("姿势 "+i+" 的 delta 缺失");
+      else p.delta.forEach((r,j)=>{
+        if(!Array.isArray(r)||r.length!==4||!r.every(Number.isInteger)) errs.push("姿势 "+i+" 第 "+j+" 条 delta 须为四个整数");
+        else if(r[0]<0||r[0]>=nv) errs.push("姿势 "+i+" 第 "+j+" 条 delta 顶点编号越界");
+      });
+    });
+  }
+  return errs;
+}
+
+/* ================= 求解调度 ================= */
+function recompute(){
+  const res=computeModel(state);
+  if(res.ok){
+    lastGood=res; activeModel=res; singularInfo=null;
+  }else{
+    singularInfo=res;
+    activeModel=lastGood||Object.assign({},EMPTY_MODEL,{radius:state.radius});
+  }
+  updateBanner();
+  updateResults();
+}
+
+let solveTimer=null;
+function scheduleSolve(){
+  clearTimeout(solveTimer);
+  solveTimer=setTimeout(recompute,120);
+}
+
+function updateBanner(){
+  const b=$("banner");
+  if(!singularInfo){ b.hidden=true; return; }
+  b.hidden=false;
+  const ids=singularInfo.deps.length?singularInfo.deps.map(id=>"#"+id).join("、"):"（无法定位）";
+  b.innerHTML="<strong>核矩阵不可逆，本次修改未生效。</strong> " +
+    "一组线性相关的标定样本：姿势 <span class='mono'>"+ids+"</span>。" +
+    (lastGood?"已保留上次可用结果（半径 R="+lastGood.radius+"）继续预览与导出。":"尚无可用结果，当前显示基础网格。") +
+    " 请调整这些样本的控制量或半径使其错开。";
+}
+
+/* ================= 结果刷新 ================= */
+function updateResults(){
+  const ev=evaluateField(activeModel,state.poses,state.controls);
+  curWeights=ev.weights; curOutOfRange=ev.outOfRange;
+  floatVerts=state.vertices.map((v,i)=>{
+    const d=ev.disp.get(i);
+    return d?[v[0]+d[0].toFloat(),v[1]+d[1].toFloat(),v[2]+d[2].toFloat()]:[v[0],v[1],v[2]];
+  });
+  renderStatus();
+  renderWeights();
+  renderVerify();
+  fitView();
+  draw();
+}
+
+function renderStatus(){
+  const box=$("statusBox");
+  const n=state.poses.length;
+  const solved=!singularInfo;
+  const verifyRows=computeVerify();
+  const exactCount=verifyRows.filter(r=>r.residual.isZero()).length;
+  let dispChip;
+  if(activeModel.coeffs.length===0) dispChip="<span class='chip'>无位移场</span>";
+  else if(curOutOfRange) dispChip="<span class='chip warn'>超出所有影响范围 → 基础网格</span>";
+  else dispChip="<span class='chip ok'>场内插值中</span>";
+  box.innerHTML=
+    row("标定姿势",n+" / "+MAX_POSES)+
+    row("核矩阵",solved?"<span class='chip ok'>可逆</span>":"<span class='chip bad'>不可逆</span>")+
+    row("标定点还原","<span class='chip "+(exactCount===n?"ok":"warn")+"'>"+exactCount+" / "+n+" 精确</span>")+
+    row("当前位移",dispChip)+
+    row("生效半径","<span class='mono'>"+activeModel.radius+"</span>"+(singularInfo&&lastGood?"（保留值）":""));
+  function row(k,v){return "<div class='row'><span class='k'>"+k+"</span><span>"+v+"</span></div>";}
+}
+
+function renderWeights(){
+  const box=$("weightBars");
+  if(!curWeights.length){ box.innerHTML="<div class='empty-note'>无标定姿势。</div>"; return; }
+  const rows=state.poses.map((p,i)=>({id:p.id,w:curWeights[i]?curWeights[i].toFloat():0}))
+    .sort((a,b)=>b.w-a.w);
+  box.innerHTML=rows.map(r=>
+    "<div class='wbar'><span class='nm'>#"+r.id+"</span>"+
+    "<span class='track'><span class='fill' style='width:"+(Math.min(1,r.w)*100).toFixed(1)+"%'></span></span>"+
+    "<span class='val'>"+r.w.toFixed(4)+"</span></div>"
+  ).join("");
+}
+
+function computeVerify(){
+  if(!activeModel) return [];
+  return state.poses.map(p=>{
+    const ev=evaluateField(activeModel,state.poses,p.controls);
+    const tgt=new Map();
+    for(const d of p.delta) tgt.set(d[0],[d[1],d[2],d[3]]);
+    let maxQ=new Q(0n);
+    for(const v of activeModel.vset){
+      const d=ev.disp.get(v);
+      const t=tgt.get(v)||[0,0,0];
+      for(let k=0;k<3;k++){
+        const dq=d?d[k]:new Q(0n);
+        const diff=dq.sub(new Q(BigInt(t[k])));
+        if(diff.absGt(maxQ)) maxQ=diff;
+      }
+    }
+    return {id:p.id, controls:p.controls, residual:maxQ};
+  });
+}
+
+function renderVerify(){
+  const tb=$("verifyBody");
+  const rows=computeVerify();
+  if(!rows.length){ tb.innerHTML="<tr><td colspan='4' class='empty-note'>无标定姿势。</td></tr>"; return; }
+  tb.innerHTML=rows.map(r=>{
+    const exact=r.residual.isZero();
+    const res=exact?"0":r.residual.toFloat().toExponential(2);
+    return "<tr><td class='mono'>#"+r.id+"</td><td class='mono'>["+r.controls.join(", ")+"]</td>"+
+      "<td class='mono'>"+res+"</td><td><span class='chip "+(exact?"ok":"bad")+"'>"+(exact?"精确还原":"有偏差")+"</span></td></tr>";
+  }).join("");
+}
+
+/* ================= 三维预览 ================= */
+const canvas=$("view"), ctx=canvas.getContext("2d");
+let yaw=0.7, pitch=-0.4, zoomMul=1, viewScale=1, viewCx=0, viewCy=0, viewCz=0;
+let theme={};
+
+function readTheme(){
+  const cs=getComputedStyle(document.documentElement);
+  theme={
+    ink:cs.getPropertyValue("--ink").trim(),
+    muted:cs.getPropertyValue("--muted").trim(),
+    line:cs.getPropertyValue("--line").trim(),
+    accent:cs.getPropertyValue("--accent").trim(),
+    panel:cs.getPropertyValue("--panel").trim(),
+    bad:cs.getPropertyValue("--bad").trim()
+  };
+  $("lgBase").style.background=theme.muted;
+  $("lgDef").style.background=theme.accent;
+  $("lgKey").style.background=theme.bad;
+}
+
+function fitView(){
+  let min=[1/0,1/0,1/0],max=[-1/0,-1/0,-1/0];
+  for(const v of state.vertices) for(let k=0;k<3;k++){
+    min[k]=Math.min(min[k],v[k]); max[k]=Math.max(max[k],v[k]);
+  }
+  viewCx=(min[0]+max[0])/2; viewCy=(min[1]+max[1])/2; viewCz=(min[2]+max[2])/2;
+  const ext=Math.max(max[0]-min[0],max[1]-min[1],max[2]-min[2],1e-6);
+  const w=canvas.clientWidth||600, h=canvas.clientHeight||400;
+  viewScale=0.72*Math.min(w,h)/ext;
+}
+
+function draw(){
+  const dpr=window.devicePixelRatio||1;
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  if(!state) return;
+  const cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+  const s=viewScale*zoomMul;
+  function proj(v){
+    const x=v[0]-viewCx, y=v[1]-viewCy, z=v[2]-viewCz;
+    const x1=x*cy+z*sy, z1=-x*sy+z*cy;
+    const y1=y*cp-z1*sp, z2=y*sp+z1*cp;
+    const persp=1/(1+z2*0.0001);
+    return [w/2+x1*s*persp, h/2-y1*s*persp, z2];
+  }
+  const base=state.vertices.map(proj);
+  const def=floatVerts.map(proj);
+
+  // 基础网格线框
+  ctx.strokeStyle=theme.muted; ctx.globalAlpha=0.45; ctx.lineWidth=1;
+  ctx.beginPath();
+  for(const f of state.faces){
+    ctx.moveTo(base[f[0]][0],base[f[0]][1]);
+    ctx.lineTo(base[f[1]][0],base[f[1]][1]);
+    ctx.lineTo(base[f[2]][0],base[f[2]][1]);
+    ctx.closePath();
+  }
+  ctx.stroke();
+  ctx.globalAlpha=1;
+
+  // 修形结果：按深度排序填充
+  const L=[0.45,0.75,0.5];
+  const faces=state.faces.map((f,i)=>{
+    const z=(def[f[0]][2]+def[f[1]][2]+def[f[2]][2])/3;
+    return {f,z,i};
+  }).sort((a,b)=>a.z-b.z);
+  const accent=hexToRgb(theme.accent);
+  for(const {f} of faces){
+    const a=floatVerts[f[0]], b=floatVerts[f[1]], c=floatVerts[f[2]];
+    const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    let n=[u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+    const len=Math.hypot(n[0],n[1],n[2])||1; n=[n[0]/len,n[1]/len,n[2]/len];
+    const lam=0.35+0.65*Math.abs(n[0]*L[0]+n[1]*L[1]+n[2]*L[2]);
+    ctx.fillStyle="rgb("+Math.round(accent[0]*lam)+","+Math.round(accent[1]*lam)+","+Math.round(accent[2]*lam)+")";
+    ctx.beginPath();
+    ctx.moveTo(def[f[0]][0],def[f[0]][1]);
+    ctx.lineTo(def[f[1]][0],def[f[1]][1]);
+    ctx.lineTo(def[f[2]][0],def[f[2]][1]);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle=theme.panel; ctx.globalAlpha=0.6; ctx.stroke(); ctx.globalAlpha=1;
+  }
+
+  // 顶点：普通顶点小点，标定顶点高亮
+  const keySet=new Set(activeModel?activeModel.vset:[]);
+  for(let i=0;i<def.length;i++){
+    ctx.beginPath();
+    ctx.arc(def[i][0],def[i][1],keySet.has(i)?4:2,0,Math.PI*2);
+    ctx.fillStyle=keySet.has(i)?theme.bad:theme.ink;
+    ctx.fill();
+  }
+}
+
+function hexToRgb(hex){
+  const m=hex.replace("#","");
+  const v=m.length===3?m.split("").map(c=>c+c).join(""):m;
+  const num=parseInt(v,16);
+  if(isNaN(num)||(v.length!==6)) return [44,92,196];
+  return [(num>>16)&255,(num>>8)&255,num&255];
+}
+
+let dragging=false,lastX=0,lastY=0;
+canvas.addEventListener("pointerdown",e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener("pointermove",e=>{
+  if(!dragging) return;
+  yaw+=(e.clientX-lastX)*0.01; pitch=clamp(pitch-(e.clientY-lastY)*0.01,-1.5,1.5);
+  lastX=e.clientX; lastY=e.clientY; draw();
+});
+canvas.addEventListener("pointerup",()=>{dragging=false;});
+canvas.addEventListener("wheel",e=>{
+  e.preventDefault();
+  zoomMul=clamp(zoomMul*Math.exp(-e.deltaY*0.001),0.1,20);
+  draw();
+},{passive:false});
+window.addEventListener("resize",()=>{if(state){fitView();draw();}});
+
+/* ================= 控制面板 ================= */
+function buildControlSliders(){
+  const box=$("controlSliders");
+  box.innerHTML="";
+  for(let k=0;k<4;k++){
+    const row=document.createElement("div");
+    row.className="ctl-row";
+    row.innerHTML="<label for='cr"+k+"'>控制量 "+(k+1)+"</label>"+
+      "<input type='range' id='cr"+k+"' min='"+CMIN+"' max='"+CMAX+"' step='1'>"+
+      "<input type='number' id='cn"+k+"' min='"+CMIN+"' max='"+CMAX+"' step='1'>";
+    box.appendChild(row);
+    const rng=row.querySelector("#cr"+k), num=row.querySelector("#cn"+k);
+    rng.addEventListener("input",()=>{setControl(k,parseInt(rng.value,10));});
+    num.addEventListener("change",()=>{setControl(k,parseInt(num.value,10)||0);});
+  }
+  $("radiusRange").addEventListener("input",()=>{
+    state.radius=clamp(parseInt($("radiusRange").value,10)||RMIN,RMIN,RMAX);
+    $("radiusNum").value=state.radius;
+    scheduleSolve();
+  });
+  $("radiusNum").addEventListener("change",()=>{
+    state.radius=clamp(parseInt($("radiusNum").value,10)||RMIN,RMIN,RMAX);
+    $("radiusRange").value=state.radius;
+    scheduleSolve();
+  });
+}
+function setControl(k,v){
+  state.controls[k]=clamp(v,CMIN,CMAX);
+  syncControlUI();
+  updateResults();
+}
+function syncControlUI(){
+  for(let k=0;k<4;k++){
+    $("cr"+k).value=state.controls[k];
+    $("cn"+k).value=state.controls[k];
+  }
+  $("radiusRange").value=state.radius;
+  $("radiusNum").value=state.radius;
+}
+
+/* ================= 标定姿势编辑 ================= */
+function renderPoses(){
+  $("poseCount").textContent=state.poses.length;
+  $("btnAddPose").disabled=state.poses.length>=MAX_POSES;
+  const box=$("poseList");
+  box.innerHTML="";
+  state.poses.forEach((p,pi)=>{
+    const card=document.createElement("div");
+    card.className="pose";
+    let html="<div class='pose-head'><span class='pid'>姿势</span>"+
+      "<input class='pid' data-pi='"+pi+"' data-f='id' type='number' step='1' value='"+p.id+"'>";
+    p.controls.forEach((c,ci)=>{
+      html+="<input class='pc' data-pi='"+pi+"' data-f='c"+ci+"' type='number' min='"+CMIN+"' max='"+CMAX+"' step='1' value='"+c+"' title='控制量 "+(ci+1)+"'>";
+    });
+    html+="<span class='sp'></span><button class='mini danger' data-pi='"+pi+"' data-act='delpose' type='button'>删除</button></div>";
+    html+="<div class='delta-wrap'><table class='delta-table'><thead><tr><th>顶点</th><th>dx</th><th>dy</th><th>dz</th><th></th></tr></thead><tbody>";
+    p.delta.forEach((d,di)=>{
+      html+="<tr>"+d.map((val,fi)=>
+        "<td><input data-pi='"+pi+"' data-di='"+di+"' data-f='d"+fi+"' type='number' step='1' value='"+val+"'></td>"
+      ).join("")+
+      "<td><button class='rowdel' data-pi='"+pi+"' data-di='"+di+"' data-act='delrow' type='button' title='删除此行'>×</button></td></tr>";
+    });
+    html+="</tbody></table></div>";
+    html+="<div class='pose-actions'><button class='mini' data-pi='"+pi+"' data-act='addrow' type='button'>＋ 位移行</button></div>";
+    card.innerHTML=html;
+    box.appendChild(card);
+  });
+  if(!state.poses.length) box.innerHTML="<div class='empty-note'>暂无标定姿势，位移场为零。</div>";
+}
+
+$("poseList").addEventListener("change",e=>{
+  const t=e.target;
+  if(t.tagName!=="INPUT") return;
+  const pi=+t.dataset.pi, f=t.dataset.f;
+  const p=state.poses[pi]; if(!p) return;
+  const val=parseInt(t.value,10);
+  if(!Number.isInteger(val)){ renderPoses(); return; }
+  if(f==="id"){ p.id=val; }
+  else if(f[0]==="c"){ p.controls[+f.slice(1)]=clamp(val,CMIN,CMAX); }
+  else if(f[0]==="d"){
+    const di=+t.dataset.di, fi=+f.slice(1);
+    p.delta[di][fi]=fi===0?clamp(val,0,state.vertices.length-1):val;
+  }
+  renderPoses();
+  scheduleSolve();
+});
+$("poseList").addEventListener("click",e=>{
+  const t=e.target.closest("button"); if(!t) return;
+  const pi=+t.dataset.pi, act=t.dataset.act;
+  if(act==="delpose"){ state.poses.splice(pi,1); }
+  else if(act==="addrow"){ state.poses[pi].delta.push([0,0,0,0]); }
+  else if(act==="delrow"){ state.poses[pi].delta.splice(+t.dataset.di,1); }
+  else return;
+  renderPoses();
+  scheduleSolve();
+});
+$("btnAddPose").addEventListener("click",()=>{
+  if(state.poses.length>=MAX_POSES) return;
+  const maxId=state.poses.reduce((m,p)=>Math.max(m,p.id),0);
+  state.poses.push({id:maxId+1, controls:state.controls.slice(), delta:[[0,0,0,0]]});
+  renderPoses();
+  scheduleSolve();
+});
+
+/* ================= 导入 / 导出 ================= */
+function loadData(d,sourceLabel){
+  const errs=validateData(d);
+  if(errs.length){
+    const b=$("banner");
+    b.hidden=false;
+    b.innerHTML="<strong>导入失败（"+sourceLabel+"）：</strong>"+errs.slice(0,6).join("；")+(errs.length>6?"；…":"");
+    return false;
+  }
+  state=cloneData(d);
+  lastGood=null; singularInfo=null;
+  syncControlUI();
+  renderPoses();
+  recompute();
+  return true;
+}
+
+$("btnSample").addEventListener("click",()=>loadData(SAMPLE,"内置示例"));
+$("fileInput").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{ loadData(JSON.parse(rd.result),f.name); }
+    catch(err){
+      const b=$("banner");
+      b.hidden=false;
+      b.innerHTML="<strong>导入失败：</strong>JSON 解析错误（"+String(err.message||err)+"）";
+    }
+  };
+  rd.readAsText(f);
+  e.target.value="";
+});
+
+function buildExport(){
+  const ev=evaluateField(activeModel,state.poses,state.controls);
+  const verts=state.vertices.map((v,i)=>{
+    const d=ev.disp.get(i);
+    if(!d) return v.map(x=>String(x));
+    return [0,1,2].map(k=>new Q(BigInt(v[k])).add(d[k]).toString());
+  });
+  return JSON.stringify({
+    format:"pose-corrective-export：vertices = 基础网格 + 最新有效位移，坐标为约分分数（分母为 1 时写作整数）；faces 与顶点编号从零开始。",
+    radius:state.radius,
+    controls:state.controls,
+    vertices:verts,
+    faces:state.faces
+  },null,2);
+}
+$("btnExport").addEventListener("click",()=>{
+  $("exportText").value=buildExport();
+  $("copyState").textContent="";
+  $("exportOverlay").hidden=false;
+});
+$("btnCloseExport").addEventListener("click",()=>{$("exportOverlay").hidden=true;});
+$("exportOverlay").addEventListener("click",e=>{ if(e.target===$("exportOverlay")) $("exportOverlay").hidden=true; });
+$("btnCopy").addEventListener("click",()=>{
+  const txt=$("exportText").value;
+  const done=()=>{$("copyState").textContent="已复制。";};
+  const fallback=()=>{ $("exportText").select(); document.execCommand&&document.execCommand("copy"); done(); };
+  if(navigator.clipboard&&navigator.clipboard.writeText)
+    navigator.clipboard.writeText(txt).then(done,fallback);
+  else fallback();
+});
+
+/* ================= 启动 ================= */
+readTheme();
+const mq=window.matchMedia("(prefers-color-scheme: dark)");
+if(mq.addEventListener) mq.addEventListener("change",()=>{readTheme();draw();});
+new MutationObserver(()=>{readTheme();draw();}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+buildControlSliders();
+loadData(SAMPLE,"内置示例");
+</script>
