@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>区块灯光回放 · Voxel Lantern Stream</title>
+<link rel="stylesheet" href="css/style.css">
+<!-- 与 samples/block-light.json 内容一致的内置样例：file:// 直接打开时的兜底 -->
+<script type="application/json" id="builtin-sample">{"chunks":[{"at":[0,0,0],"cells":[{"at":[15,3,3],"emit":[7,2,0]}]},{"at":[1,0,0],"cells":[]}],"events":[{"op":"unload","chunk":[0,0,0]},{"op":"load","chunk":[0,0,0]}]}</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">◧</span>
+    <div>
+      <h1>区块灯光回放 <span class="brand-sub">Voxel Lantern Stream</span></h1>
+      <p class="tagline">16³ 区块 · 六邻 RGB 传播 · 装卸即时断链 · 2 万步逐步清单 · 裸 RGB 导出</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <input type="file" id="file-input" accept=".json,application/json" hidden>
+    <button class="btn" id="btn-import" type="button">📂 导入 block-light.json</button>
+    <button class="btn" id="btn-sample" type="button">↺ 载入 samples 样例</button>
+    <button class="btn btn-warn" id="btn-bench" type="button">⚡ 64区块×2万步压测</button>
+    <button class="btn btn-primary" id="btn-export" type="button">⬇ 导出当前区块 RGB</button>
+  </div>
+</header>
+
+<div class="statusbar" id="statusbar">
+  <span class="chip" id="dataset-name">未加载数据</span>
+  <span class="chip" id="dataset-stats">—</span>
+  <span class="chip chip-ok" id="perf-badge" hidden></span>
+  <span class="status-spacer"></span>
+  <span class="hint" id="drop-hint">可把 JSON 拖进页面；导入格式见 samples/block-light.json</span>
+</div>
+
+<main class="layout">
+  <!-- 左：切片 + 探针 + 导出 -->
+  <section class="col-main">
+    <section class="card">
+      <div class="card-head">
+        <h2>切片视图</h2>
+        <div class="slice-controls">
+          <label>切片轴
+            <select id="slice-axis" class="sel">
+              <option value="0">X 轴（固定 x）</option>
+              <option value="1" selected>Y 轴（固定 y）</option>
+              <option value="2">Z 轴（固定 z）</option>
+            </select>
+          </label>
+          <label>层 <input type="range" id="slice-layer" min="0" max="15" value="3" class="range"><span class="mono" id="slice-layer-val">3</span></label>
+          <label>显示增益 <input type="range" id="display-gain" min="1" max="4" step="0.5" value="1" class="range"><span class="mono" id="display-gain-val">1.0×</span></label>
+          <label class="check"><input type="checkbox" id="slice-only-selected"> 仅选中区块</label>
+        </div>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="slice-canvas"></canvas>
+        <div class="canvas-empty" id="canvas-empty" hidden>当前没有已加载区块</div>
+      </div>
+      <div class="legend">
+        <span><i class="sw sw-air"></i> 空气/无灯（光值 0）</span>
+        <span><i class="sw sw-light" style="background:rgb(119,12,0)"></i> 灯光（颜色=光值×17）</span>
+        <span><i class="sw sw-solid"></i> 实心格：不发光、不传光</span>
+        <span class="legend-note">粗框=当前选中区块；点击格子锁定探针，移动可预览</span>
+      </div>
+    </section>
+
+    <section class="card inspector-card">
+      <div class="card-head"><h2>格探针</h2><span class="hint" id="inspector-mode">已锁定</span></div>
+      <div id="inspector" class="inspector">
+        <div class="ins-empty">点击切片中的任意格子，查看它的坐标、发光、衰减与当前 RGB 光值。</div>
+      </div>
+    </section>
+
+    <section class="card export-card">
+      <div class="card-head"><h2>导出裸 RGB</h2></div>
+      <div class="export-row">
+        <label>区块
+          <select id="export-chunk" class="sel sel-grow"></select>
+        </label>
+        <label class="check"><input type="checkbox" id="export-scale8"> 量化到 0–255（×17，默认导出字面灯值 0–15）</label>
+        <button class="btn btn-primary" id="btn-export-2" type="button">下载 .rgb</button>
+      </div>
+      <p class="export-note mono" id="export-info">
+        布局：每区块 16×16×16 格 × 3 通道 = 12288 字节；通道交错 R,G,B；
+        字节索引 = 3·(x + 16·y + 256·z)，x 变化最快。
+      </p>
+    </section>
+  </section>
+
+  <!-- 右：回放 + 清单 + 区块 -->
+  <aside class="col-side">
+    <section class="card playback-card">
+      <div class="card-head"><h2>逐条回放</h2><span class="mono" id="step-readout">第 0 / 0 步</span></div>
+      <div class="transport">
+        <button class="btn btn-icon" id="btn-first" title="回到初始帧（第 0 步）" type="button">⏮</button>
+        <button class="btn btn-icon" id="btn-prev" title="上一步" type="button">◀</button>
+        <button class="btn btn-play" id="btn-play" title="播放/暂停（空格）" type="button">▶ 播放</button>
+        <button class="btn btn-icon" id="btn-next" title="下一步" type="button">▶</button>
+        <button class="btn btn-icon" id="btn-last" title="跳到末帧" type="button">⏭</button>
+        <label class="speed-label">速度
+          <select id="play-speed" class="sel">
+            <option value="1">1 步/秒</option>
+            <option value="4">4 步/秒</option>
+            <option value="16" selected>16 步/秒</option>
+            <option value="60">60 步/秒</option>
+            <option value="240">240 步/秒</option>
+          </select>
+        </label>
+        <button class="btn" id="btn-run-all" type="button" title="一次性回放全部操作并构建完整变化清单（计时）">⏩ 全部回放</button>
+      </div>
+      <input type="range" id="scrub" class="range scrub" min="0" max="0" value="0">
+      <div class="event-desc mono" id="event-desc">尚未加载数据</div>
+      <div class="change-banner" id="step-changes"><span class="hint">本步变化区块将列在这里</span></div>
+    </section>
+
+    <section class="card ledger-card">
+      <div class="card-head">
+        <h2>逐步变化清单</h2>
+        <span class="mono ledger-count" id="ledger-count">0 条</span>
+      </div>
+      <div class="ledger-toolbar">
+        <input type="search" id="ledger-filter" class="input" placeholder="筛选区块坐标，如 1,0,0">
+        <label class="check"><input type="checkbox" id="ledger-only-changed"> 仅看有变化</label>
+        <span class="mono ledger-timing" id="ledger-timing"></span>
+      </div>
+      <div class="ledger-scroll" id="ledger-scroll">
+        <div class="ledger-inner" id="ledger-inner">
+          <div id="ledger-rows"></div>
+        </div>
+      </div>
+      <p class="ledger-foot hint">判定口径：本步之前与之后都处于加载状态、且任一通道光值改变的区块。点击任意行可跳到该步。</p>
+    </section>
+
+    <section class="card chunks-card">
+      <div class="card-head"><h2>区块（≤64）</h2><span class="mono" id="chunk-count">0/0 加载</span></div>
+      <div class="chunk-grid" id="chunk-list"></div>
+    </section>
+
+    <section class="card bench-card" id="bench-card" hidden>
+      <div class="card-head"><h2>2 万步压测报告</h2><span class="badge" id="bench-verdict"></span></div>
+      <div class="bench-body mono" id="bench-report"></div>
+    </section>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
