@@ -1,0 +1,2 @@
+/*! 内置样例，内容与 samples/camera-boom.json 完全一致；file:// 直开时也能首屏加载。 */
+window.SAMPLE_CAMERA_BOOM = {"guide":"三维坐标为整数且绝对值不超过1000000。帧号从0开始，look和ideal是跟随原点及理想机位。boxes由闭盒min和max及启用帧窗from、to描述，kind取arm或point，分别表示挡整段臂或只挡机位。radius为整数半宽，extend为每帧伸长上限，首帧视为切镜。","radius":1,"extend":128,"frames":[{"look":[0,0,0],"ideal":[10,0,0],"cut":true},{"look":[0,0,0],"ideal":[10,0,0],"cut":false},{"look":[0,0,0],"ideal":[10,0,0],"cut":true}],"boxes":[{"id":1,"min":[6,-1,-1],"max":[7,1,1],"from":0,"to":1,"kind":"arm"}]};

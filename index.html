@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>伸缩镜头回放台</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="2.5" y="20.5" width="7" height="7" rx="1.5" class="bm-box"/>
+        <path d="M6 24 L22 10" class="bm-arm" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="6" cy="24" r="2.6" class="bm-base"/>
+        <rect x="20.5" y="6.5" width="7" height="6" rx="1.6" class="bm-cam"/>
+        <path d="M27.5 8.5 L30 7.2 V11.8 L27.5 10.5 Z" class="bm-cam"/>
+      </svg>
+      <div class="brand-text">
+        <h1>伸缩镜头回放台</h1>
+        <p class="subtitle">Camera Boom Replay · 1024 档伸缩臂 · 半开帧窗挡盒 · 按镜头半宽自扩 AABB</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button id="btnSample" class="btn btn-ghost" type="button">载入样例</button>
+      <button id="btnImport" class="btn btn-primary" type="button">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true"><path d="M8 11V2m0 0L4.5 5.5M8 2l3.5 3.5M2 12.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        导入 JSON
+      </button>
+      <input id="fileInput" type="file" accept=".json,application/json" hidden>
+      <span class="tool-sep" aria-hidden="true"></span>
+      <button id="btnExportCSV" class="btn" type="button">导出 CSV</button>
+      <button id="btnExportJSON" class="btn" type="button">导出 JSON</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="col-main">
+      <div class="card stage-card">
+        <div class="stage" id="stage">
+          <canvas id="view3d" aria-label="三维场景：挡盒、伸缩臂与候选机位"></canvas>
+
+          <div class="stage-hud hud-tl">
+            <div class="view-presets" role="group" aria-label="三维视角">
+              <button data-view="iso" class="vp is-active" type="button">立体</button>
+              <button data-view="front" class="vp" type="button">正视</button>
+              <button data-view="side" class="vp" type="button">侧视</button>
+              <button data-view="top" class="vp" type="button">俯视</button>
+              <button id="btnViewReset" class="vp" type="button" title="重置视角（双击画布也可）">重置</button>
+            </div>
+            <label class="chk"><input type="checkbox" id="tgExpanded" checked> 扩盒轮廓</label>
+            <label class="chk"><input type="checkbox" id="tgGrid" checked> 地面网格</label>
+            <label class="chk"><input type="checkbox" id="tgTicks" checked> 档位刻度</label>
+          </div>
+
+          <div class="stage-hud hud-tr legend" aria-label="图例">
+            <div><i class="sw" style="--c:var(--c-arm)"></i>挡臂盒 arm</div>
+            <div><i class="sw" style="--c:var(--c-point)"></i>只挡机位 point</div>
+            <div><i class="sw sw-line" style="--c:var(--c-accent)"></i>伸缩臂 / 检查机位</div>
+            <div><i class="sw sw-line sw-dash" style="--c:var(--c-ceil)"></i>理想行程 O→I</div>
+            <div><i class="sw" style="--c:var(--c-bad)"></i>当前档碰撞盒</div>
+          </div>
+
+          <div class="stage-hud hud-tc status-chip" id="stageChip" role="status">加载中…</div>
+
+          <div class="drop-overlay" id="dropOverlay" hidden>
+            <div class="drop-inner">松开鼠标，导入 camera-boom.json</div>
+          </div>
+        </div>
+
+        <div class="transport">
+          <div class="tp-row">
+            <button id="btnPlay" class="btn icon-btn" type="button" title="播放 / 暂停（空格）" aria-label="播放或暂停">
+              <span id="playIcon">▶</span>
+            </button>
+            <button id="btnPrev" class="btn icon-btn" type="button" title="上一帧（←，Shift+← 跳 10 帧）" aria-label="上一帧">⏮</button>
+            <button id="btnNext" class="btn icon-btn" type="button" title="下一帧（→，Shift+→ 跳 10 帧）" aria-label="下一帧">⏭</button>
+            <input id="frameRange" class="range frame-range" type="range" min="0" max="0" value="0" step="1" aria-label="帧时间轴">
+            <div class="frame-num">
+              <input id="frameInput" type="number" min="0" value="0" aria-label="跳转到帧号">
+              <span id="frameTotal">/ 0</span>
+            </div>
+            <select id="fpsSelect" class="select" aria-label="播放帧率">
+              <option value="6">6 fps</option>
+              <option value="12">12 fps</option>
+              <option value="24" selected>24 fps</option>
+              <option value="30">30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+            <label class="chk"><input type="checkbox" id="tgLoop" checked> 循环播放</label>
+          </div>
+          <div class="tp-row tier-row">
+            <span class="tier-label">检查档</span>
+            <input id="tierRange" class="range tier-range" type="range" min="0" max="1024" value="0" step="1" aria-label="指定检查档位 0 到 1024">
+            <input id="tierInput" class="tier-input" type="number" min="0" max="1024" value="0" aria-label="指定档位数值">
+            <span class="tier-max">/ 1024</span>
+            <label class="chk link-chk"><input type="checkbox" id="tgFollow" checked> 跟随实际档</label>
+            <button id="btnTierActual" class="btn btn-small" type="button">回到实际档</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2>逐帧档位曲线</h2>
+          <div class="chart-legend" aria-label="曲线图例">
+            <span><i class="lg-line" style="background:var(--c-accent)"></i>实际档</span>
+            <span><i class="lg-line lg-dash" style="background:var(--c-ceil)"></i>选择上限</span>
+            <span><i class="lg-dot" style="background:var(--c-bad)"></i>阻塞帧</span>
+            <span><i class="lg-tick" style="background:var(--c-cut)"></i>切镜</span>
+          </div>
+        </div>
+        <canvas id="timeline" aria-label="逐帧实际档位与选择上限曲线，可点击跳帧"></canvas>
+        <p class="chart-hint">点击或按住拖动曲线可跳帧；红色圆点为候选全禁的零档阻塞帧；竖线为切镜帧。</p>
+      </div>
+    </section>
+
+    <aside class="col-side">
+      <section class="card" id="dataCard">
+        <div class="card-head">
+          <h2>数据与规则</h2>
+          <span class="pill" id="sourcePill">—</span>
+        </div>
+        <div id="dataSummary" class="stat-grid"></div>
+        <div id="validationBox" class="validation" hidden></div>
+        <details class="rules" open>
+          <summary>判定规则（实现口径）</summary>
+          <ul>
+            <li>档位 <code>t∈[0,1024]</code>，候选机位 <code>P(t)=look + t/1024·(ideal−look)</code>。</li>
+            <li>挡盒先按镜头半宽 <code>radius</code> 在三个轴各扩 <code>radius</code>；闭盒，擦边算碰撞。</li>
+            <li><b>arm 挡臂盒</b>：扩盒碰到「原点 look → P(t)」闭线段即禁该档；随档增长为嵌套前缀，禁档是后缀。</li>
+            <li><b>point 挡机位盒</b>：仅当 P(t) 落在扩盒内才禁该档。</li>
+            <li>启用帧窗为半开区间 <code>[from,to)</code>：<code>from ≤ frame &lt; to</code>。</li>
+            <li>切镜帧（第 0 帧恒为切镜，或 <code>cut:true</code>）：在全部 0..1024 档中取最大可用档。</li>
+            <li>其余续镜帧：只在 <code>t ≤ min(1024, 上拍实际档 + extend)</code> 的档中取最大可用档。</li>
+            <li>候选全禁时记 <code>tier=0</code> 并标 <code>blocked</code>；下帧上限按该零档累加 extend。</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="card" id="frameCard">
+        <div class="card-head">
+          <h2>当前帧决策</h2>
+          <div class="badges" id="frameBadges"></div>
+        </div>
+        <div id="frameDecision" class="decision"></div>
+      </section>
+
+      <section class="card" id="boxCard">
+        <div class="card-head">
+          <h2>指定档挡盒检查</h2>
+          <span class="pill" id="boxHitPill">—</span>
+        </div>
+        <div class="box-list" id="boxList"></div>
+      </section>
+
+      <section class="card table-card">
+        <div class="card-head">
+          <h2>逐帧记录</h2>
+          <span class="pill" id="tableCount">0 行</span>
+        </div>
+        <div class="table-scroll">
+          <table id="frameTable">
+            <thead>
+              <tr>
+                <th class="num">帧</th>
+                <th class="ctr">切</th>
+                <th>状态</th>
+                <th class="num">档</th>
+                <th class="num">上限</th>
+                <th class="num">机位 x</th>
+                <th class="num">y</th>
+                <th class="num">z</th>
+                <th>挡盒</th>
+              </tr>
+            </thead>
+            <tbody id="frameTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    纯本地计算 · 原生 Canvas 自绘三维与曲线 · 未使用任何现成碰撞库 · 导入数据不离开浏览器
+  </footer>
+</div>
+
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script src="js/sample-data.js"></script>
+<script src="js/boom-core.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
