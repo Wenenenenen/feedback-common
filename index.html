@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>骰池结算核对 · 共享重投券</title>
+<style>
+  :root {
+    --ink: #1f2430; --muted: #6b7280; --line: #e3e6ec;
+    --accent: #2563eb; --accent-soft: #eff4ff;
+    --bg: #f5f6f8; --card: #ffffff; --good: #047857; --bad: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 64px;
+    font: 15px/1.65 -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--ink); background: var(--bg);
+  }
+  main { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 18px 20px; margin-bottom: 18px;
+  }
+  details.rules { margin-bottom: 18px; }
+  details.rules summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  details.rules ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+  textarea {
+    width: 100%; min-height: 180px; resize: vertical;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    background: #fbfbfc; color: var(--ink);
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input {
+    width: 96px; padding: 6px 10px; font-size: 14px;
+    border: 1px solid var(--line); border-radius: 7px;
+  }
+  button {
+    padding: 7px 14px; font-size: 14px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { opacity: .92; }
+  .err {
+    display: none; margin-top: 12px; padding: 10px 14px; border-radius: 8px;
+    background: #fef2f2; color: var(--bad); font-size: 13.5px; white-space: pre-wrap;
+  }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: right; white-space: nowrap; }
+  th { background: #f3f4f7; font-weight: 600; }
+  td.lbl, th.lbl { text-align: left; }
+  code, .frac { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+  .dec { color: var(--muted); font-size: 12px; }
+  .big {
+    display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px;
+  }
+  .stat {
+    flex: 1 1 240px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; background: var(--accent-soft);
+  }
+  .stat .t { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .stat .v { font-size: 20px; font-weight: 650; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+  .stat .d { font-size: 13px; color: var(--good); margin-top: 4px; }
+  .chip {
+    display: inline-block; margin: 2px 4px 2px 0; padding: 2px 8px;
+    border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; background: #fbfbfc;
+  }
+  .chip .mk { color: var(--accent); font-weight: 600; }
+  .meta { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>骰池结算核对 <span style="font-weight:400;color:var(--muted);font-size:15px">共享重投券 · 精确分布</span></h1>
+  <p class="sub">按骰序精确枚举全部结算路径，概率以 BigInt 分数表示，未使用任何现成概率求解器。</p>
+
+  <details class="rules">
+    <summary>结算规则说明</summary>
+    <ul>
+      <li>按骰子编号顺序结算；首掷见「重投」标且公用券有剩余 → 扣一张券，采用唯一一次重投结果（不再重投）。</li>
+      <li>最终面带「加掷」标 → 从本骰再抽一面，只加点数，忽略其标记（不触发重投 / 加掷 / 徽记）。</li>
+      <li>每颗骰先合计点数，再取点数最高的 keep 颗，同分优先编号靠前的骰。</li>
+      <li>徽记只计入选骰最终面的标记（加掷抽出的面不计）。</li>
+      <li>重投券为全场共用、按骰序消耗——不是平均分摊到各骰（分摊会让每颗骰独立拥有重投机会，徽记率偏高）。</li>
+    </ul>
+  </details>
+
+  <section class="card">
+    <h2>1. 骰池配置（JSON）</h2>
+    <textarea id="jsonInput" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="btnFile">导入 JSON 文件…</button>
+      <button id="btnSample">载入示例</button>
+      <button id="btnSync">从 JSON 读取参数 ↓</button>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    </div>
+    <div class="row">
+      <div class="field"><label for="credits">公用重投券 credits（0~3）</label><input id="credits" type="number" min="0" max="3" step="1"></div>
+      <div class="field"><label for="keep">保留颗数 keep（1~3）</label><input id="keep" type="number" min="1" max="3" step="1"></div>
+      <div class="field"><label for="thPoints">点数门槛</label><input id="thPoints" type="number" min="0" step="1"></div>
+      <div class="field"><label for="thBadges">徽记门槛</label><input id="thBadges" type="number" min="0" step="1"></div>
+      <button class="primary" id="btnRun">开始结算</button>
+    </div>
+    <div class="err" id="errBox"></div>
+    <div class="hint">骰子以 JSON 为准；credits / keep / 门槛以上方输入框为准（载入 JSON 后可用「从 JSON 读取参数」同步）。最多 16 颗骰，每骰 1~6 面，w 为 1~10⁹ 整数。</div>
+  </section>
+
+  <section class="card" id="diceCard" style="display:none">
+    <h2>2. 骰池概览</h2>
+    <div class="tablewrap"><table id="diceTable"></table></div>
+  </section>
+
+  <section class="card" id="resultCard" style="display:none">
+    <h2>3. 门槛概率</h2>
+    <div class="big" id="statRow"></div>
+
+    <h2 style="margin-top:20px">4. 总点数 × 徽记数 联合分布</h2>
+    <div class="tablewrap"><table id="jointTable"></table></div>
+    <div class="meta" id="metaLine"></div>
+
+    <div class="grid2" style="margin-top:20px">
+      <div>
+        <h2>5. 总点数边缘分布</h2>
+        <div class="tablewrap"><table id="pointsTable"></table></div>
+      </div>
+      <div>
+        <h2>6. 徽记数边缘分布</h2>
+        <div class="tablewrap"><table id="badgesTable"></table></div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:20px">7. 每骰结算分布（核对用）</h2>
+    <div class="tablewrap"><table id="perDieTable"></table></div>
+
+    <div class="row" style="margin-top:16px">
+      <button id="btnJson">导出 JSON</button>
+      <button id="btnCsv">导出 CSV</button>
+    </div>
+  </section>
+</main>
+
+<script src="dice-core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const SAMPLE = {
+    "credits": 1,
+    "keep": 2,
+    "threshold": { "points": 5, "badges": 1 },
+    "dice": [
+      [{ "p": 0, "w": 1, "reroll": true }, { "p": 3, "w": 2, "badge": true }],
+      [{ "p": 2, "w": 1 }, { "p": 3, "w": 1, "bonus": true }],
+      [{ "p": 1, "w": 1 }, { "p": 4, "w": 1, "badge": true }]
+    ]
+  };
+
+  const $ = id => document.getElementById(id);
+  const F = DiceCore.fracToString;
+  const DEC = f => DiceCore.fracToDecimal(f, 6);
+  const PCT = f => DiceCore.fracToPercent(f, 2);
+  let lastRun = null;
+
+  function showErr(msg) {
+    const box = $('errBox');
+    box.textContent = msg;
+    box.style.display = 'block';
+  }
+  function hideErr() { $('errBox').style.display = 'none'; }
+
+  function readInt(id) {
+    const v = Number($(id).value);
+    return Number.isInteger(v) ? v : NaN;
+  }
+
+  function syncParamsFromJson() {
+    hideErr();
+    let cfg;
+    try { cfg = JSON.parse($('jsonInput').value); }
+    catch (e) { showErr('JSON 解析失败：' + e.message); return; }
+    if (Number.isInteger(cfg.credits)) $('credits').value = cfg.credits;
+    if (Number.isInteger(cfg.keep)) $('keep').value = cfg.keep;
+    if (cfg.threshold) {
+      if (Number.isInteger(cfg.threshold.points)) $('thPoints').value = cfg.threshold.points;
+      if (Number.isInteger(cfg.threshold.badges)) $('thBadges').value = cfg.threshold.badges;
+    }
+  }
+
+  function effectiveConfig() {
+    const cfg = JSON.parse($('jsonInput').value);
+    cfg.credits = readInt('credits');
+    cfg.keep = readInt('keep');
+    cfg.threshold = { points: readInt('thPoints'), badges: readInt('thBadges') };
+    return cfg;
+  }
+
+  function faceLabel(f) {
+    const marks = [];
+    if (f.reroll) marks.push('重投');
+    if (f.bonus) marks.push('加掷');
+    if (f.badge) marks.push('徽');
+    return f.p + (marks.length ? '·' + marks.join('') : '') + '×' + f.w;
+  }
+
+  function renderDice(cfg) {
+    const t = $('diceTable');
+    let html = '<tr><th class="lbl">骰</th><th class="lbl">面（点数·标记×权重）</th><th>总权重</th></tr>';
+    cfg.dice.forEach((die, i) => {
+      const W = die.reduce((s, f) => s + f.w, 0);
+      const chips = die.map(f => {
+        const marks = [];
+        if (f.reroll) marks.push('<span class="mk">重投</span>');
+        if (f.bonus) marks.push('<span class="mk">加掷</span>');
+        if (f.badge) marks.push('<span class="mk">徽</span>');
+        return '<span class="chip">' + f.p + ' 点' + (marks.length ? ' ' + marks.join(' ') : '') +
+          ' <span class="dec">×' + f.w + '</span></span>';
+      }).join('');
+      html += '<tr><td class="lbl">D' + (i + 1) + '</td><td class="lbl" style="white-space:normal">' + chips +
+        '</td><td>' + W + '</td></tr>';
+    });
+    t.innerHTML = html;
+    $('diceCard').style.display = 'block';
+  }
+
+  function statCard(title, frac) {
+    return '<div class="stat"><div class="t">' + title + '</div>' +
+      '<div class="v">' + F(frac) + '</div>' +
+      '<div class="d">≈ ' + DEC(frac) + '（' + PCT(frac) + '）</div></div>';
+  }
+
+  function renderResults(cfg, R) {
+    const th = R.thresholds;
+    $('statRow').innerHTML =
+      statCard('P(总点数 ≥ ' + th.points + ' 且 徽记 ≥ ' + th.badges + ')', th.both) +
+      statCard('P(总点数 ≥ ' + th.points + ')', th.pointsOnly) +
+      statCard('P(徽记 ≥ ' + th.badges + ')', th.badgesOnly);
+
+    // 联合分布表
+    const pts = [...new Set(R.joint.map(r => r.points))].sort((a, b) => a - b);
+    const bds = [...new Set(R.joint.map(r => r.badges))].sort((a, b) => a - b);
+    const cellMap = new Map(R.joint.map(r => [r.points + '|' + r.badges, r.prob]));
+    const pm = new Map(R.pointsMarginal.map(r => [r.points, r.prob]));
+    const bm = new Map(R.badgesMarginal.map(r => [r.badges, r.prob]));
+    let html = '<tr><th class="lbl">总点数 \\ 徽记数</th>' +
+      bds.map(b => '<th>' + b + '</th>').join('') + '<th>合计</th></tr>';
+    for (const p of pts) {
+      html += '<tr><td class="lbl"><b>' + p + '</b></td>';
+      for (const b of bds) {
+        const f = cellMap.get(p + '|' + b);
+        html += '<td>' + (f ? '<span class="frac">' + F(f) + '</span><br><span class="dec">' + DEC(f) + '</span>' : '—') + '</td>';
+      }
+      const rowSum = pm.get(p);
+      html += '<td><span class="frac">' + F(rowSum) + '</span><br><span class="dec">' + DEC(rowSum) + '</span></td></tr>';
+    }
+    html += '<tr><td class="lbl"><b>合计</b></td>';
+    for (const b of bds) {
+      const f = bm.get(b);
+      html += '<td><span class="frac">' + F(f) + '</span><br><span class="dec">' + DEC(f) + '</span></td>';
+    }
+    html += '<td><span class="frac">1</span></td></tr>';
+    $('jointTable').innerHTML = html;
+    $('metaLine').textContent = '精确枚举末态 ' + R.stateCount + ' 个；联合分布 ' + R.joint.length + ' 格。' +
+      '保留 keep=' + cfg.keep + ' 颗（同分取小编号），徽记只计入选骰最终面。';
+
+    // 边缘分布
+    $('pointsTable').innerHTML = '<tr><th>总点数</th><th>概率（分数）</th><th>近似</th></tr>' +
+      R.pointsMarginal.map(r => '<tr><td>' + r.points + '</td><td class="frac">' + F(r.prob) +
+        '</td><td class="dec">' + DEC(r.prob) + '</td></tr>').join('');
+    $('badgesTable').innerHTML = '<tr><th>徽记数</th><th>概率（分数）</th><th>近似</th></tr>' +
+      R.badgesMarginal.map(r => '<tr><td>' + r.badges + '</td><td class="frac">' + F(r.prob) +
+        '</td><td class="dec">' + DEC(r.prob) + '</td></tr>').join('');
+
+    // 每骰结算分布
+    let dh = '<tr><th class="lbl">骰</th><th class="lbl">最终结算（点数·徽 → 概率）</th></tr>';
+    R.marginals.forEach((rows, i) => {
+      const chips = rows.map(o =>
+        '<span class="chip">' + o.points + ' 点' + (o.badge ? '<span class="mk">·徽</span>' : '') +
+        ' → <span class="frac">' + F(o.prob) + '</span> <span class="dec">(' + DEC(o.prob) + ')</span></span>'
+      ).join('');
+      dh += '<tr><td class="lbl">D' + (i + 1) + '</td><td class="lbl" style="white-space:normal">' + chips + '</td></tr>';
+    });
+    $('perDieTable').innerHTML = dh;
+
+    $('resultCard').style.display = 'block';
+  }
+
+  function run() {
+    hideErr();
+    let cfg;
+    try { cfg = effectiveConfig(); }
+    catch (e) { showErr('JSON 解析失败：' + e.message); return; }
+    let R;
+    try { R = DiceCore.computeJoint(cfg); }
+    catch (e) { showErr(e.message); return; }
+    lastRun = { cfg, R };
+    renderDice(cfg);
+    renderResults(cfg, R);
+  }
+
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function exportJson() {
+    if (!lastRun) return;
+    const { cfg, R } = lastRun;
+    const out = {
+      config: cfg,
+      threshold: {
+        points: R.thresholds.points,
+        badges: R.thresholds.badges,
+        both: { fraction: F(R.thresholds.both), decimal: DEC(R.thresholds.both) },
+        pointsOnly: { fraction: F(R.thresholds.pointsOnly), decimal: DEC(R.thresholds.pointsOnly) },
+        badgesOnly: { fraction: F(R.thresholds.badgesOnly), decimal: DEC(R.thresholds.badgesOnly) }
+      },
+      joint: R.joint.map(r => ({
+        points: r.points, badges: r.badges,
+        fraction: F(r.prob), decimal: DEC(r.prob)
+      })),
+      pointsMarginal: R.pointsMarginal.map(r => ({ points: r.points, fraction: F(r.prob), decimal: DEC(r.prob) })),
+      badgesMarginal: R.badgesMarginal.map(r => ({ badges: r.badges, fraction: F(r.prob), decimal: DEC(r.prob) })),
+      perDie: R.marginals.map((rows, i) => ({
+        die: i + 1,
+        outcomes: rows.map(o => ({ points: o.points, badge: o.badge, fraction: F(o.prob), decimal: DEC(o.prob) }))
+      })),
+      stateCount: R.stateCount
+    };
+    download('dice-joint-distribution.json', JSON.stringify(out, null, 2), 'application/json');
+  }
+
+  function exportCsv() {
+    if (!lastRun) return;
+    const { R } = lastRun;
+    const lines = ['points,badges,probability_fraction,probability_decimal'];
+    for (const r of R.joint) lines.push(r.points + ',' + r.badges + ',' + F(r.prob) + ',' + DEC(r.prob));
+    download('dice-joint-distribution.csv', lines.join('\n'), 'text/csv');
+  }
+
+  $('btnRun').addEventListener('click', run);
+  $('btnSync').addEventListener('click', syncParamsFromJson);
+  $('btnSample').addEventListener('click', () => {
+    $('jsonInput').value = JSON.stringify(SAMPLE, null, 2);
+    syncParamsFromJson();
+    run();
+  });
+  $('btnFile').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      $('jsonInput').value = rd.result;
+      syncParamsFromJson();
+      run();
+    };
+    rd.readAsText(file);
+    e.target.value = '';
+  });
+  $('btnJson').addEventListener('click', exportJson);
+  $('btnCsv').addEventListener('click', exportCsv);
+
+  // 初始：载入示例并结算
+  $('jsonInput').value = JSON.stringify(SAMPLE, null, 2);
+  syncParamsFromJson();
+  run();
+})();
+</script>
+</body>
+</html>
