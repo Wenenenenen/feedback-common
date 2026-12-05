@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161f2c'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%234fc3f7'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23ffd54f'/%3E%3C/svg%3E">
+  <title>展厅光照候选复用 · 校验台</title>
+  <link rel="stylesheet" href="app/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1><span class="logo">光</span>展厅光照候选复用校验台
+      <span class="badge" id="engineBadge">手写两阶段加权选样 · 无蓄水池库</span>
+    </h1>
+    <p class="sub">镜头挪动后旧表面防串光 · 像素扫描顺序固定 · LCG 固定槽位消耗 · 精确整数比较（等号保留原样本）</p>
+    <div class="chips">
+      <span class="chip">累计 ≤ 240000 像素</span>
+      <span class="chip">固定 8 盏灯（0–7）</span>
+      <span class="chip">阶段一 temporal：2 本地 + prev 最终样本（3 槽/像素）</span>
+      <span class="chip">阶段二 spatial：四邻一阶段快照（4 槽/像素）</span>
+      <span class="chip">同表面才借样 · n=min(8,count) · 零权仍计数</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- ================= 控制栏 ================= -->
+    <aside class="panel controls" aria-label="控制面板">
+      <section>
+        <h2>数据场景</h2>
+        <div class="dataset-name" id="datasetName">内置样例</div>
+        <div class="dataset-meta" id="datasetMeta">—</div>
+        <div class="row wrap" style="margin-top:9px">
+          <label class="btn file">选择 scene.json
+            <input type="file" id="fileInput" accept=".json,application/json" hidden>
+          </label>
+          <button id="loadSampleBtn" class="ghost">恢复内置样例</button>
+        </div>
+        <div class="drop-hint">也可将 scene.json 拖入页面任意位置</div>
+      </section>
+
+      <section>
+        <h2>随机种子（uint32）</h2>
+        <div class="row">
+          <input type="number" id="seedInput" min="0" max="4294967295" step="1" value="1729" aria-label="随机种子">
+          <button id="randomSeedBtn" class="icon" title="随机生成种子" aria-label="随机种子">🎲</button>
+        </div>
+        <button id="recomputeBtn" class="primary">应用种子并重新计算</button>
+        <div class="stats" id="computeStats">尚未计算</div>
+      </section>
+
+      <section>
+        <h2>帧导航（结果已全帧算出）</h2>
+        <div class="row">
+          <button id="prevFrameBtn" aria-label="上一帧">← 上一帧</button>
+          <span class="badge" id="frameLabel" style="flex:1;justify-content:center">帧 0 / 0</span>
+          <button id="nextFrameBtn" aria-label="下一帧">下一帧 →</button>
+        </div>
+        <input type="range" id="frameSlider" min="0" max="0" value="0" step="1" aria-label="帧滑块">
+        <div class="row">
+          <input type="number" id="frameJump" class="small" min="0" step="1" value="0" aria-label="跳转帧号">
+          <button id="jumpBtn">跳转到帧</button>
+          <button id="lastFrameBtn" class="ghost">末帧</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>显示视图</h2>
+        <select id="viewMode" aria-label="视图模式">
+          <option value="bright">亮度热力图（brightness256 ÷ 256）</option>
+          <option value="surface">表面编号（稳定哈希配色）</option>
+          <option value="tlight">阶段一灯号 temporal</option>
+          <option value="slight">阶段二灯号 spatial（最终）</option>
+        </select>
+        <select id="normMode" style="margin-top:8px" aria-label="亮度归一化">
+          <option value="frame">亮度归一：本帧最大值</option>
+          <option value="all">亮度归一：全部帧最大值</option>
+          <option value="fixed">亮度归一：理论上限 32760（显示值）</option>
+        </select>
+        <label class="check"><input type="checkbox" id="showGrid" checked> 绘制网格与像素下标（小图自动放大标注）</label>
+        <label class="check"><input type="checkbox" id="showLabels" checked> 大格子内标注灯号/下标</label>
+      </section>
+
+      <section>
+        <h2>导出与自检</h2>
+        <button id="exportBtn" class="primary">导出当前帧逐像素 JSON</button>
+        <div class="row" style="margin-top:8px">
+          <button id="copyJsonBtn" class="ghost" style="flex:1">复制当前帧 JSON</button>
+          <button id="selfCheckBtn" class="ghost" style="flex:1">抽检回放 200 像素</button>
+        </div>
+        <div class="stats" id="exportStatus"></div>
+        <details class="conv">
+          <summary>整数运算约定摘要</summary>
+          <ul>
+            <li>LCG：<code>r=(1664525r+1013904223) mod 2³²</code>，每槽先推进再比较；各帧共用连续状态。</li>
+            <li>选样：先 <code>weight+=w, count+=n</code>，再在 <code>r×weight &lt; w×2³²</code>（精确整数）时换灯；等号保留原样本；<code>w=0</code> 不换灯但 count 仍加 n。</li>
+            <li>gain=<code>min(4096, floor(weight/(count×p)))</code>，p 为当前像素该灯分。</li>
+            <li>复用：无来源 / 表面不同 / 来源灯 null → 贡献 0（随机字照耗）；否则 <code>n=min(8,来源count)</code>，<code>w=n×来源gain×当前灯分</code>。</li>
+            <li>亮度 <code>brightness256=8×gain×p</code>（选中灯可见时），否则 0；遮挡不改阶段记录，样本可供下一帧。</li>
+            <li>每帧先算完全部像素阶段一（3 槽/像素），再算阶段二（4 槽/像素，读完整一阶段快照，越界槽也耗字）。</li>
+          </ul>
+        </details>
+      </section>
+    </aside>
+
+    <!-- ================= 画布 ================= -->
+    <main class="stage">
+      <div class="canvas-panel">
+        <div class="frame-bar">
+          <span class="frame-title" id="canvasFrameTitle">帧 0</span>
+          <span class="row" style="gap:6px">
+            <span class="badge" id="sizeBadge">—</span>
+            <span class="badge" id="selBadge">未选择像素</span>
+          </span>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap" style="margin-top:10px">
+          <div class="canvas-box" id="canvasBox">
+            <canvas id="baseCanvas" width="4" height="2"></canvas>
+            <canvas id="overlayCanvas"></canvas>
+          </div>
+          <div class="drop-overlay">松开鼠标，载入 scene.json</div>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="hover-readout" id="hoverReadout">把鼠标移到像素上查看坐标；点击像素查看两阶段明细。</div>
+      </div>
+    </main>
+
+    <!-- ================= 检查器 ================= -->
+    <aside class="panel inspector" aria-label="像素检查器">
+      <div id="inspectorEmpty" class="empty">
+        <div style="font-size:30px;margin-bottom:8px">🔍</div>
+        点击画布中的任意像素，<br>查看该像素 <b style="color:var(--accent)">temporal（阶段一）</b> 与
+        <b style="color:var(--accent-2)">spatial（阶段二）</b> 的<br>
+        灯号、权重、候选数、gain，以及 7 个随机槽的逐槽精确比较。
+      </div>
+      <div class="insp-head" id="inspHead" hidden></div>
+      <div class="insp-body" id="inspBody" hidden></div>
+    </aside>
+  </div>
+
+  <footer class="app-footer">
+    纯静态页面 · 引擎见 <code>app/engine.js</code>（手写两阶段加权选样，无任何蓄水池采样库）·
+    正确性由 <code>tools/verify.js</code> 与独立 Python 任意精度预言机 <code>tools/reference.py</code> 逐像素差分保证 ·
+    本地运行：<code>python3 -m http.server 8123</code> 后打开 <code>http://localhost:8123/</code>
+  </footer>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app/sample-scene.js"></script>
+  <script src="app/engine.js"></script>
+  <script src="app/ui.js"></script>
+</body>
+</html>
