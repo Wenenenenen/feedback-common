@@ -1,0 +1,1232 @@
+<title>守卫听声轨迹台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* 布局：上方粘性工具条 + 主区双栏（左画布右标签页），窄屏堆叠 */
+:root {
+  --bg: #edf1f5;
+  --surface: #ffffff;
+  --surface-2: #f4f7fa;
+  --border: #d7dee7;
+  --fg: #15202c;
+  --muted: #5c6c7d;
+  --accent: #0c7a86;
+  --accent-strong: #0a5d66;
+  --accent-soft: rgba(12, 122, 134, 0.12);
+  --warn: #a8640a;
+  --warn-soft: rgba(168, 100, 10, 0.13);
+  --danger: #bb3426;
+  --danger-soft: rgba(187, 52, 38, 0.1);
+  --edge: #98a7b6;
+  --shadow: 0 1px 2px rgba(16, 32, 44, .06), 0 4px 14px rgba(16, 32, 44, .07);
+  --radius: 10px;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e151e;
+    --surface: #151f2b;
+    --surface-2: #1b2735;
+    --border: #2b3c4e;
+    --fg: #e2eaf3;
+    --muted: #8fa2b6;
+    --accent: #3cc6d3;
+    --accent-strong: #7fe0e9;
+    --accent-soft: rgba(60, 198, 211, 0.14);
+    --warn: #e0a44a;
+    --warn-soft: rgba(224, 164, 74, 0.14);
+    --danger: #ef7a6c;
+    --danger-soft: rgba(239, 122, 108, 0.13);
+    --edge: #43586d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .3);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e151e;
+  --surface: #151f2b;
+  --surface-2: #1b2735;
+  --border: #2b3c4e;
+  --fg: #e2eaf3;
+  --muted: #8fa2b6;
+  --accent: #3cc6d3;
+  --accent-strong: #7fe0e9;
+  --accent-soft: rgba(60, 198, 211, 0.14);
+  --warn: #e0a44a;
+  --warn-soft: rgba(224, 164, 74, 0.14);
+  --danger: #ef7a6c;
+  --danger-soft: rgba(239, 122, 108, 0.13);
+  --edge: #43586d;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .3);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 20;
+  background: var(--surface);
+}
+.wrap {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+/* ---------- 顶栏 ---------- */
+header.topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 15;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+  flex-wrap: wrap;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: .2px;
+  white-space: nowrap;
+}
+.brand .sub {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar .spacer { flex: 1; }
+.btn {
+  font: 500 13px var(--font-body);
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary,
+:root:not([data-theme="light"]) .btn.primary { color: #06242a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn.primary { color: #06242a; }
+}
+.btn:active { transform: translateY(1px); }
+.btn:focus-visible, input:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---------- 主布局 ---------- */
+main.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 410px;
+  gap: 16px;
+  padding-block: 16px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  main.layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- 画布舞台 ---------- */
+.stage {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + 57px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  height: calc(100vh - 90px);
+  min-height: 380px;
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 900px) {
+  .stage { position: static; height: 54vh; }
+}
+.stage-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+.stage-bar input[type="search"] {
+  min-width: 0;
+  width: 130px;
+  flex: 1;
+}
+.canvas-host { position: relative; flex: 1; min-height: 0; }
+canvas#graph { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+canvas#graph.dragging { cursor: grabbing; }
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  max-width: 240px;
+  z-index: 5;
+  display: none;
+}
+.tooltip .tt-name { font-family: var(--font-mono); font-weight: 600; font-size: 13px; }
+.tooltip .tt-row { color: var(--muted); font-family: var(--font-mono); }
+.tooltip .tt-src { color: var(--warn); font-weight: 600; }
+.legend {
+  display: flex;
+  gap: 14px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.legend .key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1px solid var(--border); }
+.dot.reach { background: var(--accent); border-color: var(--accent); }
+.dot.source { background: var(--accent); border: 2px solid var(--warn); }
+.dot.unreach { background: var(--surface); }
+.dot.sel { background: var(--surface); border: 2px solid var(--fg); }
+.line-key { width: 18px; height: 0; border-top: 3px solid var(--accent); display: inline-block; }
+
+/* ---------- 侧栏 ---------- */
+aside.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  min-width: 0;
+}
+.panel-head { padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.field:first-child { margin-top: 0; }
+.field label { font-size: 12px; color: var(--muted); letter-spacing: .3px; }
+select, input[type="number"], input[type="search"], input[type="text"] {
+  font: 400 13px var(--font-body);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  width: 100%;
+  min-width: 0;
+}
+input.mono, .mono { font-family: var(--font-mono); }
+.stats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.tabs { display: flex; border-bottom: 1px solid var(--border); }
+.tabs button {
+  flex: 1;
+  font: 600 13px var(--font-body);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 10px 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-body { padding: 14px; max-height: 62vh; overflow-y: auto; }
+@media (max-width: 900px) { .tab-body { max-height: none; } }
+
+/* ---------- 路线 ---------- */
+.route-empty { color: var(--muted); font-size: 13px; }
+.route-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--surface-2);
+  margin-bottom: 10px;
+}
+.route-card .rc-title { font-family: var(--font-mono); font-weight: 600; font-size: 14px; word-break: break-all; }
+.route-card .rc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 8px; }
+.rc-grid .k { font-size: 11px; color: var(--muted); }
+.rc-grid .v { font-family: var(--font-mono); font-size: 13px; }
+.hop {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px dashed var(--border);
+}
+.hop:first-child { border-top: none; }
+.hop .idx {
+  font-family: var(--font-mono);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  padding-top: 2px;
+}
+.hop .hop-body { min-width: 0; }
+.hop .hop-rooms { font-family: var(--font-mono); font-size: 13px; word-break: break-all; }
+.hop .hop-meta { font-size: 12px; color: var(--muted); font-family: var(--font-mono); margin-top: 2px; }
+.hop .door-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 5px;
+  padding: 0 6px;
+  margin: 0 2px;
+}
+.timeline { margin-top: 12px; }
+.timeline h4, .section-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 14px 0 8px;
+}
+.tl-row { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 8px; align-items: center; margin-bottom: 5px; }
+.tl-row .tl-id { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.tl-track { position: relative; height: 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.tl-open { position: absolute; top: 0; bottom: 0; background: var(--accent-soft); border-right: 1px solid var(--accent); }
+.tl-cross { position: absolute; top: -2px; bottom: -2px; background: var(--accent); border-radius: 2px; }
+.tl-scale { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin: 2px 0 0 54px; }
+
+/* ---------- 门编辑 ---------- */
+.door-search { margin-bottom: 10px; }
+.door-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin-bottom: 8px;
+  background: var(--surface-2);
+}
+.door-row.onpath { border-color: var(--accent); }
+.door-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.door-head .badge {
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 5px;
+  padding: 1px 7px;
+}
+.iv-row { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.iv-row .sep { color: var(--muted); font-family: var(--font-mono); }
+.iv-row input { padding: 6px 8px; font-family: var(--font-mono); font-size: 12.5px; }
+.iv-err { grid-column: 1 / -1; color: var(--danger); font-size: 12px; background: var(--danger-soft); border-radius: 6px; padding: 4px 8px; }
+.merged { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+.door-actions { display: flex; gap: 8px; margin-top: 6px; }
+.btn.mini { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+.btn.danger-mini { color: var(--danger); }
+.list-note { font-size: 12px; color: var(--muted); padding: 6px 2px; }
+
+/* ---------- 导出 ---------- */
+.export-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+textarea.export-box {
+  width: 100%;
+  min-height: 220px;
+  font: 400 12px/1.55 var(--font-mono);
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  resize: vertical;
+}
+.table-host { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { font-family: var(--font-display); font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); background: var(--surface-2); position: sticky; top: 0; }
+td.mono { font-family: var(--font-mono); }
+tr.unreachable { color: var(--muted); }
+tr.selected-row td { background: var(--accent-soft); }
+.pager { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+/* ---------- 横幅提示 ---------- */
+.banner {
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.banner.error { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+.banner.warn { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.banner ul { margin: 6px 0 0; padding-left: 18px; }
+.drop-hint {
+  position: absolute;
+  inset: 10px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  color: var(--accent-strong);
+  z-index: 8;
+  pointer-events: none;
+}
+.canvas-host.dragging-file .drop-hint { display: flex; }
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--fg);
+  color: var(--bg);
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  z-index: 50;
+  opacity: 0;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+
+<div class="wrap">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>守卫听声轨迹台</h1>
+        <span class="sub">定时门 · 穿门覆盖 · 最早到达传播</span>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn" id="btn-sample" type="button">载入样例</button>
+      <button class="btn primary" id="btn-import" type="button">导入 JSON</button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+      <button class="btn" id="btn-theme" type="button" title="切换明暗主题">◐</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="stage-bar">
+        <input type="search" id="room-search" list="room-list" placeholder="搜索房间并定位…" autocomplete="off">
+        <datalist id="room-list"></datalist>
+        <button class="btn mini" id="btn-locate" type="button">定位</button>
+        <button class="btn mini" id="btn-zoom-in" type="button">＋</button>
+        <button class="btn mini" id="btn-zoom-out" type="button">－</button>
+        <button class="btn mini" id="btn-fit" type="button">适配</button>
+      </div>
+      <div class="canvas-host" id="canvas-host">
+        <canvas id="graph"></canvas>
+        <div class="tooltip" id="tooltip"></div>
+        <div class="drop-hint">松开以导入 guard-sound.json</div>
+      </div>
+      <div class="legend">
+        <span class="key"><span class="dot source"></span>发声房</span>
+        <span class="key"><span class="dot reach"></span>可到达</span>
+        <span class="key"><span class="dot unreach"></span>不可到达</span>
+        <span class="key"><span class="dot sel"></span>当前选中</span>
+        <span class="key"><span class="line-key"></span>选中路线的门</span>
+        <span class="key">滚轮缩放 · 拖拽平移 · 点房看路线</span>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="panel-head">
+        <div class="field">
+          <label for="pulse-select">声音记录（pulse）</label>
+          <select id="pulse-select"></select>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="tabs">
+        <button type="button" data-tab="route" class="active">传播路线</button>
+        <button type="button" data-tab="doors">门控编辑</button>
+        <button type="button" data-tab="export">导出</button>
+      </div>
+
+      <div class="tab-body" id="tab-route"></div>
+      <div class="tab-body" id="tab-doors" hidden>
+        <input type="search" class="door-search" id="door-search" placeholder="按门号 / 房间名筛选…" autocomplete="off">
+        <div id="door-list"></div>
+      </div>
+      <div class="tab-body" id="tab-export" hidden>
+        <div class="export-actions">
+          <button class="btn mini primary" id="btn-copy-json" type="button">复制 JSON</button>
+          <button class="btn mini" id="btn-copy-csv" type="button">复制 CSV</button>
+        </div>
+        <div class="field">
+          <input type="search" id="export-filter" placeholder="筛选房间…" autocomplete="off">
+        </div>
+        <div class="table-host" style="margin-top:10px; max-height:340px; overflow-y:auto;">
+          <table id="export-table">
+            <thead><tr><th>房间</th><th>到达拍</th><th>剩余响度</th><th>门序列</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button class="btn mini" id="page-prev" type="button">上一页</button>
+          <span id="page-info"></span>
+          <button class="btn mini" id="page-next" type="button">下一页</button>
+        </div>
+        <h4 class="section-title" style="margin-top:16px;">完整 JSON</h4>
+        <textarea class="export-box" id="export-json" readonly></textarea>
+      </div>
+    </aside>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { validateData, validateInterval, mergeIntervals, propagate, rebuildPath, buildExport } from './engine.js';
+
+const SAMPLE = {"until":16,"rooms":["yard","hall","loft"],"doors":[{"id":1,"from":"yard","to":"hall","ticks":2,"loss":1,"open":[[2,12]]},{"id":2,"from":"hall","to":"loft","ticks":3,"loss":2,"open":[[6,15]]}],"pulses":[{"id":1,"room":"yard","tick":0,"power":5}]};
+const PAGE_SIZE = 80;
+const CELL = 92, R = 13;
+
+const state = {
+  data: null,
+  result: null,
+  pulseId: null,
+  selected: null,
+  tab: 'route',
+  doorFilter: '',
+  exportFilter: '',
+  page: 0,
+  view: { scale: 1, ox: 0, oy: 0 },
+  pos: new Map(),
+  idx: new Map(),
+};
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => (n === null || n === undefined) ? '—' : Number(n).toLocaleString('en-US');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function deepCopy(o) { return JSON.parse(JSON.stringify(o)); }
+
+/* ---------- 主题 ---------- */
+function applyTheme(theme) {
+  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('gst-theme', theme); } catch { /* 忽略 */ }
+  draw();
+}
+$('btn-theme').addEventListener('click', () => {
+  const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
+  applyTheme(dark ? 'light' : 'dark');
+});
+try {
+  const saved = localStorage.getItem('gst-theme');
+  if (saved) applyTheme(saved);
+} catch { /* 忽略 */ }
+
+function token(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+/* ---------- 数据装载与计算 ---------- */
+function loadData(data, sourceName) {
+  const { errors, warnings } = validateData(data);
+  if (errors.length) {
+    $('tab-route').innerHTML = `<div class="banner error"><strong>数据校验失败，未装载</strong><ul>${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+    return false;
+  }
+  state.data = deepCopy(data);
+  state.idx = new Map(state.data.rooms.map((n, i) => [n, i]));
+  layoutPositions();
+  const savedPulse = state.data.pulses.find((p) => p.id === state.pulseId);
+  state.pulseId = (savedPulse || state.data.pulses[0])?.id ?? null;
+  state.selected = null;
+  state.page = 0;
+  recompute();
+  buildPulseSelect();
+  $('room-list').innerHTML = state.data.rooms.map((r) => `<option value="${esc(r)}">`).join('');
+  if (warnings.length) toast(warnings[0]);
+  if (sourceName) toast(`已导入 ${sourceName}：${state.data.rooms.length} 房 / ${state.data.doors.length} 门`);
+  snapshot();
+  fitView();
+  renderAll();
+  return true;
+}
+
+function currentPulse() {
+  return state.data.pulses.find((p) => p.id === state.pulseId) || state.data.pulses[0];
+}
+
+function recompute() {
+  const pulse = currentPulse();
+  state.result = pulse ? propagate(state.data, pulse) : null;
+  snapshot();
+}
+
+function snapshot() {
+  try {
+    window.claude?.hot?.snapshot?.({
+      data: state.data, pulseId: state.pulseId, selected: state.selected,
+    });
+  } catch { /* 热更新钩子可选 */ }
+}
+
+function layoutPositions() {
+  const n = state.data.rooms.length;
+  const cols = Math.ceil(Math.sqrt(n));
+  state.pos.clear();
+  state.data.rooms.forEach((name, i) => {
+    state.pos.set(name, { x: (i % cols) * CELL + CELL / 2, y: Math.floor(i / cols) * CELL + CELL / 2 });
+  });
+  state.cols = cols;
+  state.rows = Math.ceil(n / cols);
+}
+
+/* ---------- 画布 ---------- */
+const canvas = $('graph');
+const ctx = canvas.getContext('2d');
+let cssW = 0, cssH = 0, dpr = 1;
+
+function resizeCanvas() {
+  const host = $('canvas-host');
+  const rect = host.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cssW = rect.width; cssH = rect.height;
+  canvas.width = Math.max(1, Math.round(cssW * dpr));
+  canvas.height = Math.max(1, Math.round(cssH * dpr));
+  // 宿主尺寸显著变化（手机/桌面切换、窗口缩放）时重新适配，普通重绘不平移用户视图
+  if (state.data && (
+    Math.abs(cssW - lastCssW) > Math.max(40, lastCssW * 0.15) ||
+    Math.abs(cssH - lastCssH) > Math.max(40, lastCssH * 0.15)
+  )) {
+    fitView();
+  }
+  lastCssW = cssW; lastCssH = cssH;
+  draw();
+}
+let lastCssW = 0, lastCssH = 0;
+new ResizeObserver(resizeCanvas).observe($('canvas-host'));
+
+function worldToScreen(p) {
+  return { x: p.x * state.view.scale + state.view.ox, y: p.y * state.view.scale + state.view.oy };
+}
+function screenToWorld(x, y) {
+  return { x: (x - state.view.ox) / state.view.scale, y: (y - state.view.oy) / state.view.scale };
+}
+
+function pathDoorSet() {
+  if (!state.selected || !state.result) return new Set();
+  const i = state.idx.get(state.selected);
+  const label = state.result.labels[i];
+  if (!label) return new Set();
+  return new Set(rebuildPath(state.result.labels, i).doors);
+}
+
+function draw() {
+  if (!state.data) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const C = {
+    bg: token('--surface'), edge: token('--edge'), accent: token('--accent'),
+    border: token('--border'), fg: token('--fg'), muted: token('--muted'), warn: token('--warn'),
+    surface2: token('--surface-2'),
+  };
+  const { scale } = state.view;
+  const srcRoom = currentPulse()?.room;
+  const pathDoors = pathDoorSet();
+  const pathNodeSet = new Set();
+  if (state.selected) {
+    const lb = state.result.labels[state.idx.get(state.selected)];
+    if (lb) {
+      let cur = lb;
+      while (cur) {
+        const ri = state.result.labels.indexOf(cur);
+        pathNodeSet.add(state.data.rooms[ri]);
+        cur = cur.prev;
+      }
+    }
+  }
+
+  // 边
+  ctx.lineCap = 'round';
+  for (const door of state.data.doors) {
+    const a = state.pos.get(door.from), b = state.pos.get(door.to);
+    const onPath = pathDoors.has(door.id);
+    const sa = worldToScreen(a), sb = worldToScreen(b);
+    ctx.beginPath();
+    if (door.from === door.to) {
+      ctx.arc(sa.x, sa.y, R * scale * 0.8, 0, Math.PI * 1.7);
+    } else {
+      // 门 id 决定的轻微法向偏移，错开平行边
+      const dx = sb.x - sa.x, dy = sb.y - sa.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const off = ((door.id % 5) - 2) * 1.6;
+      const nx = -dy / len * off, ny = dx / len * off;
+      ctx.moveTo(sa.x + nx, sa.y + ny);
+      ctx.lineTo(sb.x + nx, sb.y + ny);
+      if (onPath) drawArrow(sa.x + nx, sa.y + ny, sb.x + nx, sb.y + ny, C.accent, scale);
+    }
+    ctx.strokeStyle = onPath ? C.accent : C.edge;
+    ctx.globalAlpha = onPath ? 0.95 : 0.32;
+    ctx.lineWidth = onPath ? 2.6 : 1;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // 节点
+  const showLabels = R * scale > 8;
+  state.data.rooms.forEach((name, i) => {
+    const p = worldToScreen(state.pos.get(name));
+    const label = state.result?.labels[i] ?? null;
+    const reachable = !!label;
+    const isSrc = name === srcRoom;
+    const isSel = name === state.selected;
+    const onPath = pathNodeSet.has(name);
+    const rr = R * scale;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+    if (reachable) {
+      ctx.fillStyle = (onPath || isSel) ? C.accent : C.accent;
+      ctx.globalAlpha = onPath ? 1 : 0.85;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = C.bg;
+      ctx.fill();
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    if (isSrc) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr + 3.5, 0, Math.PI * 2);
+      ctx.strokeStyle = C.warn;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+    if (isSel) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr + 3.5, 0, Math.PI * 2);
+      ctx.strokeStyle = C.fg;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    if (showLabels) {
+      ctx.font = `500 ${Math.max(10, 11.5 * Math.min(scale, 1.4))}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = reachable ? C.muted : C.muted;
+      ctx.fillText(name, p.x, p.y + rr + 13);
+    }
+  });
+}
+
+function drawArrow(x1, y1, x2, y2, color, scale) {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const px = x1 + (x2 - x1) * 0.72, py = y1 + (y2 - y1) * 0.72;
+  const s = Math.max(5, 7 * scale);
+  ctx.beginPath();
+  ctx.moveTo(px + Math.cos(ang) * s, py + Math.sin(ang) * s);
+  ctx.lineTo(px + Math.cos(ang + 2.5) * s, py + Math.sin(ang + 2.5) * s);
+  ctx.lineTo(px + Math.cos(ang - 2.5) * s, py + Math.sin(ang - 2.5) * s);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function fitView() {
+  if (!state.data) return;
+  const worldW = state.cols * CELL, worldH = state.rows * CELL;
+  const pad = 46;
+  const scale = Math.min((cssW - pad * 2) / worldW, (cssH - pad * 2) / worldH, 2.5);
+  state.view.scale = scale;
+  state.view.ox = (cssW - worldW * scale) / 2;
+  state.view.oy = (cssH - worldH * scale) / 2;
+  draw();
+}
+
+function zoomAt(factor, sx = cssW / 2, sy = cssH / 2) {
+  const v = state.view;
+  const before = screenToWorld(sx, sy);
+  v.scale = Math.min(6, Math.max(0.08, v.scale * factor));
+  v.ox = sx - before.x * v.scale;
+  v.oy = sy - before.y * v.scale;
+  draw();
+}
+
+/* 画布交互 */
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy, moved: false };
+  canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    state.view.ox = drag.ox + dx;
+    state.view.oy = drag.oy + dy;
+    $('tooltip').style.display = 'none';
+    draw();
+    return;
+  }
+  const w = screenToWorld(sx, sy);
+  const hit = hitRoom(w);
+  canvas.style.cursor = hit ? 'pointer' : 'grab';
+  showTooltip(hit, sx, sy);
+});
+canvas.addEventListener('pointerup', (e) => {
+  canvas.classList.remove('dragging');
+  const wasDrag = drag?.moved;
+  drag = null;
+  if (wasDrag) return;
+  const rect = canvas.getBoundingClientRect();
+  const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+  const hit = hitRoom(w);
+  selectRoom(hit);
+});
+canvas.addEventListener('pointerleave', () => { $('tooltip').style.display = 'none'; });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top);
+}, { passive: false });
+
+function hitRoom(w) {
+  let best = null, bestD = (R + 6) ** 2;
+  for (const [name, p] of state.pos) {
+    const d = (w.x - p.x) ** 2 + (w.y - p.y) ** 2;
+    if (d < bestD) { bestD = d; best = name; }
+  }
+  return best;
+}
+
+function showTooltip(name, sx, sy) {
+  const tip = $('tooltip');
+  if (!name || !state.result) { tip.style.display = 'none'; return; }
+  const i = state.idx.get(name);
+  const lb = state.result.labels[i];
+  const pulse = currentPulse();
+  tip.innerHTML = lb
+    ? `<div class="tt-name">${esc(name)}${name === pulse.room ? ' <span class="tt-src">（发声房）</span>' : ''}</div>
+       <div class="tt-row">到达拍 ${fmt(lb.tick)} · 剩余响度 ${lb.power}</div>
+       <div class="tt-row">门序列 [${rebuildPath(state.result.labels, i).doors.join(', ')}]</div>`
+    : `<div class="tt-name">${esc(name)}</div><div class="tt-row">声音不可到达</div>`;
+  tip.style.display = 'block';
+  const hostW = $('canvas-host').clientWidth;
+  tip.style.left = Math.min(sx + 14, hostW - tip.clientWidth - 8) + 'px';
+  tip.style.top = Math.max(8, sy - tip.clientHeight - 10) + 'px';
+}
+
+$('btn-zoom-in').addEventListener('click', () => zoomAt(1.25));
+$('btn-zoom-out').addEventListener('click', () => zoomAt(1 / 1.25));
+$('btn-fit').addEventListener('click', fitView);
+
+function selectRoom(name) {
+  state.selected = name;
+  try { localStorage.setItem('gst-selected', name ?? ''); } catch { /* 忽略 */ }
+  draw();
+  renderRoute();
+  renderDoorList();
+  renderExportTable();
+  if (name) {
+    state.tab = 'route';
+    switchTab('route');
+  }
+}
+
+$('btn-locate').addEventListener('click', locateSearch);
+$('room-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') locateSearch(); });
+function locateSearch() {
+  const name = $('room-search').value.trim();
+  if (!state.idx.has(name)) { toast('没有这个房间'); return; }
+  const p = state.pos.get(name);
+  const targetScale = Math.max(state.view.scale, 1.1);
+  state.view.scale = targetScale;
+  state.view.ox = cssW / 2 - p.x * targetScale;
+  state.view.oy = cssH / 2 - p.y * targetScale;
+  selectRoom(name);
+  draw();
+}
+
+/* ---------- 侧栏：pulse 与统计 ---------- */
+function buildPulseSelect() {
+  const sel = $('pulse-select');
+  sel.innerHTML = state.data.pulses.map((p) =>
+    `<option value="${p.id}"${p.id === state.pulseId ? ' selected' : ''}>#${p.id} · ${esc(p.room)} @ 拍 ${fmt(p.tick)} · 响度 ${p.power}</option>`
+  ).join('') || '<option value="">（无声音记录）</option>';
+}
+$('pulse-select').addEventListener('change', (e) => {
+  state.pulseId = Number(e.target.value);
+  recompute();
+  renderAll();
+  draw();
+});
+
+function renderStats() {
+  const reached = state.result.labels.filter(Boolean).length;
+  const pulse = currentPulse();
+  $('stats').innerHTML = `
+    <span class="chip">可达 ${reached}/${state.data.rooms.length}</span>
+    <span class="chip">门 ${state.data.doors.length}</span>
+    <span class="chip warn">截止拍 ${fmt(state.data.until)}</span>
+    ${pulse ? `<span class="chip">初始响度 ${pulse.power}</span>` : ''}`;
+}
+
+/* ---------- 侧栏：路线 ---------- */
+function renderRoute() {
+  const host = $('tab-route');
+  if (!state.selected) {
+    host.innerHTML = `<p class="route-empty">在左侧画布点一个房间，或用上方搜索定位。选中后这里给出从发声房到该房的完整传播路线、每跳的出发/到达拍与响度损耗。</p>`;
+    return;
+  }
+  const i = state.idx.get(state.selected);
+  const lb = state.result.labels[i];
+  if (!lb) {
+    host.innerHTML = `<div class="route-card"><div class="rc-title">${esc(state.selected)}</div>
+      <p class="route-empty" style="margin:8px 0 0;">在当前声音记录下，声音无法到达该房（开放区间不覆盖、响度扣成负值或超过截止拍）。</p></div>`;
+    return;
+  }
+  const { doors, roomLabels } = rebuildPath(state.result.labels, i);
+  const doorById = new Map(state.data.doors.map((d) => [d.id, d]));
+  const pulse = currentPulse();
+  const pathNames = roomLabels.map((lb) => state.data.rooms[state.result.labels.indexOf(lb)]);
+
+  const hops = [];
+  for (let k = 0; k < doors.length; k++) {
+    const door = doorById.get(doors[k]);
+    const arrLb = roomLabels[k + 1];
+    const dep = arrLb.tick - door.ticks;
+    hops.push(`<div class="hop">
+      <div class="idx">${k + 1}</div>
+      <div class="hop-body">
+        <div class="hop-rooms">${esc(pathNames[k])}
+          <span class="door-tag">#${door.id}</span> → ${esc(pathNames[k + 1])}</div>
+        <div class="hop-meta">出发 ${fmt(dep)} → 到达 ${fmt(arrLb.tick)}（耗时 ${fmt(door.ticks)} 拍，扣响度 ${door.loss}，余 ${arrLb.power}）</div>
+      </div>
+    </div>`);
+  }
+
+  // 时间轴：每扇路径门一行
+  const spanLo = pulse.tick, spanHi = state.data.until;
+  const span = Math.max(1, spanHi - spanLo);
+  const pct = (t) => ((Math.min(Math.max(t, spanLo), spanHi) - spanLo) / span) * 100;
+  const tlRows = doors.map((did, k) => {
+    const door = doorById.get(did);
+    const arrLb = roomLabels[k + 1];
+    const dep = arrLb.tick - door.ticks;
+    const merged = mergeIntervals(door.open);
+    const opens = merged.filter(([, r]) => r > spanLo).map(([l, r]) =>
+      `<span class="tl-open" style="left:${pct(l)}%;width:${Math.max(0, pct(r) - pct(l))}%"></span>`).join('');
+    return `<div class="tl-row">
+      <span class="tl-id">#${did}</span>
+      <span class="tl-track">${opens}<span class="tl-cross" style="left:${pct(dep)}%;width:${Math.max(1.2, pct(arrLb.tick) - pct(dep))}%" title="穿门 [${fmt(dep)}, ${fmt(arrLb.tick)})"></span></span>
+    </div>`;
+  }).join('');
+
+  host.innerHTML = `
+    <div class="route-card">
+      <div class="rc-title">${esc(state.selected)}${state.selected === pulse.room ? '（发声房）' : ''}</div>
+      <div class="rc-grid">
+        <div><div class="k">到达拍</div><div class="v">${fmt(lb.tick)}</div></div>
+        <div><div class="k">剩余响度</div><div class="v">${lb.power}</div></div>
+        <div><div class="k">穿门次数</div><div class="v">${doors.length}</div></div>
+        <div><div class="k">门序列</div><div class="v">[${doors.join(', ')}]</div></div>
+      </div>
+    </div>
+    <h4 class="section-title">逐跳路线</h4>
+    ${hops.length ? hops.join('') : '<p class="route-empty">发声房本身，无需穿门。</p>'}
+    ${tlRows ? `<div class="timeline"><h4>门开放时段与实际穿门（亮条）</h4>${tlRows}
+      <div class="tl-scale"><span>${fmt(spanLo)}</span><span>${fmt(spanHi)}</span></div></div>` : ''}`;
+}
+
+/* ---------- 侧栏：门编辑 ---------- */
+function renderDoorList() {
+  const host = $('door-list');
+  const q = state.doorFilter.trim().toLowerCase();
+  const pathDoors = pathDoorSet();
+  const doors = state.data.doors.filter((d) => {
+    if (!q) return true;
+    return String(d.id).includes(q) || d.from.toLowerCase().includes(q) || d.to.toLowerCase().includes(q);
+  });
+  const onPath = doors.filter((d) => pathDoors.has(d.id));
+  const rest = doors.filter((d) => !pathDoors.has(d.id));
+  const ordered = [...onPath, ...rest];
+  const cap = 150;
+  const shown = ordered.slice(0, cap);
+
+  host.innerHTML = shown.map((d) => {
+    const merged = mergeIntervals(d.open);
+    return `<div class="door-row ${pathDoors.has(d.id) ? 'onpath' : ''}" data-door="${d.id}">
+      <div class="door-head">
+        <span class="badge">#${d.id}</span>
+        <span>${esc(d.from)} → ${esc(d.to)}</span>
+        <span style="color:var(--muted)">耗时 ${fmt(d.ticks)} · 扣响 ${d.loss}</span>
+      </div>
+      ${d.open.map((iv, j) => `
+        <div class="iv-row">
+          <input type="number" step="1" inputmode="numeric" class="mono" value="${iv[0]}" data-door="${d.id}" data-iv="${j}" data-side="0" aria-label="区间起点">
+          <span class="sep">→</span>
+          <input type="number" step="1" inputmode="numeric" class="mono" value="${iv[1]}" data-door="${d.id}" data-iv="${j}" data-side="1" aria-label="区间终点">
+          <button class="btn mini danger-mini" type="button" data-del-door="${d.id}" data-del-iv="${j}">删</button>
+        </div>`).join('')}
+      <div class="door-actions">
+        <button class="btn mini" type="button" data-add="${d.id}">添加区间</button>
+      </div>
+      <div class="merged">合并后并集：${merged.length ? merged.map(([l, r]) => `[${fmt(l)}, ${fmt(r)})`).join(' ∪ ') : '∅（全关）'}</div>
+    </div>`;
+  }).join('') + (ordered.length > cap ? `<div class="list-note">仅显示前 ${cap} 条，共 ${ordered.length} 条匹配，请用筛选缩小范围。</div>` : '');
+  if (!shown.length) host.innerHTML = '<div class="list-note">没有匹配的门。</div>';
+}
+
+$('door-search').addEventListener('input', (e) => { state.doorFilter = e.target.value; renderDoorList(); });
+
+$('door-list').addEventListener('click', (e) => {
+  const addBtn = e.target.closest('[data-add]');
+  const delBtn = e.target.closest('[data-del-door]');
+  if (addBtn) {
+    const door = state.data.doors.find((d) => d.id === Number(addBtn.dataset.add));
+    door.open.push([0, state.data.until]);
+    applyDoorChange();
+    renderDoorList();
+    return;
+  }
+  if (delBtn) {
+    const id = Number(delBtn.dataset.delDoor), j = Number(delBtn.dataset.delIv);
+    const door = state.data.doors.find((d) => d.id === id);
+    door.open.splice(j, 1);
+    applyDoorChange();
+    renderDoorList();
+  }
+});
+
+$('door-list').addEventListener('change', (e) => {
+  const input = e.target.closest('input[data-door]');
+  if (!input) return;
+  const id = Number(input.dataset.door), j = Number(input.dataset.iv), side = Number(input.dataset.side);
+  const door = state.data.doors.find((d) => d.id === id);
+  const old = door.open[j];
+  const raw = Number(input.value);
+  if (!Number.isSafeInteger(raw) || raw < 0) {
+    input.value = old[side];
+    toast('请输入非负整数');
+    return;
+  }
+  const next = [old[0], old[1]];
+  next[side] = raw;
+  const err = validateInterval(next);
+  if (err) {
+    input.value = old[side]; // 拒绝修改，保留旧值与旧结果
+    flashDoorError(id, err);
+    return;
+  }
+  door.open[j] = next;
+  applyDoorChange();
+  renderDoorList();
+});
+
+function flashDoorError(id, msg) {
+  const row = $(`door-list`).querySelector(`.door-row[data-door="${id}"]`);
+  if (!row) return;
+  let box = row.querySelector('.iv-err');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'iv-err';
+    row.querySelector('.iv-row')?.parentElement.insertBefore(box, row.querySelector('.door-actions'));
+  }
+  box.textContent = msg;
+  setTimeout(() => box.remove(), 3200);
+}
+
+function applyDoorChange() {
+  recompute();           // 合法修改后重算；非法修改在调用前已被拦截，旧结果保留
+  renderStats();
+  renderRoute();
+  renderExport();
+  draw();
+}
+
+/* ---------- 侧栏：导出 ---------- */
+function exportPayload() {
+  return {
+    pulse: currentPulse(),
+    until: state.data.until,
+    rooms: buildExport(state.data, state.result),
+  };
+}
+
+function renderExport() {
+  $('export-json').value = JSON.stringify(exportPayload(), null, 2);
+  renderExportTable();
+}
+
+function renderExportTable() {
+  const rows = buildExport(state.data, state.result);
+  const q = state.exportFilter.trim().toLowerCase();
+  const filtered = rows.filter((r) => !q || r.room.toLowerCase().includes(q));
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  state.page = Math.min(state.page, pages - 1);
+  const slice = filtered.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
+  $('export-table').querySelector('tbody').innerHTML = slice.map((r) => `
+    <tr class="${r.reachable ? '' : 'unreachable'} ${r.room === state.selected ? 'selected-row' : ''}">
+      <td class="mono">${esc(r.room)}</td>
+      <td class="mono">${r.reachable ? fmt(r.tick) : '—'}</td>
+      <td class="mono">${r.reachable ? r.power : '—'}</td>
+      <td class="mono">${r.reachable ? '[' + r.doors.join(', ') + ']' : '—'}</td>
+    </tr>`).join('');
+  $('page-info').textContent = `${state.page + 1} / ${pages} 页（共 ${filtered.length} 房）`;
+}
+$('export-filter').addEventListener('input', (e) => { state.exportFilter = e.target.value; state.page = 0; renderExportTable(); });
+$('page-prev').addEventListener('click', () => { state.page = Math.max(0, state.page - 1); renderExportTable(); });
+$('page-next').addEventListener('click', () => { state.page++; renderExportTable(); });
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`已复制${label}`);
+  } catch {
+    const ta = $('export-json');
+    ta.value = text;
+    ta.focus(); ta.select();
+    try { document.execCommand('copy'); toast(`已复制${label}`); }
+    catch { toast('复制失败，请手动选择文本'); }
+  }
+}
+$('btn-copy-json').addEventListener('click', () => copyText(JSON.stringify(exportPayload(), null, 2), ' JSON'));
+$('btn-copy-csv').addEventListener('click', () => {
+  const lines = ['room,reachable,tick,power,doors,path'];
+  for (const r of buildExport(state.data, state.result)) {
+    lines.push([r.room, r.reachable, r.tick ?? '', r.power ?? '',
+      '"' + r.doors.join('|') + '"', '"' + r.path.join('|') + '"'].join(','));
+  }
+  copyText(lines.join('\n'), ' CSV');
+});
+
+/* ---------- 标签页 ---------- */
+document.querySelectorAll('.tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  ['route', 'doors', 'export'].forEach((t) => { $(`tab-${t}`).hidden = t !== tab; });
+  if (tab === 'export') renderExport();
+  if (tab === 'doors') renderDoorList();
+  if (tab === 'route') renderRoute();
+}
+
+/* ---------- 导入 ---------- */
+$('btn-import').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (file) await readFile(file);
+  e.target.value = '';
+});
+$('btn-sample').addEventListener('click', () => loadData(deepCopy(SAMPLE), '样例'));
+
+async function readFile(file) {
+  let json;
+  try {
+    json = JSON.parse(await file.text());
+  } catch {
+    toast('JSON 解析失败');
+    return;
+  }
+  loadData(json, file.name);
+}
+
+const host = $('canvas-host');
+['dragenter', 'dragover'].forEach((ev) => host.addEventListener(ev, (e) => {
+  e.preventDefault();
+  host.classList.add('dragging-file');
+}));
+['dragleave', 'drop'].forEach((ev) => host.addEventListener(ev, (e) => {
+  e.preventDefault();
+  if (ev === 'dragleave' && host.contains(e.relatedTarget)) return;
+  host.classList.remove('dragging-file');
+}));
+host.addEventListener('drop', async (e) => {
+  const file = e.dataTransfer.files[0];
+  if (file) await readFile(file);
+});
+
+/* ---------- 全量渲染 ---------- */
+function renderAll() {
+  renderStats();
+  renderRoute();
+  renderDoorList();
+  renderExport();
+}
+
+/* ---------- 启动（含热更新恢复） ---------- */
+function start(hotData) {
+  resizeCanvas();
+  if (hotData?.data && validateData(hotData.data).errors.length === 0) {
+    state.data = deepCopy(hotData.data);
+    state.idx = new Map(state.data.rooms.map((n, i) => [n, i]));
+    layoutPositions();
+    state.pulseId = hotData.pulseId ?? state.data.pulses[0]?.id ?? null;
+    state.selected = hotData.selected ?? null;
+    recompute();
+    buildPulseSelect();
+    $('room-list').innerHTML = state.data.rooms.map((r) => `<option value="${esc(r)}">`).join('');
+    fitView();
+    renderAll();
+  } else {
+    loadData(deepCopy(SAMPLE));
+  }
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+else start(window.claude?.hot?.data ?? {});
+</script>
