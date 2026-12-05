@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>分层大气散射校片台 · Spherical Haze Paths</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">◐</div>
+      <div class="brand-text">
+        <h1>分层大气散射校片台</h1>
+        <p class="sub">球壳单次散射 · 约定四点高斯积分 · 行星阴影切段 · 线性 RGB 导出</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+      <button id="btn-import" class="btn" type="button">导入 JSON</button>
+      <button id="btn-sample" class="btn" type="button">载入样例</button>
+      <button id="btn-copy" class="btn ghost" type="button">复制导出 JSON</button>
+      <button id="btn-export" class="btn primary" type="button">导出线性 RGB</button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main class="layout">
+    <!-- 左栏：素材 / 太阳 / 预览映射 / 三维示意 -->
+    <aside class="col col-left">
+      <section class="card">
+        <h2>输入素材</h2>
+        <div id="source-info" class="source-info">正在载入包内样例…</div>
+        <p class="hint">按 <code>samples/shell-scatter.json</code> 导入球形分层、太阳方向与像素射线；
+          图像最多 <b>160×96</b>，radii 首项为行星半径、其后至多 8 个壳外半径。也可把 JSON 直接拖进页面。</p>
+      </section>
+
+      <section class="card">
+        <h2>太阳方向 <span class="tag">计算前归一化</span></h2>
+        <div class="sun-sliders">
+          <label>方位角 φ（XY 平面，atan2(Y,X)）<span id="az-val" class="val">0°</span>
+            <input type="range" id="sun-az" min="-180" max="180" step="1" value="0">
+          </label>
+          <label>仰角 θ（相对 XY 平面，asin(Z)）<span id="el-val" class="val">90°</span>
+            <input type="range" id="sun-el" min="-90" max="90" step="1" value="90">
+          </label>
+        </div>
+        <div class="sun-vec">
+          <label>X<input id="sun-x" type="number" step="0.01" value="0"></label>
+          <label>Y<input id="sun-y" type="number" step="0.01" value="0"></label>
+          <label>Z<input id="sun-z" type="number" step="0.01" value="1"></label>
+        </div>
+        <div class="presets" id="sun-presets">
+          <button type="button" data-sun="0,0,1">+Z 顶光</button>
+          <button type="button" data-sun="0,0,-1">−Z 夜侧</button>
+          <button type="button" data-sun="1,0,0">+X 视线向</button>
+          <button type="button" data-sun="-1,0,0">−X</button>
+          <button type="button" data-sun="0,1,0">+Y</button>
+          <button type="button" data-sun="0,-1,0">−Y</button>
+          <button type="button" data-sun="1,0,1">晨昏 45°</button>
+        </div>
+        <p class="hint">太阳向量是“从任一采样点指向太阳”的方向；修改后选中像素的分段与两程光厚即时刷新，整图防抖重算，导出始终对应当前方向。</p>
+      </section>
+
+      <section class="card">
+        <h2>预览映射 <span class="tag">仅屏幕显示 · 不影响导出</span></h2>
+        <div class="ctrl-row">
+          <label class="ctrl">色调映射
+            <select id="disp-mode">
+              <option value="reinhard" selected>Reinhard</option>
+              <option value="aces">ACES 近似</option>
+              <option value="srgb">sRGB γ</option>
+              <option value="linear">线性钳制</option>
+            </select>
+          </label>
+          <label class="ctrl grow">曝光 <span id="exp-val" class="val">1.00</span>
+            <input type="range" id="disp-exposure" min="0.1" max="4" step="0.05" value="1">
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="disp-autogain" checked> 自动增益预览（抬亮夜侧暗边）</label>
+        <label class="check"><input type="checkbox" id="disp-grid" checked> 像素网格</label>
+        <label class="check"><input type="checkbox" id="disp-labels" checked> 坐标标签</label>
+      </section>
+
+      <section class="card">
+        <div class="card-head-row">
+          <h2>三维光路示意</h2>
+          <button id="btn-scene-reset" class="btn mini" type="button">复位视角</button>
+        </div>
+        <canvas id="scene-canvas" class="scene-canvas" aria-label="三维光路示意图，可拖拽旋转"></canvas>
+        <div class="scene-toggles">
+          <label class="check"><input type="checkbox" id="tg-rays" checked> 全部射线</label>
+          <label class="check"><input type="checkbox" id="tg-cyl" checked> 阴影柱</label>
+          <label class="check"><input type="checkbox" id="tg-shells" checked> 壳界</label>
+          <label class="check"><input type="checkbox" id="tg-axes" checked> 坐标轴</label>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中栏：像素图 + 沿射线展开图 -->
+    <section class="col col-center">
+      <section class="card pixel-card">
+        <div class="card-head">
+          <h2>线性 RGB 预览 <span id="pixel-dims" class="tag"></span></h2>
+          <div class="status-wrap">
+            <div id="compute-status" class="status">初始化…</div>
+            <div class="progress" aria-hidden="true"><div id="progress-bar" class="progress-bar"></div></div>
+          </div>
+        </div>
+        <div class="pixel-wrap">
+          <canvas id="pixel-canvas" aria-label="像素渲染网格，点击选择像素"></canvas>
+        </div>
+        <div id="pixel-readout" class="pixel-readout"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>沿射线分段与采样点两程光厚</h2>
+          <div class="legend">
+            <span><i class="dot lit"></i>亮段 · 四点积分</span>
+            <span><i class="dot shadow"></i>阴影段 · 跳过散射</span>
+            <span><i class="dot outside"></i>真空段</span>
+          </div>
+        </div>
+        <canvas id="path-canvas" class="path-canvas" aria-label="分段带与光学厚度曲线图"></canvas>
+        <p class="hint">点击段带选择分段；点击高斯点或 τ 曲线点查看该采样点的逐壳光学厚度，右侧明细表联动。
+          键盘 <b>← → ↑ ↓</b> 切换像素。</p>
+      </section>
+    </section>
+
+    <!-- 右栏：亮边归因 + 像素检视 -->
+    <aside class="col col-right">
+      <section class="card attribution-card">
+        <h2>亮边归因 <span id="attr-title" class="tag">#3</span></h2>
+        <div id="attribution" class="attribution"></div>
+      </section>
+
+      <section class="card inspector-card">
+        <h2>像素检视 <span id="inspect-title" class="tag">#3</span></h2>
+        <div id="seg-list" class="seg-list"></div>
+        <div class="node-head">
+          <span>采样点两程光学厚度</span>
+          <span id="node-seg-label"></span>
+        </div>
+        <div id="node-list" class="node-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    计算约定（与 <code>samples/shell-scatter.json</code> 内嵌规范一致）：两个方向光程计算前归一化，视线从 t=0 出发，
+    视点在行星实心之外；切段边界 = 全部球壳界 + 太阳同轴行星阴影圆柱界；视线前方穿过正长度行星内部才截断，掠切不挡光；
+    阴影段不累计散射，但视线消光仍按逐壳长度累计到后续节点；每个正长度亮段独立使用约定四点 Gauss 积分，
+    节点贡献 = 层源项 × exp(−τ视 − τ日) × wᵢ·Δt/2；τ视 为射线起点到节点的逐壳长度×消光之和，
+    τ日 为节点沿 sun 到最外壳外的对应和。导出 JSON 为 <code>{width, height, rgb:[[r,g,b],…]}</code>（逐行行优先），
+    数值为未色调映射、未钳制的线性值，验收绝对误差 1e-7。
+  </footer>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
