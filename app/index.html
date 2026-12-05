@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RF64 挑段场记台</title>
+<style>
+:root {
+  --bg: #0f141b; --panel: #171e28; --panel2: #1e2733; --line: #2a3646;
+  --txt: #e6ebf2; --dim: #93a1b3; --accent: #4f9cff; --accent2: #35d0a2;
+  --warn: #ffb454; --bad: #ff6b6b; --sel: rgba(79,156,255,.28);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6f9; --panel: #ffffff; --panel2: #eef2f7; --line: #d5dde7;
+    --txt: #1c2735; --dim: #5d6b7d; --accent: #246bdd; --accent2: #0e9f76;
+    --warn: #b96b00; --bad: #d23b3b; --sel: rgba(36,107,221,.18);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--txt);
+  font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+header {
+  display: flex; align-items: baseline; gap: 14px;
+  padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+header h1 { font-size: 17px; margin: 0; }
+header .sub { color: var(--dim); font-size: 12px; }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 60px; }
+.card {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 16px; margin-bottom: 16px;
+}
+.card h2 { font-size: 14px; margin: 0 0 12px; color: var(--dim);
+  text-transform: uppercase; letter-spacing: .08em; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button, select, input {
+  font: inherit; color: var(--txt); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.good { background: var(--accent2); border-color: var(--accent2); color: #06231b; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.mini { padding: 3px 8px; font-size: 12px; }
+.dim { color: var(--dim); }
+.mono { font-family: ui-monospace, "Cascadia Code", Menlo, monospace; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-weight: 600; }
+tr.selected td { background: var(--sel); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px;
+  font-size: 12px; border: 1px solid var(--line); }
+.pill.rf64 { color: var(--accent2); border-color: var(--accent2); }
+.pill.riff { color: var(--accent); border-color: var(--accent); }
+.pill.bad { color: var(--bad); border-color: var(--bad); }
+#files td.dir { font-weight: 600; }
+#files tr { cursor: pointer; }
+#files tr:hover td { background: var(--panel2); }
+#wave-wrap { position: relative; user-select: none; }
+#wave { width: 100%; height: 180px; display: block; border-radius: 8px;
+  background: var(--panel2); cursor: crosshair; }
+#playhead { position: absolute; top: 0; bottom: 0; width: 2px;
+  background: var(--warn); pointer-events: none; left: 0; }
+.marker-flag { position: absolute; top: 0; width: 2px; height: 14px;
+  background: var(--accent2); pointer-events: none; }
+.marker-flag::after {
+  content: attr(data-label); position: absolute; top: 14px; left: 3px;
+  font-size: 11px; color: var(--accent2); white-space: nowrap;
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+}
+.controls { margin-top: 10px; align-items: center; }
+audio { width: 380px; height: 36px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.badge { font-size: 12px; color: var(--dim); }
+progress { width: 100%; height: 14px; }
+.err { color: var(--bad); }
+.ok2 { color: var(--accent2); }
+.warn { color: var(--warn); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; }
+.kv b { color: var(--dim); font-weight: 500; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 6px;
+  background: var(--panel2); border: 1px solid var(--line); }
+.dialog { position: fixed; inset: 0; background: rgba(0,0,0,.55);
+  display: none; align-items: center; justify-content: center; z-index: 20; }
+.dialog.open { display: flex; }
+.dialog .box { background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 20px; width: min(560px, 92vw); max-height: 84vh;
+  overflow: auto; }
+.dialog h3 { margin: 0 0 12px; }
+.field { display: grid; grid-template-columns: 110px 1fr; gap: 8px;
+  align-items: center; margin-bottom: 10px; }
+.field input { width: 100%; }
+.hidden { display: none !important; }
+a { color: var(--accent); }
+.small { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RF64 挑段场记台</h1>
+  <span class="sub">本地长录音 · 64 位块扫描 · 半开区间拼接 · 场记跟随</span>
+</header>
+<main>
+
+<section class="card">
+  <h2>1 · 选择录音（RIFF / RF64，≤ 8 GiB）</h2>
+  <div class="row">
+    <button id="btn-browse">浏览目录</button>
+    <span class="badge" id="browse-path"></span>
+  </div>
+  <table id="files" class="hidden" style="margin-top:10px">
+    <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>备注</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div id="scan-error" class="err hidden" style="margin-top:10px"></div>
+</section>
+
+<section class="card hidden" id="meta-card">
+  <h2>2 · 文件结构与场记</h2>
+  <div class="grid2">
+    <div>
+      <div class="kv" id="meta-kv"></div>
+      <div class="chips" id="chunk-chips"></div>
+    </div>
+    <div>
+      <table id="marker-table">
+        <thead><tr><th>#</th><th>帧</th><th>时间</th><th>标签</th><th>来源</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="small dim" id="marker-note"></div>
+    </div>
+  </div>
+</section>
+
+<section class="card hidden" id="wave-card">
+  <h2>3 · 波形 · 标记 · 短试听（点击波形任意帧跳转）</h2>
+  <div id="wave-wrap">
+    <canvas id="wave"></canvas>
+    <div id="playhead"></div>
+    <div id="flags"></div>
+  </div>
+  <div class="row controls">
+    <button id="btn-play" class="primary">播放/暂停</button>
+    <audio id="audio" preload="none"></audio>
+    <span class="mono" id="time-readout">00:00:00.000 / 帧 0</span>
+    <span class="dim small">拖动或点击波形定位；绿色标记可点击跳转</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <span class="dim small">选区（半开，帧）：</span>
+    <input id="sel-a" type="number" min="0" style="width:120px" placeholder="起点 a">
+    <span class="dim">→</span>
+    <input id="sel-b" type="number" min="1" style="width:120px" placeholder="终点 b（不含）">
+    <button id="btn-add-seg" class="good">加入拼接清单</button>
+    <button id="btn-sel-marker">起点取当前播放帧</button>
+  </div>
+</section>
+
+<section class="card hidden" id="seg-card">
+  <h2>4 · 拼接清单（最多 64 段，可排序 / 重复，半开 [a, b)）</h2>
+  <table id="seg-table">
+    <thead><tr>
+      <th>#</th><th>源起帧 a</th><th>源止帧 b</th><th>时长(帧)</th>
+      <th>输出起始帧</th><th>操作</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="row" style="margin-top:10px">
+    <button id="btn-up">上移</button>
+    <button id="btn-down">下移</button>
+    <button id="btn-dup">复制本段</button>
+    <button id="btn-del">删除</button>
+    <button id="btn-clear">清空</button>
+    <span class="badge" id="seg-count"></span>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button id="btn-export" class="primary" disabled>导出 RF64 + 偏移清单</button>
+    <span class="dim small">输出固定 RF64，仅含 ds64 / fmt / data / r64m；PCM 逐字节复制，标记跟随保留片段</span>
+  </div>
+  <div id="export-status" style="margin-top:12px"></div>
+</section>
+
+</main>
+
+<div class="dialog" id="dlg">
+  <div class="box">
+    <h3 id="dlg-title">详情</h3>
+    <pre id="dlg-body" class="mono small"
+      style="white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto"></pre>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button id="dlg-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = {
+  scan: null, peaks: null, segments: [], selectedRow: -1,
+  jobTimer: null, previewUrl: null,
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({ ok: false, error: "非 JSON 响应" }));
+  if (!res.ok && data.ok === undefined) data.ok = false;
+  return data;
+}
+const fmtBytes = (n) => n >= 2 ** 30
+  ? (n / 2 ** 30).toFixed(2) + " GiB"
+  : n >= 2 ** 20 ? (n / 2 ** 20).toFixed(1) + " MiB"
+  : n >= 2 ** 10 ? (n / 2 ** 10).toFixed(1) + " KiB" : n + " B";
+const fmtTime = (sec) => {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+  const s = sec % 60;
+  return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0")
+    + ":" + s.toFixed(3).padStart(6, "0");
+};
+const frameToSec = (f) => state.scan ? f / state.scan.fmt.sample_rate : 0;
+function showDialog(title, body) {
+  $("dlg-title").textContent = title;
+  $("dlg-body").textContent = typeof body === "string" ? body : JSON.stringify(body, null, 2);
+  $("dlg").classList.add("open");
+}
+$("dlg-close").onclick = () => $("dlg").classList.remove("open");
+
+// ------------------------------------------------------------ browse
+$("btn-browse").onclick = async () => {
+  const cur = $("browse-path").dataset.path || "";
+  const data = await api("/api/browse?path=" + encodeURIComponent(cur));
+  if (!data.ok) return alert(data.error);
+  $("browse-path").textContent = data.path;
+  $("browse-path").dataset.path = data.path;
+  const tb = $("files").querySelector("tbody");
+  tb.innerHTML = "";
+  if (data.parent !== null && data.parent !== data.path) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="dir">↩ 上一级</td><td></td><td></td><td></td>`;
+    tr.onclick = () => { $("browse-path").dataset.path = data.parent; $("btn-browse").click(); };
+    tb.appendChild(tr);
+  }
+  for (const e of data.entries) {
+    const tr = document.createElement("tr");
+    const tag = e.name.toLowerCase().endsWith(".rf64")
+      ? `<span class="pill rf64">RF64</span>`
+      : e.dir ? "" : `<span class="pill riff">RIFF</span>`;
+    tr.innerHTML = `<td class="${e.dir ? "dir" : ""}">${e.dir ? "📁 " : "🎧 "}${e.name}</td>
+      <td>${tag}</td><td class="mono">${e.dir ? "" : fmtBytes(e.size)}</td>
+      <td class="warn">${e.disabled_note || ""}</td>`;
+    if (e.dir) tr.onclick = () => { $("browse-path").dataset.path = e.path; $("btn-browse").click(); };
+    else if (!e.disabled_note) tr.ondblclick = () => loadFile(e.path);
+    tb.appendChild(tr);
+  }
+  $("files").classList.remove("hidden");
+};
+
+// ------------------------------------------------------------ scan + peaks
+async function loadFile(path) {
+  $("scan-error").classList.add("hidden");
+  const scan = await api("/api/scan", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!scan.ok) {
+    $("scan-error").classList.remove("hidden");
+    $("scan-error").innerHTML =
+      `扫描失败：${scan.error}<br>首个坏块文件偏移：<span class="mono">` +
+      `${scan.bad_chunk_offset ?? "—"} (0x${(scan.bad_chunk_offset ?? 0).toString(16)})</span>`;
+    state.scan = null;
+    $("meta-card").classList.add("hidden");
+    $("wave-card").classList.add("hidden");
+    $("seg-card").classList.add("hidden");
+    return;
+  }
+  state.scan = scan;
+  state.segments = [];
+  renderMeta();
+  renderMarkers();
+  $("meta-card").classList.remove("hidden");
+  $("wave-card").classList.remove("hidden");
+  $("seg-card").classList.remove("hidden");
+  renderSegments();
+  // waveform
+  const pk = await api("/api/peaks?path=" + encodeURIComponent(path) + "&n=1400");
+  state.peaks = pk.ok ? pk : null;
+  drawWave();
+  // preview audio
+  if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+  state.previewUrl = "/api/preview?path=" + encodeURIComponent(path);
+  $("audio").src = state.previewUrl;
+  $("audio").load();
+}
+
+function renderMeta() {
+  const s = state.scan, f = s.fmt;
+  const rows = [
+    ["文件", s.path],
+    ["容器", s.is_rf64 ? "RF64" : "RIFF/WAVE"],
+    ["大小", `${fmtBytes(s.file_size)} (${s.file_size} 字节)`],
+    ["格式", `PCM ${f.bits_per_sample}bit · ${f.channels} 声道 · ${f.sample_rate} Hz`],
+    ["总帧数", `${s.total_frames} 帧（${fmtTime(s.total_frames / f.sample_rate)}）`],
+    ["data 偏移", `${s.data_offset} (0x${s.data_offset.toString(16)})，载荷 ${fmtBytes(s.data_size)}`],
+  ];
+  $("meta-kv").innerHTML = rows.map(([k, v]) =>
+    `<b>${k}</b><span class="mono" style="word-break:break-all">${v}</span>`).join("");
+  $("chunk-chips").innerHTML = s.chunks.map((c) => {
+    const note = c.sentinel ? " · ds64哨兵" : c.padding ? " · 奇填充" : "";
+    return `<span class="chip mono" title="偏移 0x${c.offset.toString(16)} 长度 ${c.size}${note}">`
+      + `${c.fourcc} · ${fmtBytes(c.size)}</span>`;
+  }).join("");
+}
+
+function renderMarkers() {
+  const s = state.scan;
+  const tb = $("marker-table").querySelector("tbody");
+  tb.innerHTML = "";
+  s.markers.forEach((m, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${i + 1}</td><td class="mono">${m.frame}</td>
+      <td class="mono">${fmtTime(frameToSec(m.frame))}</td>
+      <td>${m.label || '<span class="dim">(无标签)</span>'}</td>
+      <td><span class="pill">${m.source}</span></td>`;
+    tr.style.cursor = "pointer";
+    tr.onclick = () => seekFrame(m.frame);
+    tb.appendChild(tr);
+  });
+  $("marker-note").textContent =
+    `共 ${s.markers.length} 条有效标记` +
+    (s.dropped_markers ? `，${s.dropped_markers} 条因帧超出 data 范围被丢弃` : "") +
+    "；点击行可跳听。";
+  drawFlags();
+}
+
+// ------------------------------------------------------------ waveform
+const canvas = $("wave");
+function drawWave() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = 180;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  const s = state.scan;
+  // segment shading
+  let cursor = 0;
+  state.segments.forEach(([a, b], idx) => {
+    const x0 = a / s.total_frames * w, x1 = b / s.total_frames * w;
+    ctx.fillStyle = "rgba(79,156,255,.16)";
+    ctx.fillRect(x0, 0, x1 - x0, h);
+    ctx.strokeStyle = "rgba(79,156,255,.55)";
+    ctx.strokeRect(x0 + .5, .5, Math.max(1, x1 - x0 - 1), h - 1);
+    ctx.fillStyle = "rgba(79,156,255,.9)";
+    ctx.font = "11px monospace";
+    ctx.fillText(String(idx + 1), x0 + 3, 12);
+    cursor += b - a;
+  });
+  // peaks
+  if (state.peaks) {
+    const pk = state.peaks.peaks, max = state.peaks.max_magnitude;
+    ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--accent2");
+    ctx.beginPath();
+    pk.forEach((v, i) => {
+      const x = i / (pk.length - 1) * w;
+      const amp = v / max * (h / 2 - 8);
+      ctx.moveTo(x, h / 2 - amp); ctx.lineTo(x, h / 2 + amp);
+    });
+    ctx.stroke();
+  }
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--line");
+  ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+  drawFlags();
+}
+function drawFlags() {
+  const flags = $("flags");
+  flags.innerHTML = "";
+  const s = state.scan;
+  if (!s) return;
+  const w = canvas.clientWidth;
+  s.markers.forEach((m) => {
+    const d = document.createElement("div");
+    d.className = "marker-flag";
+    d.style.left = (m.frame / s.total_frames * w) + "px";
+    d.dataset.label = `${m.frame} ${m.label || ""}`;
+    d.title = `帧 ${m.frame} · ${m.label || "(无标签)"}`;
+    d.style.cursor = "pointer";
+    d.onclick = (ev) => { ev.stopPropagation(); seekFrame(m.frame); };
+    flags.appendChild(d);
+  });
+}
+new ResizeObserver(() => state.scan && drawWave()).observe(canvas);
+
+canvas.addEventListener("click", (ev) => {
+  const rect = canvas.getBoundingClientRect();
+  const ratio = (ev.clientX - rect.left) / rect.width;
+  const frame = Math.round(ratio * state.scan.total_frames);
+  seekFrame(Math.max(0, Math.min(frame, state.scan.total_frames - 1)));
+});
+function seekFrame(frame) {
+  const audio = $("audio");
+  const t = frame / state.scan.fmt.sample_rate;
+  audio.currentTime = t;
+  updatePlayhead();
+}
+function updatePlayhead() {
+  const s = state.scan; if (!s) return;
+  const audio = $("audio");
+  const frame = Math.round(audio.currentTime * s.fmt.sample_rate);
+  const ratio = audio.currentTime / (s.total_frames / s.fmt.sample_rate);
+  $("playhead").style.left = (ratio * canvas.clientWidth) + "px";
+  $("time-readout").textContent =
+    `${fmtTime(audio.currentTime || 0)} / 帧 ${frame} / ${s.total_frames}`;
+}
+$("audio").addEventListener("timeupdate", updatePlayhead);
+$("btn-play").onclick = () => {
+  const a = $("audio");
+  a.paused ? a.play() : a.pause();
+};
+$("btn-sel-marker").onclick = () => {
+  const frame = Math.round($("audio").currentTime * state.scan.fmt.sample_rate);
+  $("sel-a").value = frame;
+};
+
+// ------------------------------------------------------------ segments
+$("btn-add-seg").onclick = () => {
+  const a = parseInt($("sel-a").value, 10), b = parseInt($("sel-b").value, 10);
+  if (Number.isNaN(a) || Number.isNaN(b)) return alert("请填写起止帧");
+  if (a >= b) return alert("半开区间要求 a < b");
+  if (a < 0 || b > state.scan.total_frames)
+    return alert(`范围须在 [0, ${state.scan.total_frames})`);
+  if (state.segments.length >= 64) return alert("最多 64 段");
+  state.segments.push([a, b]);
+  $("sel-a").value = $("sel-b").value = "";
+  renderSegments(); drawWave();
+};
+function renderSegments() {
+  const tb = $("seg-table").querySelector("tbody");
+  tb.innerHTML = "";
+  let outStart = 0;
+  state.segments.forEach(([a, b], i) => {
+    const tr = document.createElement("tr");
+    if (i === state.selectedRow) tr.className = "selected";
+    tr.innerHTML = `<td>${i + 1}</td><td class="mono">${a}</td>
+      <td class="mono">${b}</td><td class="mono">${b - a}</td>
+      <td class="mono">${outStart}</td>
+      <td><button class="mini" data-act="jump">跳听起点</button></td>`;
+    tr.onclick = () => { state.selectedRow = i; renderSegments(); };
+    tr.querySelector("[data-act=jump]").onclick = (ev) => {
+      ev.stopPropagation(); seekFrame(a);
+    };
+    tb.appendChild(tr);
+    outStart += b - a;
+  });
+  $("seg-count").textContent =
+    `${state.segments.length}/64 段 · 输出共 ${outStart} 帧` +
+    `（${fmtTime(outStart / (state.scan ? state.scan.fmt.sample_rate : 48000))}）`;
+  $("btn-export").disabled = state.segments.length === 0;
+}
+const move = (delta) => {
+  const i = state.selectedRow, j = i + delta;
+  if (i < 0 || j < 0 || j >= state.segments.length) return;
+  [state.segments[i], state.segments[j]] = [state.segments[j], state.segments[i]];
+  state.selectedRow = j; renderSegments(); drawWave();
+};
+$("btn-up").onclick = () => move(-1);
+$("btn-down").onclick = () => move(1);
+$("btn-dup").onclick = () => {
+  const i = state.selectedRow;
+  if (i < 0 || state.segments.length >= 64) return;
+  state.segments.splice(i + 1, 0, [...state.segments[i]]);
+  state.selectedRow = i + 1; renderSegments(); drawWave();
+};
+$("btn-del").onclick = () => {
+  if (state.selectedRow < 0) return;
+  state.segments.splice(state.selectedRow, 1);
+  state.selectedRow = -1; renderSegments(); drawWave();
+};
+$("btn-clear").onclick = () => {
+  state.segments = []; state.selectedRow = -1;
+  renderSegments(); drawWave();
+};
+
+// ------------------------------------------------------------ export
+$("btn-export").onclick = async () => {
+  const btn = $("btn-export");
+  btn.disabled = true;
+  $("export-status").innerHTML = `<span class="dim">任务提交中…</span>`;
+  const data = await api("/api/export", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      path: state.scan.path, segments: state.segments,
+    }),
+  });
+  if (!data.ok) {
+    btn.disabled = false;
+    $("export-status").innerHTML = `<span class="err">提交失败：${data.error}</span>`;
+    return;
+  }
+  pollJob(data.job_id, btn);
+};
+async function pollJob(jobId, btn) {
+  clearInterval(state.jobTimer);
+  state.jobTimer = setInterval(async () => {
+    const data = await api("/api/job?id=" + jobId);
+    if (!data.ok) { clearInterval(state.jobTimer); btn.disabled = false; return; }
+    const j = data.job;
+    const pct = Math.round((j.progress || 0) * 100);
+    if (j.status === "running") {
+      $("export-status").innerHTML =
+        `<span class="dim">拼接中… ${pct}%</span><br>
+         <progress max="100" value="${pct}"></progress>`;
+    } else if (j.status === "done") {
+      clearInterval(state.jobTimer); btn.disabled = false;
+      const m = j.manifest;
+      $("export-status").innerHTML =
+        `<div class="ok2">✔ 导出完成：<span class="mono">${j.out_path}</span></div>
+         <div class="small dim" style="margin:6px 0">
+           输出 ${m.output.frames} 帧 / ${fmtBytes(m.output.file_size)}，
+           保留标记 ${m.markers.length} 条，丢弃 ${m.dropped_markers} 条</div>
+         <div class="row">
+           <a href="/api/download?path=${encodeURIComponent(j.out_path)}" download>下载 RF64</a>
+           <a href="/api/download?path=${encodeURIComponent(j.manifest_path)}" download>下载偏移清单 JSON</a>
+           <button class="mini" id="btn-view-manifest">查看清单</button>
+         </div>`;
+      $("btn-view-manifest").onclick = () =>
+        showDialog("新偏移清单（manifest）", m);
+    } else if (j.status === "failed") {
+      clearInterval(state.jobTimer); btn.disabled = false;
+      $("export-status").innerHTML =
+        `<div class="err">✘ 导出失败：${j.error}</div>
+         <div>首个坏块文件偏移：<span class="mono">${j.bad_chunk_offset ?? "—"}
+         (0x${(j.bad_chunk_offset ?? 0).toString(16)})</span></div>
+         <div class="warn small">${j.partial ? "已保留 .part 半成品文件，可检查已完成的导出字节。" : ""}</div>`;
+    }
+  }, 700);
+}
+</script>
+</body>
+</html>
