@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>播出消隐行排包</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --border: #d8dce3;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --ok: #15803d;
+    --bad: #b91c1c;
+    --reserved: repeating-linear-gradient(45deg, #e5e7eb, #e5e7eb 4px, #d1d5db 4px, #d1d5db 8px);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 16px; margin: 0; }
+  button, .file-label {
+    font: inherit; padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px;
+    background: #fff; cursor: pointer; color: var(--text);
+  }
+  button:hover:not(:disabled), .file-label:hover { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+  #fileInput { display: none; }
+  #status { color: var(--muted); font-size: 13px; }
+  #banner {
+    display: none; margin: 10px 16px 0; padding: 10px 14px; border-radius: 8px;
+    font-size: 13px; white-space: pre-wrap;
+  }
+  #banner.error { display: block; background: #fef2f2; border: 1px solid #fecaca; color: var(--bad); }
+  #banner.warn { display: block; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px;
+    padding: 12px 16px; align-items: start;
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .panel h2 { font-size: 14px; margin: 0 0 10px; }
+  .field-group { margin-bottom: 14px; }
+  .field-group h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .row-line { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .row-label { width: 110px; flex: none; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-bar {
+    position: relative; flex: 1; height: 26px; background: #f1f3f6;
+    border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  }
+  .seg { position: absolute; top: 0; bottom: 0; }
+  .seg.reserved { background: var(--reserved); }
+  .seg.copy { cursor: pointer; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); opacity: .92; }
+  .seg.copy:hover { filter: brightness(1.15); }
+  .seg.copy.selected { outline: 2px solid #111827; outline-offset: -1px; z-index: 2; }
+  .seg .tip {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 10px; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.5); overflow: hidden; white-space: nowrap;
+  }
+  .legend { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr.pkt { cursor: pointer; }
+  tr.pkt:hover td { background: #f3f6fc; }
+  tr.pkt.selected td { background: #e3ecfd; }
+  .chip { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; }
+  .badge.main { background: #dcfce7; color: var(--ok); }
+  .badge.backup { background: #fef9c3; color: #854d0e; }
+  .badge.stale { background: #fee2e2; color: var(--bad); }
+  select { font: inherit; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
+  #detail { margin-top: 12px; }
+  #detail .words { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+  #detail .words span { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 5px; background: #f1f3f6; border-radius: 4px; }
+  #detail .copy-block { border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 8px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>播出消隐行排包</h1>
+  <label class="file-label" for="fileInput">导入 layout.json</label>
+  <input type="file" id="fileInput" accept=".json,application/json">
+  <button id="sampleBtn">载入示例</button>
+  <button id="exportBtn" class="primary" disabled>导出逐行字数组与选位</button>
+  <span id="status">未载入文件</span>
+</header>
+<div id="banner"></div>
+<main>
+  <section class="panel" id="layoutPanel">
+    <h2>行布局</h2>
+    <div id="fieldsView"><div class="empty">导入 layout.json 后显示各场行布局</div></div>
+    <div class="legend">灰色斜纹为保留区间；色块为已排包副本，点击可查看详情。行长上限合计 65536 字，必发包上限 512 个。</div>
+  </section>
+  <aside>
+    <section class="panel">
+      <h2>包列表（文件包序）</h2>
+      <div id="packetList"><div class="empty">无</div></div>
+    </section>
+    <section class="panel" id="detail">
+      <h2>包详情</h2>
+      <div id="detailBody"><div class="empty">点击色块或包列表行查看</div></div>
+    </section>
+  </aside>
+</main>
+<script src="solver.js"></script>
+<script>
+(function () {
+  'use strict';
+  var S = BlankingSolver;
+
+  var SAMPLE = {
+    rows: [
+      { id: 'one', field: 1, words: 24, reserved: [[8, 12]] },
+      { id: 'two', field: 2, words: 24, reserved: [] }
+    ],
+    packets: [
+      { id: 'clock', tag: 5, payload: [25, 40], copies: 2,
+        plans: [[['one', 1], ['two', 1]], [['one', 14], ['two', 14]]] },
+      { id: 'label', tag: 9, payload: [11, 17, 26], copies: 1,
+        plans: [[['two', 8]], [['one', 18]]] }
+    ]
+  };
+
+  var state = {
+    rows: [], packets: [], rowById: {},
+    result: null,      // 最近一次求解结果
+    lastGood: null,    // 最近一次成功 { selections, exportObj, time }
+    selected: -1
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var banner = $('banner');
+
+  function showBanner(kind, text) {
+    banner.className = kind;
+    banner.textContent = text;
+  }
+  function hideBanner() {
+    banner.className = '';
+    banner.textContent = '';
+  }
+
+  function packetColor(i) {
+    return 'hsl(' + ((i * 47) % 360) + ', 62%, 42%)';
+  }
+
+  function loadLayout(layout, sourceName) {
+    var v = S.validateLayout(layout);
+    if (v.errors.length) {
+      showBanner('error', '格式校验失败（' + sourceName + '）：\n' + v.errors.map(function (e) { return '· ' + e; }).join('\n'));
+      return;
+    }
+    state.rows = v.rows;
+    state.packets = v.packets;
+    state.rowById = v.rowById;
+    state.selected = -1;
+    state.lastGood = null;
+    hideBanner();
+    resolveAndRender();
+  }
+
+  function resolveAndRender() {
+    state.result = S.solve(state.rows, state.packets, state.rowById);
+    if (state.result.ok) {
+      state.lastGood = {
+        selections: state.result.selections,
+        exportObj: S.buildExport(state.rows, state.packets, state.result.selections),
+        time: new Date()
+      };
+      hideBanner();
+    } else {
+      var msg = '无解：' + state.result.reason;
+      if (state.result.failPacketId) msg += '\n首个无法安排的包：' + state.result.failPacketId;
+      if (state.lastGood) {
+        msg += '\n以下展示并可导出的是 ' + formatTime(state.lastGood.time) + ' 的最近一次成功排包。';
+        showBanner('warn', msg);
+      } else {
+        msg += '\n尚无成功排包可供导出。';
+        showBanner('error', msg);
+      }
+    }
+    render();
+  }
+
+  function formatTime(d) {
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function currentSelections() {
+    return state.lastGood ? state.lastGood.selections : null;
+  }
+
+  function render() {
+    var totalWords = state.rows.reduce(function (a, r) { return a + r.words; }, 0);
+    var statusText = state.rows.length
+      ? state.packets.length + '/512 包 · ' + totalWords + '/65536 字 · ' +
+        (state.result && state.result.ok ? '排包成功' : '排包失败') +
+        (state.lastGood ? ' · 可导出 ' + formatTime(state.lastGood.time) + ' 的成功结果' : '')
+      : '未载入文件';
+    $('status').textContent = statusText;
+    $('exportBtn').disabled = !state.lastGood;
+    renderFields();
+    renderPacketList();
+    renderDetail();
+  }
+
+  function renderFields() {
+    var view = $('fieldsView');
+    view.innerHTML = '';
+    if (!state.rows.length) {
+      view.innerHTML = '<div class="empty">导入 layout.json 后显示各场行布局</div>';
+      return;
+    }
+    var sels = currentSelections();
+    // packetIdx -> 该包副本出现位置（用于着色与点击）
+    [1, 2].forEach(function (field) {
+      var rows = state.rows.filter(function (r) { return r.field === field; });
+      if (!rows.length) return;
+      var group = document.createElement('div');
+      group.className = 'field-group';
+      var h = document.createElement('h3');
+      h.textContent = '场 ' + field;
+      group.appendChild(h);
+      rows.forEach(function (row) {
+        var line = document.createElement('div');
+        line.className = 'row-line';
+        var label = document.createElement('div');
+        label.className = 'row-label';
+        label.textContent = row.id + '（' + row.words + ' 字）';
+        label.title = row.id;
+        line.appendChild(label);
+        var bar = document.createElement('div');
+        bar.className = 'row-bar';
+        row.reserved.forEach(function (seg) {
+          var el = document.createElement('div');
+          el.className = 'seg reserved';
+          el.style.left = (seg[0] / row.words * 100) + '%';
+          el.style.width = ((seg[1] - seg[0]) / row.words * 100) + '%';
+          el.title = '保留 [' + seg[0] + ', ' + seg[1] + ')';
+          bar.appendChild(el);
+        });
+        if (sels) {
+          state.packets.forEach(function (p, pi) {
+            sels[pi].copies.forEach(function (cp) {
+              if (cp[0] !== row.id) return;
+              var el = document.createElement('div');
+              el.className = 'seg copy' + (pi === state.selected ? ' selected' : '');
+              el.style.left = (cp[1] / row.words * 100) + '%';
+              el.style.width = (p.length / row.words * 100) + '%';
+              el.style.background = packetColor(pi);
+              el.title = p.id + ' · 起字 ' + cp[1] + ' · 长 ' + p.length;
+              var tip = document.createElement('div');
+              tip.className = 'tip';
+              tip.textContent = p.id;
+              el.appendChild(tip);
+              el.addEventListener('click', function () {
+                state.selected = pi;
+                render();
+              });
+              bar.appendChild(el);
+            });
+          });
+        }
+        line.appendChild(bar);
+        group.appendChild(line);
+      });
+      view.appendChild(group);
+    });
+  }
+
+  function renderPacketList() {
+    var box = $('packetList');
+    box.innerHTML = '';
+    if (!state.packets.length) {
+      box.innerHTML = '<div class="empty">无</div>';
+      return;
+    }
+    var sels = currentSelections();
+    var stale = !(state.result && state.result.ok);
+    var table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th></th><th>包</th><th>tag</th><th>长</th><th>副本</th><th>选位</th><th>锁定</th></tr></thead>';
+    var tbody = document.createElement('tbody');
+    state.packets.forEach(function (p, i) {
+      var tr = document.createElement('tr');
+      tr.className = 'pkt' + (i === state.selected ? ' selected' : '');
+      var planCell = '—';
+      if (sels && sels[i]) {
+        var cls = sels[i].plan === 0 ? 'main' : 'backup';
+        if (stale) cls += ' stale';
+        planCell = '<span class="badge ' + cls + '">' + (sels[i].plan === 0 ? '主' : '备') + (stale ? '（旧）' : '') + '</span>';
+      }
+      tr.innerHTML =
+        '<td><span class="chip" style="background:' + packetColor(i) + '"></span></td>' +
+        '<td></td><td>' + p.tag + '</td><td>' + p.length + '</td><td>' + p.copies + '</td>' +
+        '<td>' + planCell + '</td>';
+      tr.children[1].textContent = p.id;
+      var lockTd = document.createElement('td');
+      var sel = document.createElement('select');
+      sel.innerHTML = '<option value="-1">自动</option><option value="0">锁主</option><option value="1">锁备</option>';
+      sel.value = p.lock === null ? '-1' : String(p.lock);
+      sel.addEventListener('click', function (e) { e.stopPropagation(); });
+      sel.addEventListener('change', function () {
+        p.lock = sel.value === '-1' ? null : Number(sel.value);
+        resolveAndRender();
+      });
+      lockTd.appendChild(sel);
+      tr.appendChild(lockTd);
+      tr.addEventListener('click', function () {
+        state.selected = i;
+        render();
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function renderDetail() {
+    var body = $('detailBody');
+    body.innerHTML = '';
+    var i = state.selected;
+    if (i < 0 || i >= state.packets.length) {
+      body.innerHTML = '<div class="empty">点击色块或包列表行查看</div>';
+      return;
+    }
+    var p = state.packets[i];
+    var sels = currentSelections();
+    var words = S.encodePacket(p);
+    var head = document.createElement('div');
+    head.innerHTML =
+      '<div><b></b> · tag ' + p.tag + ' · 载荷 ' + p.payload.length + ' 字节 · 共 ' + p.length + ' 字 · 副本 ' + p.copies + '</div>' +
+      '<div>当前选位：' + (sels && sels[i] ? (sels[i].plan === 0 ? '主位（方案0）' : '备位（方案1）') : '无解') + '</div>';
+    head.querySelector('b').textContent = p.id;
+    body.appendChild(head);
+
+    var seq = document.createElement('div');
+    seq.className = 'copy-block';
+    seq.innerHTML = '<div>字序列（tag、载荷字节数、载荷、包尾）：</div>';
+    var wline = document.createElement('div');
+    wline.className = 'words';
+    words.forEach(function (w) {
+      var span = document.createElement('span');
+      span.textContent = w + ' (' + w.toString(2).padStart(10, '0') + ')';
+      wline.appendChild(span);
+    });
+    seq.appendChild(wline);
+    body.appendChild(seq);
+
+    if (sels && sels[i]) {
+      sels[i].copies.forEach(function (cp, ci) {
+        var div = document.createElement('div');
+        div.className = 'copy-block';
+        div.innerHTML = '<div>副本 ' + (ci + 1) + '：行 <b></b> · 起字 ' + cp[1] + ' · 区间 [' + cp[1] + ', ' + (cp[1] + p.length) + ')</div>';
+        div.querySelector('b').textContent = cp[0];
+        var wl = document.createElement('div');
+        wl.className = 'words';
+        words.forEach(function (w) {
+          var span = document.createElement('span');
+          span.textContent = w;
+          span.title = w.toString(2).padStart(10, '0');
+          wl.appendChild(span);
+        });
+        div.appendChild(wl);
+        body.appendChild(div);
+      });
+    }
+  }
+
+  $('fileInput').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        loadLayout(JSON.parse(reader.result), file.name);
+      } catch (err) {
+        showBanner('error', 'JSON 解析失败：' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  $('sampleBtn').addEventListener('click', function () {
+    loadLayout(SAMPLE, '内置示例');
+  });
+
+  $('exportBtn').addEventListener('click', function () {
+    if (!state.lastGood) return;
+    var blob = new Blob([JSON.stringify(state.lastGood.exportObj, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'blanking-layout-export.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+})();
+</script>
+</body>
+</html>
