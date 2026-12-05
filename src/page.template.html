@@ -1,0 +1,887 @@
+<title>副本日志因果台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ===== 设计令牌 =====
+   布局：单列工具台，分区卡片 + 每端一条横向事件带
+   配色：深石板底 + 青碧主色（指挥台/终端观感），语义色独立 */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --ink: #16202b;
+  --ink-2: #46566a;
+  --ink-3: #78879a;
+  --line: #d4dce5;
+  --accent: #0e7c86;
+  --accent-strong: #0a5c64;
+  --accent-soft: #d9eef0;
+  --ok: #1f7a4d;
+  --ok-soft: #dcf3e6;
+  --warn: #9a6200;
+  --warn-soft: #fbeccb;
+  --crit: #b03434;
+  --crit-soft: #f9dede;
+  --violet: #6b4fbb;
+  --violet-soft: #e8e1f8;
+  --shadow: 0 1px 2px rgba(16, 28, 40, .06), 0 4px 16px rgba(16, 28, 40, .06);
+  --radius: 10px;
+  --font-body: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10161d;
+    --surface: #18212c;
+    --surface-2: #212c39;
+    --ink: #e5ebf2;
+    --ink-2: #aebccc;
+    --ink-3: #7c8ba0;
+    --line: #2c3947;
+    --accent: #43b8c2;
+    --accent-strong: #6fd3dc;
+    --accent-soft: #15353a;
+    --ok: #54c98c;
+    --ok-soft: #143526;
+    --warn: #e0aa4e;
+    --warn-soft: #3a2e15;
+    --crit: #ef8585;
+    --crit-soft: #3d1d1d;
+    --violet: #b29cf0;
+    --violet-soft: #2a2342;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 20px rgba(0, 0, 0, .28);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10161d;
+  --surface: #18212c;
+  --surface-2: #212c39;
+  --ink: #e5ebf2;
+  --ink-2: #aebccc;
+  --ink-3: #7c8ba0;
+  --line: #2c3947;
+  --accent: #43b8c2;
+  --accent-strong: #6fd3dc;
+  --accent-soft: #15353a;
+  --ok: #54c98c;
+  --ok-soft: #143526;
+  --warn: #e0aa4e;
+  --crit: #ef8585;
+  --crit-soft: #3d1d1d;
+  --violet: #b29cf0;
+  --violet-soft: #2a2342;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 20px rgba(0, 0, 0, .28);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 48px; }
+
+header.top {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+}
+header.top h1 {
+  font-size: 22px; margin: 0 0 2px; letter-spacing: .2px;
+  font-weight: 750;
+}
+header.top .sub { color: var(--ink-2); font-size: 13px; margin: 0; max-width: 70ch; }
+.theme-btn {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+  border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12.5px;
+  cursor: pointer;
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+section.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px;
+  margin-bottom: 16px;
+}
+section.card > h2 {
+  font-size: 15px; margin: 0 0 12px; font-weight: 700;
+  display: flex; align-items: center; gap: 8px;
+}
+section.card > h2 .step {
+  font-family: var(--font-mono); font-size: 11px; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 6px; padding: 1px 7px;
+  font-weight: 600;
+}
+.hint { color: var(--ink-3); font-size: 12.5px; margin: 4px 0 0; }
+
+.import-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.btn {
+  font: inherit; font-size: 13px; border-radius: 8px; padding: 8px 16px;
+  cursor: pointer; border: 1px solid transparent;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-strong); }
+.btn-ghost { background: var(--surface); color: var(--ink-2); border-color: var(--line); }
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+textarea#json-input {
+  width: 100%; min-height: 150px; margin-top: 12px; resize: vertical;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5;
+  background: var(--surface-2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+}
+textarea#json-input:focus, .cap-input:focus, .filter-input:focus {
+  outline: 2px solid var(--accent); outline-offset: -1px;
+}
+.file-label { position: relative; overflow: hidden; display: inline-block; }
+.file-label input[type=file] {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer;
+}
+
+.banner {
+  border-radius: 8px; padding: 10px 14px; margin-top: 12px;
+  font-size: 13px; border: 1px solid;
+}
+.banner.crit { background: var(--crit-soft); border-color: var(--crit); color: var(--crit); }
+.banner.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.banner.ok { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.banner ul { margin: 6px 0 0; padding-left: 18px; }
+.banner code { font-family: var(--font-mono); font-size: 12px; }
+.banner .reject-note { font-weight: 650; }
+
+/* 统计瓦片 */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tile {
+  background: var(--surface-2); border-radius: 8px; padding: 12px 14px;
+  border: 1px solid var(--line);
+}
+.tile .num { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--ink); }
+.tile .lbl { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.tile.accent .num { color: var(--accent); }
+
+/* cap 编辑 */
+.cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.cap-cell {
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  background: var(--surface-2);
+}
+.cap-cell .cap-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.cap-cell .actor-name { font-weight: 700; font-family: var(--font-mono); }
+.cap-cell .cap-meta { font-size: 11.5px; color: var(--ink-3); font-family: var(--font-mono); }
+.cap-input {
+  width: 100%; margin-top: 6px; font: inherit; font-family: var(--font-mono);
+  font-size: 13px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.cap-cell.shrunk { border-color: var(--warn); }
+.cap-cell.shrunk .cap-meta { color: var(--warn); font-weight: 650; }
+.cap-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.cut-summary {
+  margin-top: 12px; padding: 10px 14px; border-radius: 8px;
+  background: var(--accent-soft); color: var(--accent-strong);
+  font-family: var(--font-mono); font-size: 12.5px; overflow-x: auto;
+}
+
+/* 事件带 */
+.lane { margin-bottom: 14px; }
+.lane-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 5px; font-size: 12.5px;
+}
+.lane-head .lane-title { font-family: var(--font-mono); font-weight: 700; }
+.lane-head .lane-stats { color: var(--ink-3); font-family: var(--font-mono); font-size: 11.5px; }
+.lane-head .first-cut {
+  margin-left: auto; font-size: 12px; color: var(--warn);
+  background: var(--warn-soft); border: 1px solid var(--warn);
+  border-radius: 999px; padding: 3px 10px; cursor: pointer; font-family: var(--font-mono);
+}
+.lane-head .first-cut:hover { filter: brightness(.96); }
+.lane-head .no-cut { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.strip-wrap { overflow-x: auto; padding-bottom: 4px; }
+.strip-canvas { display: block; border-radius: 6px; cursor: crosshair; position: sticky; left: 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-bottom: 12px; }
+.legend .key { display: inline-flex; align-items: center; gap: 6px; }
+.legend .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid var(--line); }
+.sw-in { background: var(--accent); border-color: var(--accent); }
+.sw-ex { background: var(--warn); border-color: var(--warn); }
+.sw-beyond { background: var(--crit); border-color: var(--crit); }
+
+/* 查询表 */
+.table-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.filter-input {
+  font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+  min-width: 200px;
+}
+.tbl-scroll { overflow-x: auto; }
+table.q { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 560px; }
+table.q th, table.q td {
+  text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+table.q th { color: var(--ink-3); font-size: 11.5px; font-weight: 650; letter-spacing: .3px; }
+table.q td.mono, table.q th.mono { font-family: var(--font-mono); }
+.pill {
+  display: inline-block; border-radius: 999px; padding: 2px 10px;
+  font-size: 11.5px; font-weight: 650; font-family: var(--font-mono);
+}
+.pill.before, .pill.after { background: var(--accent-soft); color: var(--accent-strong); }
+.pill.same { background: var(--violet-soft); color: var(--violet); }
+.pill.concurrent { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+.pill.invalid { background: var(--crit-soft); color: var(--crit); }
+.inc-mark { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+.inc-mark.in { color: var(--ok); font-weight: 650; }
+.inc-mark.out { color: var(--crit); }
+.pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--ink-3); }
+.pager button { padding: 4px 12px; font-size: 12.5px; }
+
+/* 依赖链面板 */
+.chain-panel {
+  border: 1px solid var(--warn); border-radius: 8px; background: var(--warn-soft);
+  padding: 14px; margin-top: 12px;
+}
+.chain-panel h3 { margin: 0 0 8px; font-size: 13.5px; color: var(--warn); }
+.chain-flow {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-family: var(--font-mono); font-size: 12.5px; overflow-x: auto; padding-bottom: 4px;
+}
+.chain-node {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 4px 9px; white-space: nowrap;
+}
+.chain-node.start { border-color: var(--warn); color: var(--warn); font-weight: 700; }
+.chain-node.terminal { border-color: var(--crit); color: var(--crit); font-weight: 700; }
+.chain-edge { color: var(--ink-3); font-size: 11px; }
+.chain-edge.cross { color: var(--violet); font-weight: 700; }
+.chain-explain { font-size: 12.5px; color: var(--ink-2); margin: 8px 0 0; }
+
+/* 导出 */
+.export-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+pre.export-out {
+  margin: 12px 0 0; max-height: 320px; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+  color: var(--ink); white-space: pre;
+}
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px;
+  font-size: 13px; box-shadow: var(--shadow); opacity: 0; pointer-events: none;
+  transition: opacity .18s ease; z-index: 50;
+}
+.toast.show { opacity: .95; }
+[hidden] { display: none !important; }
+
+@media (max-width: 640px) {
+  section.card { padding: 14px; }
+  .cap-grid { grid-template-columns: 1fr 1fr; }
+  header.top h1 { font-size: 19px; }
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>副本日志因果台</h1>
+      <p class="sub">把多端拼接到乱序的联机日志按 happens-before 重新建立次序：校验缺项与成环、批量判定先后、在各端截取上限内求依赖封闭的最大截面，并追溯每条被截事件的越界前置。</p>
+    </div>
+    <button class="theme-btn" id="theme-btn" type="button">切换深浅色</button>
+  </header>
+
+  <!-- 1 导入 -->
+  <section class="card" id="sec-import">
+    <h2><span class="step">01</span>导入日志与查询</h2>
+    <div class="import-row">
+      <label class="btn btn-ghost file-label">选择 JSON 文件
+        <input type="file" id="file-input" accept=".json,application/json">
+      </label>
+      <button class="btn btn-ghost" id="btn-sample" type="button">载入样例</button>
+      <button class="btn btn-primary" id="btn-parse" type="button">校验并建立因果</button>
+      <span class="hint" id="import-hint">events 与 queries 合计不超过 12 万条；全部计算在本页本地完成。</span>
+    </div>
+    <textarea id="json-input" spellcheck="false" placeholder='{"events":[{"actor":1,"seq":1,"after":[]}, …], "caps":{"1":2}, "queries":[[[1,1],[2,1]]]}'></textarea>
+    <div id="import-banner" hidden></div>
+  </section>
+
+  <!-- 2 校验结果与统计 -->
+  <section class="card" id="sec-overview" hidden>
+    <h2><span class="step">02</span>校验结果</h2>
+    <div id="warn-banner" hidden></div>
+    <div class="tiles" style="margin-top:12px">
+      <div class="tile"><div class="num" id="stat-events">0</div><div class="lbl">事件总数</div></div>
+      <div class="tile"><div class="num" id="stat-actors">0</div><div class="lbl">端数量</div></div>
+      <div class="tile"><div class="num" id="stat-edges">0</div><div class="lbl">依赖边（含本端链）</div></div>
+      <div class="tile"><div class="num" id="stat-queries">0</div><div class="lbl">查询条数</div></div>
+      <div class="tile accent"><div class="num" id="stat-incut">0</div><div class="lbl">当前截面事件</div></div>
+      <div class="tile"><div class="num" id="stat-storage">—</div><div class="lbl">可达表存储</div></div>
+    </div>
+  </section>
+
+  <!-- 3 上限与截面 -->
+  <section class="card" id="sec-caps" hidden>
+    <h2><span class="step">03</span>各端截取上限与最大截面</h2>
+    <p class="hint">上限 0 表示该端一条不收。调整任一上限后自动重算：截面始终向下封闭（每条事件的全部依赖都在截面内），并在上限约束下取事件数最多的端点组合。橙色边框表示该端因依赖约束被收缩到小于上限。</p>
+    <div class="cap-grid" id="cap-grid" style="margin-top:12px"></div>
+    <div class="cap-actions">
+      <button class="btn btn-ghost" id="btn-reset-caps" type="button">恢复导入上限</button>
+    </div>
+    <div class="cut-summary" id="cut-summary"></div>
+  </section>
+
+  <!-- 4 事件带与依赖链 -->
+  <section class="card" id="sec-lanes" hidden>
+    <h2><span class="step">04</span>事件带与越界前置追溯</h2>
+    <div class="legend">
+      <span class="key"><span class="swatch sw-in"></span>截面内</span>
+      <span class="key"><span class="swatch sw-ex"></span>上限内但被依赖截掉（第一条可点击）</span>
+      <span class="key"><span class="swatch sw-beyond"></span>超出本端上限</span>
+    </div>
+    <div id="lanes"></div>
+    <div id="chain-panel-wrap"></div>
+  </section>
+
+  <!-- 5 查询 -->
+  <section class="card" id="sec-queries" hidden>
+    <h2><span class="step">05</span>批量因果比较</h2>
+    <div class="table-tools">
+      <input class="filter-input" id="query-filter" type="text" placeholder="筛选结果，如 before / concurrent / invalid">
+      <span class="hint" id="query-count"></span>
+    </div>
+    <div class="tbl-scroll">
+      <table class="q">
+        <thead><tr>
+          <th>#</th><th class="mono">事件 A</th><th class="mono">事件 B</th>
+          <th>判定</th><th>A 在截面</th><th>B 在截面</th>
+        </tr></thead>
+        <tbody id="query-tbody"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn btn-ghost" id="pg-prev" type="button">上一页</button>
+      <span id="pg-info"></span>
+      <button class="btn btn-ghost" id="pg-next" type="button">下一页</button>
+    </div>
+  </section>
+
+  <!-- 6 导出 -->
+  <section class="card" id="sec-export" hidden>
+    <h2><span class="step">06</span>导出截面终点与查询结果</h2>
+    <div class="export-row">
+      <button class="btn btn-primary" id="btn-build-export" type="button">生成导出内容</button>
+      <button class="btn btn-ghost" id="btn-copy-export" type="button">复制到剪贴板</button>
+      <button class="btn btn-ghost" id="btn-download-export" type="button">下载 .json</button>
+    </div>
+    <pre class="export-out" id="export-out" hidden></pre>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;650;750&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+<script>
+/*__CAUSAL_CORE__*/
+</script>
+<script>
+(function () {
+  'use strict';
+
+  const SAMPLE = {"guide":"actor是端编号，seq是从1开始的无缺口本端序号，编号对始终写成数组。after是最多两个其他端直接前置编号对，缺省为空。caps键为端编号，值0代表不收该端任何事件。queries的每项是两个待比编号对。","events":[{"actor":2,"seq":1,"after":[]},{"actor":1,"seq":2,"after":[[2,1]]},{"actor":1,"seq":1,"after":[]},{"actor":2,"seq":2,"after":[]}],"caps":{"1":2,"2":1},"queries":[[[1,1],[2,1]],[[2,1],[1,2]]]};
+  const MAX_TOTAL = 120000;
+  const PAGE_SIZE = 100;
+
+  const $ = (id) => document.getElementById(id);
+  let state = null;       // analyze 的成功结果
+  let rawText = '';
+  let currentCaps = null; // 正在编辑的 caps
+  let currentCut = null;
+  let currentQR = null;
+  let queryPage = 0;
+  let queryFilter = '';
+
+  /* ---------- 主题 ---------- */
+  const themeBtn = $('theme-btn');
+  try {
+    const saved = localStorage.getItem('raid-causal-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  } catch (e) { /* 存储不可用就跟随系统 */ }
+  themeBtn.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('raid-causal-theme', next); } catch (e) { /* 忽略 */ }
+    if (state) renderLanes(); // 画布颜色依赖令牌，重绘
+  });
+
+  /* ---------- Toast ---------- */
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  /* ---------- 导入 ---------- */
+  $('btn-sample').addEventListener('click', () => {
+    $('json-input').value = JSON.stringify(SAMPLE, null, 2);
+    toast('已载入样例');
+  });
+  $('file-input').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { $('json-input').value = String(reader.result); toast('已读取 ' + file.name); };
+    reader.readAsText(file);
+  });
+  $('btn-parse').addEventListener('click', () => doParse());
+
+  function doParse() {
+    rawText = $('json-input').value.trim();
+    const banner = $('import-banner');
+    banner.hidden = true;
+    if (!rawText) { showBanner(banner, 'crit', '请先选择文件、粘贴 JSON 或载入样例。'); return; }
+
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch (e) {
+      showBanner(banner, 'crit', 'JSON 语法错误，无法解析：' + e.message);
+      hideWorkbench();
+      return;
+    }
+    const nEvents = Array.isArray(data && data.events) ? data.events.length : 0;
+    const nQueries = Array.isArray(data && data.queries) ? data.queries.length : 0;
+    if (nEvents + nQueries > MAX_TOTAL) {
+      showBanner(banner, 'crit', '规模超限：events(' + nEvents + ') + queries(' + nQueries +
+        ') = ' + (nEvents + nQueries) + '，上限 ' + MAX_TOTAL + ' 条。');
+      hideWorkbench();
+      return;
+    }
+
+    let result;
+    try {
+      result = CausalCore.analyze(data);
+    } catch (e) {
+      showBanner(banner, 'crit', '计算中断：' + e.message);
+      hideWorkbench();
+      return;
+    }
+
+    if (!result.ok) {
+      const items = result.fatal.map(f => '<li><code>' + escapeHtml(f.loc) + '</code>：' + escapeHtml(f.msg) + '</li>').join('');
+      banner.innerHTML = '<div class="reject-note">校验未通过，已拒收整份日志，下游分析不启用。</div><ul>' + items + '</ul>';
+      banner.className = 'banner crit';
+      banner.hidden = false;
+      hideWorkbench();
+      return;
+    }
+
+    state = result;
+    currentCaps = Object.assign({}, result.caps);
+    currentCut = result.cut;
+    currentQR = result.queryResults;
+    queryPage = 0;
+    $('query-filter').value = '';
+    queryFilter = '';
+
+    banner.innerHTML = '因果关系建立成功：日志是一张无环 DAG，' + nEvents + ' 条事件已按 happens-before 排序。';
+    banner.className = 'banner ok';
+    banner.hidden = false;
+    renderWarnings(result.warns);
+    renderOverview();
+    renderCaps();
+    renderLanes();
+    renderQueries();
+    $('export-out').hidden = true;
+    $('sec-overview').hidden = false;
+    $('sec-caps').hidden = false;
+    $('sec-lanes').hidden = false;
+    $('sec-queries').hidden = false;
+    $('sec-export').hidden = false;
+  }
+
+  function hideWorkbench() {
+    ['sec-overview', 'sec-caps', 'sec-lanes', 'sec-queries', 'sec-export'].forEach(id => $(id).hidden = true);
+    state = null;
+  }
+
+  function showBanner(el, kind, msg) {
+    el.innerHTML = escapeHtml(msg);
+    el.className = 'banner ' + kind;
+    el.hidden = false;
+  }
+
+  function renderWarnings(warns) {
+    const wb = $('warn-banner');
+    if (!warns.length) { wb.hidden = true; wb.innerHTML = ''; return; }
+    wb.innerHTML = '以下条目不影响事件因果，但已按规则跳过或标记：<ul>' +
+      warns.map(w => '<li><code>' + escapeHtml(w.loc) + '</code>：' + escapeHtml(w.msg) + '</li>').join('') + '</ul>';
+    wb.className = 'banner warn';
+    wb.hidden = false;
+  }
+
+  /* ---------- 统计 ---------- */
+  function renderOverview() {
+    const m = state.model;
+    let edges = 0;
+    for (const p of m.parents) edges += p.length;
+    $('stat-events').textContent = m.nodes.length;
+    $('stat-actors').textContent = m.actors.length;
+    $('stat-edges').textContent = edges;
+    $('stat-queries').textContent = state.queries.length;
+    $('stat-incut').textContent = currentCut.includedCount;
+    $('stat-storage').textContent = state.reach.dense ? '稠密 Int32' : '稀疏 Map';
+  }
+
+  /* ---------- cap 编辑 ---------- */
+  function renderCaps() {
+    const grid = $('cap-grid');
+    grid.innerHTML = '';
+    for (const a of state.model.actors) {
+      const max = state.cut.maxSeq.get(a);
+      const cap = currentCaps[a] === undefined ? max : currentCaps[a];
+      const endpoint = currentCut.endpoints.get(a);
+      const cell = document.createElement('div');
+      cell.className = 'cap-cell' + (endpoint < Math.min(cap, max) ? ' shrunk' : '');
+      cell.innerHTML =
+        '<div class="cap-head"><span class="actor-name">端 ' + a + '</span>' +
+        '<span class="cap-meta">共 ' + max + ' 条</span></div>' +
+        '<input class="cap-input" type="number" min="0" max="' + max + '" value="' + cap + '" data-actor="' + a + '" aria-label="端 ' + a + ' 的截取上限">' +
+        '<div class="cap-meta" style="margin-top:5px">截面端点 ' + endpoint +
+        (endpoint < Math.min(cap, max) ? '（上限 ' + cap + '，被依赖收缩）' : '') + '</div>';
+      grid.appendChild(cell);
+    }
+    grid.querySelectorAll('.cap-input').forEach(inp => {
+      inp.addEventListener('change', onCapChange);
+    });
+    updateCutSummary();
+  }
+
+  function onCapChange(e) {
+    const a = Number(e.target.dataset.actor);
+    let v = Number(e.target.value);
+    const max = state.cut.maxSeq.get(a);
+    if (!Number.isInteger(v) || v < 0) { v = 0; e.target.value = 0; }
+    if (v > max) { v = max; e.target.value = max; }
+    currentCaps[a] = v;
+    applyRecompute();
+  }
+
+  $('btn-reset-caps').addEventListener('click', () => {
+    currentCaps = Object.assign({}, state.caps);
+    applyRecompute();
+    toast('已恢复导入时的上限');
+  });
+
+  function applyRecompute() {
+    const r = state.recompute(currentCaps);
+    currentCut = r.cut;
+    currentQR = r.queryResults;
+    $('stat-incut').textContent = currentCut.includedCount;
+    renderCaps();
+    renderLanes();
+    renderQueries();
+  }
+
+  function updateCutSummary() {
+    const parts = state.model.actors.map(a => {
+      const cap = currentCaps[a] === undefined ? state.cut.maxSeq.get(a) : currentCaps[a];
+      return '端' + a + ': 端点' + currentCut.endpoints.get(a) + '/上限' + cap;
+    });
+    $('cut-summary').textContent = '截面终点 { ' + parts.join('；') + ' }，合计 ' + currentCut.includedCount + ' 条事件，依赖全部封闭。';
+  }
+
+  /* ---------- 事件带（canvas，12 万事件也只画少量像素） ---------- */
+  const CELL = 10, GAP = 2, ROW_H = 22;
+
+  function laneState(a, seq) {
+    const cap = currentCaps[a] === undefined ? state.cut.maxSeq.get(a) : currentCaps[a];
+    const endpoint = currentCut.endpoints.get(a);
+    if (seq <= endpoint) return 'in';
+    if (seq <= cap) return 'excluded';
+    return 'beyond';
+  }
+
+  function renderLanes() {
+    const host = $('lanes');
+    host.innerHTML = '';
+    $('chain-panel-wrap').innerHTML = '';
+    const css = getComputedStyle(document.documentElement);
+    const colors = {
+      in: css.getPropertyValue('--accent').trim(),
+      excluded: css.getPropertyValue('--warn').trim(),
+      beyond: css.getPropertyValue('--crit').trim(),
+      line: css.getPropertyValue('--line').trim(),
+      surface2: css.getPropertyValue('--surface-2').trim(),
+      ink3: css.getPropertyValue('--ink-3').trim()
+    };
+    const viewW = Math.max(280, Math.min(host.clientWidth || 900, 1100));
+    const STEP = CELL + GAP;
+    const tickFont = '9px ' + getComputedStyle(document.body).fontFamily;
+
+    for (const a of state.model.actors) {
+      const max = state.cut.maxSeq.get(a);
+      const cap = currentCaps[a] === undefined ? max : currentCaps[a];
+      const endpoint = currentCut.endpoints.get(a);
+      const lane = document.createElement('div');
+      lane.className = 'lane';
+
+      const head = document.createElement('div');
+      head.className = 'lane-head';
+      let headHtml = '<span class="lane-title">端 ' + a + '</span>' +
+        '<span class="lane-stats">截面 ' + endpoint + ' · 上限 ' + cap + ' · 总量 ' + max + '</span>';
+      const firstExcluded = endpoint + 1;
+      if (endpoint < cap && firstExcluded <= max) {
+        headHtml += '<button class="first-cut" type="button" data-actor="' + a + '" data-seq="' + firstExcluded +
+          '">首条被截 [' + a + ',' + firstExcluded + '] → 追溯</button>';
+      } else {
+        headHtml += '<span class="no-cut">' + (endpoint >= max ? '该端已全部收入' : '上限内无被截事件') + '</span>';
+      }
+      head.innerHTML = headHtml;
+      lane.appendChild(head);
+
+      // 虚拟滚动：内容全宽 = max*STEP，画布只画可视窗口，滚动时重画
+      const contentW = max * STEP + GAP;
+      const wrap = document.createElement('div');
+      wrap.className = 'strip-wrap';
+      wrap.style.position = 'relative';
+      const cv = document.createElement('canvas');
+      cv.className = 'strip-canvas';
+      cv.width = viewW;
+      cv.height = ROW_H;
+      cv.style.width = viewW + 'px';
+      cv.style.height = ROW_H + 'px';
+      cv.dataset.actor = a;
+      const spacer = document.createElement('div');
+      spacer.style.width = contentW + 'px';
+      spacer.style.height = '1px';
+      wrap.appendChild(cv);
+      wrap.appendChild(spacer);
+      lane.appendChild(wrap);
+      host.appendChild(lane);
+      const ctx = cv.getContext('2d');
+
+      const drawWindow = () => {
+        const scroll = wrap.scrollLeft;
+        ctx.fillStyle = colors.surface2;
+        ctx.fillRect(0, 0, viewW, ROW_H);
+        const s0 = Math.max(1, Math.floor(scroll / STEP));
+        const s1 = Math.min(max, Math.ceil((scroll + viewW) / STEP) + 1);
+        for (let s = s0; s <= s1; s++) {
+          const x = GAP + (s - 1) * STEP - scroll;
+          ctx.fillStyle = colors[laneState(a, s)];
+          ctx.fillRect(x, 4, CELL, ROW_H - 8);
+        }
+        // 截面边界（若落在窗口内）
+        if (endpoint > 0 && endpoint < max) {
+          const bx = GAP + endpoint * STEP - 1 - scroll;
+          if (bx > -4 && bx < viewW + 4) {
+            ctx.strokeStyle = colors.line;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(bx, 2); ctx.lineTo(bx, ROW_H - 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+        // 每 10 条画一条浅刻度，帮助定位序号
+        ctx.fillStyle = colors.ink3;
+        ctx.font = tickFont;
+        for (let s = Math.ceil(s0 / 10) * 10; s <= s1; s += 10) {
+          const x = GAP + (s - 1) * STEP - scroll;
+          ctx.fillRect(x, ROW_H - 3, CELL, 1);
+        }
+      };
+      drawWindow();
+      let rafPending = false;
+      wrap.addEventListener('scroll', () => {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => { rafPending = false; drawWindow(); });
+      });
+
+      cv.addEventListener('click', (ev) => {
+        const rect = cv.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (cv.width / rect.width) + wrap.scrollLeft;
+        const s = Math.floor((x - GAP) / STEP) + 1;
+        if (s < 1 || s > max) return;
+        const st = laneState(a, s);
+        if (st === 'excluded') showChain(a, s);
+        else toast(st === 'in' ? '[' + a + ',' + s + '] 在截面内' : '[' + a + ',' + s + '] 超出本端上限，不是上限内被截事件');
+      });
+      cv.title = '横向滚动查看全部事件；点击黄色事件块追溯越界前置链';
+
+      // 首条被截按钮点击后把对应事件滚入视野
+      head.querySelectorAll('.first-cut').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const seq = Number(btn.dataset.seq);
+          wrap.scrollLeft = Math.max(0, GAP + (seq - 1) * STEP - viewW / 2);
+          showChain(a, seq);
+        });
+      });
+    }
+  }
+
+  /* ---------- 依赖链面板 ---------- */
+  function showChain(a, s) {
+    const chain = CausalCore.findDependencyChain(state.model, currentCaps, a, s, currentCut.endpoints);
+    const wrap = $('chain-panel-wrap');
+    if (!chain) {
+      wrap.innerHTML = '<div class="banner warn">该事件当前在截面内，无需追溯。</div>';
+      return;
+    }
+    const nodeHtml = (pair, cls) => '<span class="chain-node ' + cls + '">[' + pair[0] + ',' + pair[1] + ']</span>';
+    let html = '<div class="chain-panel"><h3>通往越界前置的依赖链（最短路径，' + chain.hops.length + ' 跳）</h3><div class="chain-flow">';
+    html += nodeHtml(chain.start, 'start');
+    for (const hop of chain.hops) {
+      html += '<span class="chain-edge ' + hop.kind + '">' + (hop.kind === 'cross' ? '显式跨端→' : '本端链→') + '</span>';
+      const isTerm = hop.to[0] === chain.terminal[0] && hop.to[1] === chain.terminal[1];
+      html += nodeHtml(hop.to, isTerm ? 'terminal' : '');
+    }
+    html += '</div>';
+    html += '<p class="chain-explain">终点 [' + chain.terminal[0] + ',' + chain.terminal[1] +
+      '] 的序号已超过端 ' + chain.terminal[0] + ' 的上限 ' + chain.terminalCap +
+      '，是这条截链的越界根前置；把该端上限放宽到至少 ' + chain.terminal[1] +
+      '（并满足其自身依赖）后，起点 [' + chain.start[0] + ',' + chain.start[1] + '] 才可能进入截面。</p></div>';
+    wrap.innerHTML = html;
+    wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---------- 查询表 ---------- */
+  const RESULT_LABEL = {
+    before: 'A 先于 B', after: 'A 后于 B', same: '同一事件',
+    concurrent: '互不可达', invalid: '查询无效'
+  };
+
+  function filteredQueries() {
+    if (!queryFilter) return currentQR.map((r, i) => ({ r, i }));
+    const f = queryFilter.toLowerCase();
+    return currentQR
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.result.includes(f) ||
+        (r.u && (String(r.u[0]).includes(f) || String(r.u[1]).includes(f))));
+  }
+
+  function renderQueries() {
+    const list = filteredQueries();
+    const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    if (queryPage >= pages) queryPage = pages - 1;
+    const slice = list.slice(queryPage * PAGE_SIZE, (queryPage + 1) * PAGE_SIZE);
+    const tbody = $('query-tbody');
+    tbody.innerHTML = slice.map(({ r, i }) => {
+      const pair = (p) => p ? '[' + p[0] + ',' + p[1] + ']' : '—';
+      const mark = (inCut) => r.result === 'invalid' ? '<span class="inc-mark">—</span>'
+        : '<span class="inc-mark ' + (inCut ? 'in' : 'out') + '">' + (inCut ? '在内' : '在外') + '</span>';
+      return '<tr><td class="mono">' + (i + 1) + '</td>' +
+        '<td class="mono">' + pair(r.u) + '</td>' +
+        '<td class="mono">' + pair(r.v) + '</td>' +
+        '<td><span class="pill ' + r.result + '">' + RESULT_LABEL[r.result] + '</span></td>' +
+        '<td>' + mark(r.uInCut) + '</td><td>' + mark(r.vInCut) + '</td></tr>';
+    }).join('');
+    $('query-count').textContent = '共 ' + currentQR.length + ' 条' +
+      (queryFilter ? '，筛选后 ' + list.length + ' 条' : '');
+    $('pg-info').textContent = list.length ? ('第 ' + (queryPage + 1) + ' / ' + pages + ' 页') : '无匹配';
+    $('pg-prev').disabled = queryPage === 0;
+    $('pg-next').disabled = queryPage >= pages - 1;
+  }
+
+  $('query-filter').addEventListener('input', (e) => {
+    queryFilter = e.target.value.trim();
+    queryPage = 0;
+    renderQueries();
+  });
+  $('pg-prev').addEventListener('click', () => { queryPage--; renderQueries(); });
+  $('pg-next').addEventListener('click', () => { queryPage++; renderQueries(); });
+
+  /* ---------- 导出 ---------- */
+  function buildExport() {
+    const endpoints = {};
+    const capsOut = {};
+    for (const a of state.model.actors) {
+      endpoints[String(a)] = currentCut.endpoints.get(a);
+      capsOut[String(a)] = currentCaps[a] === undefined ? state.cut.maxSeq.get(a) : currentCaps[a];
+    }
+    return {
+      generatedAt: new Date().toISOString(),
+      eventCount: state.model.nodes.length,
+      queryCount: state.queries.length,
+      cut: {
+        caps: capsOut,
+        endpoints,
+        includedEventCount: currentCut.includedCount,
+        downsetClosed: true
+      },
+      queries: currentQR.map((r, i) => ({
+        index: i,
+        a: r.u,
+        b: r.v,
+        relation: r.result,
+        relationText: RESULT_LABEL[r.result],
+        aInCut: r.result === 'invalid' ? null : r.uInCut,
+        bInCut: r.result === 'invalid' ? null : r.vInCut
+      }))
+    };
+  }
+
+  $('btn-build-export').addEventListener('click', () => {
+    const out = $('export-out');
+    out.textContent = JSON.stringify(buildExport(), null, 2);
+    out.hidden = false;
+    toast('导出内容已生成');
+  });
+  $('btn-copy-export').addEventListener('click', async () => {
+    const text = JSON.stringify(buildExport(), null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制到剪贴板');
+    } catch (e) {
+      const out = $('export-out');
+      out.textContent = text;
+      out.hidden = false;
+      const range = document.createRange();
+      range.selectNodeContents(out);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      toast('剪贴板不可用，已选中文本，请手动复制');
+    }
+  });
+  $('btn-download-export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(buildExport(), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'raid-causal-cut.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  /* ---------- 工具 ---------- */
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // 窗口尺寸变化时重排事件带（防抖）
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!state) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderLanes, 150);
+  });
+})();
+</script>
