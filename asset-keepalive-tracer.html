@@ -1,0 +1,682 @@
+<title>资源保活追踪器</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* 布局：顶部状态条 + 双栏工作台（左：数据源与批次流；右：批差、追根、导出），窄屏堆叠 */
+:root {
+  --bg: #0f1418;
+  --panel: #161d23;
+  --panel-2: #1c252d;
+  --line: #2a3540;
+  --fg: #d9e2ea;
+  --dim: #8b9aa7;
+  --accent: #3ec6b8;
+  --accent-ink: #0b2e2a;
+  --load: #4cc38a;
+  --unload: #e0a83c;
+  --error: #e5604d;
+  --chip: #222d36;
+  --font-ui: "Space Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f2f5f6; --panel: #ffffff; --panel-2: #edf1f3; --line: #d5dde2;
+    --fg: #1d2830; --dim: #5d6f7d; --accent: #0d8378; --accent-ink: #e6f4f2;
+    --load: #177245; --unload: #8f6400; --error: #c23a28; --chip: #e4ebee;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f2f5f6; --panel: #ffffff; --panel-2: #edf1f3; --line: #d5dde2;
+  --fg: #1d2830; --dim: #5d6f7d; --accent: #0d8378; --accent-ink: #e6f4f2;
+  --load: #177245; --unload: #8f6400; --error: #c23a28; --chip: #e4ebee;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-ui); font-size: 14px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 48px;
+}
+h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: 0.01em; }
+h2 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+/* 顶栏 */
+.topbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 18px;
+}
+.topbar .titles { display: flex; flex-direction: column; gap: 2px; margin-right: auto; min-width: 0; }
+.topbar .sub { color: var(--dim); font-size: 12.5px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.stat {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; display: flex; flex-direction: column; gap: 1px; min-width: 76px;
+}
+.stat .k { font-size: 11px; color: var(--dim); letter-spacing: 0.06em; }
+.stat .v { font-family: var(--font-mono); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat.hot .v { color: var(--accent); }
+
+/* 主网格 */
+.grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.panel .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hint { color: var(--dim); font-size: 12.5px; }
+.mono { font-family: var(--font-mono); }
+
+/* 按钮 */
+.btn {
+  background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 7px; padding: 6px 13px; font-size: 13px; font-weight: 500;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 输入 */
+textarea, input[type="text"] {
+  width: 100%; background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px 10px; font-family: var(--font-mono); font-size: 12.5px;
+}
+textarea { resize: vertical; min-height: 70px; }
+label.fl { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--dim); }
+
+/* 批次列表 */
+.batchlist { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.batch {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  display: flex; flex-direction: column; gap: 6px; background: var(--panel-2);
+}
+.batch .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.batch .name { font-family: var(--font-mono); font-weight: 600; font-size: 13px; }
+.batch .ops { color: var(--dim); font-size: 12px; }
+.tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px; letter-spacing: 0.04em; margin-left: auto; white-space: nowrap; }
+.tag.done { background: color-mix(in srgb, var(--load) 18%, transparent); color: var(--load); }
+.tag.next { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.tag.wait { background: var(--chip); color: var(--dim); }
+.tag.fail { background: color-mix(in srgb, var(--error) 18%, transparent); color: var(--error); }
+.batch pre {
+  margin: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim);
+  white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow-y: auto;
+  border-top: 1px dashed var(--line); padding-top: 6px;
+}
+.batch .toggle { background: none; border: none; color: var(--dim); font-size: 11.5px; padding: 0; text-decoration: underline; }
+
+/* 差异 */
+.diffgrid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+@media (max-width: 560px) { .diffgrid { grid-template-columns: minmax(0,1fr); } }
+.diffcol { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.diffcol.load { border-top: 3px solid var(--load); }
+.diffcol.unload { border-top: 3px solid var(--unload); }
+.diffcol .dk { display: flex; align-items: baseline; gap: 8px; }
+.diffcol .dk .n { font-family: var(--font-mono); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.diffcol.load .n { color: var(--load); }
+.diffcol.unload .n { color: var(--unload); }
+.diffcol .dk .t { font-size: 12px; color: var(--dim); }
+.ids { display: flex; flex-wrap: wrap; gap: 5px; max-height: 180px; overflow-y: auto; }
+.idchip {
+  font-family: var(--font-mono); font-size: 12px; background: var(--chip); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px;
+}
+.idchip:hover { border-color: var(--accent); color: var(--accent); }
+.more { color: var(--dim); font-size: 12px; font-family: var(--font-mono); }
+.empty { color: var(--dim); font-size: 12.5px; font-style: italic; }
+
+/* 错误 */
+.errbox {
+  border: 1px solid var(--error); border-left-width: 4px; border-radius: 8px;
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+  padding: 10px 14px; display: flex; flex-direction: column; gap: 4px;
+}
+.errbox .t { color: var(--error); font-weight: 600; font-size: 13px; }
+.errbox .d { font-size: 12.5px; }
+.errbox code { font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); word-break: break-all; }
+
+/* 追根 */
+.tracechain { display: flex; flex-direction: column; gap: 0; font-family: var(--font-mono); font-size: 12.5px; }
+.tnode { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 3px 0; }
+.tnode .edge { color: var(--dim); font-size: 11.5px; }
+.tnode .edge b { font-weight: 500; }
+.tnode .edge.strong b { color: var(--load); }
+.tnode .edge.cond b { color: var(--accent); }
+.tnode .edge.weak b { color: var(--unload); }
+.rootbadge { background: var(--accent); color: var(--accent-ink); font-size: 10.5px; font-weight: 700; border-radius: 5px; padding: 1px 7px; letter-spacing: 0.06em; }
+.deadbadge { background: var(--chip); color: var(--dim); font-size: 10.5px; font-weight: 600; border-radius: 5px; padding: 1px 7px; }
+.keybranch { margin-left: 26px; border-left: 1px dashed var(--line); padding-left: 12px; display: flex; flex-direction: column; }
+.keybranch .kl { color: var(--dim); font-size: 11px; padding-top: 2px; }
+.assetlink { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.assetlink:hover { text-decoration-color: var(--accent); }
+
+/* 出边表 */
+.edgetable { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
+.edgetable th { text-align: left; color: var(--dim); font-weight: 500; font-size: 11px; letter-spacing: 0.05em; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); }
+.edgetable td { padding: 4px 8px 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.edgewrap { overflow-x: auto; }
+.on { color: var(--load); font-weight: 600; }
+.off { color: var(--dim); }
+
+.guide { font-size: 12px; color: var(--dim); background: var(--panel-2); border: 1px dashed var(--line); border-radius: 7px; padding: 8px 12px; }
+footer { color: var(--dim); font-size: 12px; text-align: center; }
+</style>
+
+<div class="wrap">
+  <header class="topbar">
+    <div class="titles">
+      <h1>资源保活追踪器</h1>
+      <div class="sub">换场联调 · 从当下根重推存活，环内资源不得互相保活起步</div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel" id="panel-import">
+        <div class="head"><h2>数据源</h2>
+          <div class="btnrow">
+            <button class="btn" id="btn-sample">载入示例</button>
+            <label class="btn" for="file-input" style="cursor:pointer">选择 JSON 文件</label>
+            <input type="file" id="file-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div class="guide" id="guide-text">格式：assets 资源编号清单（固定）；roots 初始根；edges 引用（strong 强 / weak 弱 / conditional 键，后者带 key）；batches 批次操作。资源与引用合计上限 200000 条。</div>
+        <label class="fl">粘贴 JSON 后导入
+          <textarea id="import-text" rows="4" placeholder='{"assets":[…],"roots":[…],"edges":[…],"batches":[[…]]}'></textarea>
+        </label>
+        <div class="btnrow"><button class="btn primary" id="btn-import">导入并重置</button></div>
+        <div id="import-error"></div>
+      </section>
+
+      <section class="panel" id="panel-batches">
+        <div class="head"><h2>批次流</h2>
+          <div class="btnrow">
+            <button class="btn primary" id="btn-step">单步应用</button>
+            <button class="btn" id="btn-all">全部应用</button>
+            <button class="btn" id="btn-reset">重置到初始</button>
+          </div>
+        </div>
+        <div class="batchlist" id="batchlist"></div>
+        <label class="fl">编辑剩余批次（JSON 数组，替换自当前位置起的全部批次）
+          <textarea id="edit-batches" rows="5" placeholder='[[{"op":"root","asset":2,"on":false}]]'></textarea>
+        </label>
+        <div class="btnrow">
+          <button class="btn" id="btn-fill-edit">填入剩余批次</button>
+          <button class="btn primary" id="btn-apply-edit">替换剩余批次</button>
+        </div>
+        <div id="edit-error"></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel" id="panel-result">
+        <div class="head"><h2>批次结果</h2><span class="hint" id="result-hint">仅批首批尾的净差异</span></div>
+        <div id="batch-error"></div>
+        <div id="diff-area"></div>
+      </section>
+
+      <section class="panel" id="panel-trace">
+        <div class="head"><h2>追根</h2>
+          <div class="btnrow">
+            <input type="text" id="trace-input" placeholder="资源编号" style="width:110px">
+            <button class="btn primary" id="btn-trace">追踪</button>
+          </div>
+        </div>
+        <div class="hint">点击任意资源编号即可追到它的保活根。</div>
+        <div id="trace-area"><div class="empty">尚未选择资源。</div></div>
+      </section>
+
+      <section class="panel" id="panel-export">
+        <div class="head"><h2>导出存活编号</h2>
+          <button class="btn" id="btn-copy">复制</button>
+        </div>
+        <textarea id="export-text" rows="4" readonly></textarea>
+      </section>
+    </div>
+  </div>
+  <footer>保活规则：强引用源活则目标活 · 弱引用不保活 · 键引用需源与键皆活 · 每批从当下根重推，不继承上一批存活</footer>
+</div>
+
+<script>
+"use strict";
+const MAX_ITEMS = 200000;
+const CHIP_CAP = 400;
+const KIND_LABEL = { strong: "强引用", weak: "弱引用", conditional: "键引用" };
+
+const SAMPLE = {"guide":"资源和引用编号为非负整数。kind可为strong、weak、conditional，后者额外有key。批次操作root置根状态，add带edge，remove带id。资源清单固定，边和根可变。","assets":[1,2,3,4,5],"roots":[1,2],"edges":[{"id":1,"kind":"strong","from":1,"to":3},{"id":2,"kind":"conditional","from":3,"key":2,"to":4},{"id":3,"kind":"weak","from":4,"to":5}],"batches":[[{"op":"root","asset":2,"on":false}],[{"op":"root","asset":5,"on":true}]]};
+
+/* ---------- 状态 ---------- */
+let spec = null;                 // { batches, guide }
+let assetsSet = new Set();
+let edgesMap = new Map();        // id -> {id,kind,from,to,key?}
+let rootsSet = new Set();
+let applied = 0;
+let aliveSet = new Set();
+let parentMap = new Map();       // asset -> {type:'root'} | {type:'edge', edgeId, key?}
+let lastDiff = null;             // {batch, loaded, unloaded}
+let lastError = null;            // {batch, index, reason, op}
+let tracedAsset = null;
+
+const $ = id => document.getElementById(id);
+const fmt = v => Number.isInteger(v) ? String(v) : JSON.stringify(v);
+
+function pushTo(map, k, v) {
+  const arr = map.get(k);
+  if (arr) arr.push(v); else map.set(k, [v]);
+}
+
+/* ---------- 保活求解：从当下根推出的可达闭包 ---------- */
+function recompute() {
+  const strongFrom = new Map(), condFrom = new Map(), condKey = new Map();
+  for (const e of edgesMap.values()) {
+    if (e.kind === "strong") pushTo(strongFrom, e.from, e);
+    else if (e.kind === "conditional") { pushTo(condFrom, e.from, e); pushTo(condKey, e.key, e); }
+  }
+  aliveSet = new Set();
+  parentMap = new Map();
+  const queue = [];
+  const activate = (a, p) => {
+    if (aliveSet.has(a) || !assetsSet.has(a)) return;
+    aliveSet.add(a); parentMap.set(a, p); queue.push(a);
+  };
+  for (const r of rootsSet) activate(r, { type: "root" });
+  const condState = new Map();   // edgeId -> {src, key}
+  let head = 0;
+  while (head < queue.length) {
+    const a = queue[head++];
+    for (const e of strongFrom.get(a) || []) activate(e.to, { type: "edge", edgeId: e.id });
+    for (const e of condFrom.get(a) || []) {
+      let st = condState.get(e.id);
+      if (!st) { st = { src: false, key: aliveSet.has(e.key) }; condState.set(e.id, st); }
+      st.src = true;
+      if (st.key) activate(e.to, { type: "edge", edgeId: e.id, key: e.key });
+    }
+    for (const e of condKey.get(a) || []) {
+      let st = condState.get(e.id);
+      if (!st) { st = { src: aliveSet.has(e.from), key: false }; condState.set(e.id, st); }
+      st.key = true;
+      if (st.src) activate(e.to, { type: "edge", edgeId: e.id, key: e.key });
+    }
+  }
+}
+
+/* ---------- 校验 ---------- */
+function validateEdge(e) {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return "edge 需为对象";
+  if (!Number.isInteger(e.id) || e.id < 0) return "edge.id 需为非负整数";
+  if (e.kind !== "strong" && e.kind !== "weak" && e.kind !== "conditional")
+    return "edge.kind 无效: " + fmt(e.kind) + "（应为 strong / weak / conditional）";
+  if (!Number.isInteger(e.from) || !assetsSet.has(e.from)) return "edge.from " + fmt(e.from) + " 不在资源清单中";
+  if (!Number.isInteger(e.to) || !assetsSet.has(e.to)) return "edge.to " + fmt(e.to) + " 不在资源清单中";
+  if (e.kind === "conditional" && (!Number.isInteger(e.key) || !assetsSet.has(e.key)))
+    return "conditional 引用需要 key 且须在资源清单中，收到 " + fmt(e.key);
+  return null;
+}
+
+function applyOpTo(op, roots, edges) {
+  if (!op || typeof op !== "object" || Array.isArray(op)) return "操作需为对象";
+  if (op.op === "root") {
+    if (!Number.isInteger(op.asset) || op.asset < 0) return "root: asset 需为非负整数，收到 " + fmt(op.asset);
+    if (!assetsSet.has(op.asset)) return "root: 资源 " + op.asset + " 不在资源清单中";
+    if (typeof op.on !== "boolean") return "root: on 需为布尔值，收到 " + fmt(op.on);
+    if (op.on) roots.add(op.asset); else roots.delete(op.asset);
+    return null;
+  }
+  if (op.op === "add") {
+    const err = validateEdge(op.edge);
+    if (err) return "add: " + err;
+    if (edges.has(op.edge.id)) return "add: 引用 " + op.edge.id + " 已存在";
+    const e = op.edge;
+    edges.set(e.id, e.kind === "conditional"
+      ? { id: e.id, kind: e.kind, from: e.from, key: e.key, to: e.to }
+      : { id: e.id, kind: e.kind, from: e.from, to: e.to });
+    return null;
+  }
+  if (op.op === "remove") {
+    if (!Number.isInteger(op.id) || op.id < 0) return "remove: id 需为非负整数，收到 " + fmt(op.id);
+    if (!edges.has(op.id)) return "remove: 引用 " + op.id + " 不存在";
+    edges.delete(op.id);
+    return null;
+  }
+  return "未知操作类型 " + fmt(op.op) + "（应为 root / add / remove）";
+}
+
+/* ---------- 导入 ---------- */
+function importSpec(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw "顶层需为 JSON 对象";
+  if (!Array.isArray(obj.assets)) throw "缺少 assets 数组";
+  if (!Array.isArray(obj.roots)) throw "缺少 roots 数组";
+  if (!Array.isArray(obj.edges)) throw "缺少 edges 数组";
+  if (!Array.isArray(obj.batches)) throw "缺少 batches 数组";
+  if (obj.assets.length + obj.edges.length > MAX_ITEMS)
+    throw "资源与引用合计 " + (obj.assets.length + obj.edges.length) + " 条，超过上限 " + MAX_ITEMS;
+
+  const newAssets = new Set();
+  for (const a of obj.assets) {
+    if (!Number.isInteger(a) || a < 0) throw "assets 含非法编号 " + fmt(a) + "（需为非负整数）";
+    if (newAssets.has(a)) throw "assets 含重复编号 " + a;
+    newAssets.add(a);
+  }
+  assetsSet = newAssets;
+
+  const newEdges = new Map();
+  for (const e of obj.edges) {
+    const err = validateEdge(e);
+    if (err) throw "引用校验失败：" + err;
+    if (newEdges.has(e.id)) throw "引用 id " + e.id + " 重复";
+    newEdges.set(e.id, e.kind === "conditional"
+      ? { id: e.id, kind: e.kind, from: e.from, key: e.key, to: e.to }
+      : { id: e.id, kind: e.kind, from: e.from, to: e.to });
+  }
+  const newRoots = new Set();
+  for (const r of obj.roots) {
+    if (!Number.isInteger(r) || !newAssets.has(r)) throw "roots 含未知资源 " + fmt(r);
+    newRoots.add(r);
+  }
+  obj.batches.forEach((b, i) => {
+    if (!Array.isArray(b)) throw "批次 #" + (i + 1) + " 需为操作数组";
+  });
+
+  spec = { batches: obj.batches, guide: typeof obj.guide === "string" ? obj.guide : null };
+  edgesMap = newEdges;
+  rootsSet = newRoots;
+  applied = 0; lastDiff = null; lastError = null; tracedAsset = null;
+  recompute();
+}
+
+/* ---------- 批次应用（任一条无效则整批回滚） ---------- */
+function applyNextBatch() {
+  if (!spec || applied >= spec.batches.length) return true;
+  const batch = spec.batches[applied];
+  const workRoots = new Set(rootsSet);
+  const workEdges = new Map(edgesMap);
+  for (let i = 0; i < batch.length; i++) {
+    const err = applyOpTo(batch[i], workRoots, workEdges);
+    if (err) {
+      lastError = { batch: applied, index: i, reason: err, op: batch[i] };
+      lastDiff = null;
+      return false;   // 工作副本丢弃，状态不变
+    }
+  }
+  const before = aliveSet;
+  rootsSet = workRoots; edgesMap = workEdges;
+  recompute();
+  lastDiff = {
+    batch: applied,
+    loaded: [...aliveSet].filter(a => !before.has(a)).sort((x, y) => x - y),
+    unloaded: [...before].filter(a => !aliveSet.has(a)).sort((x, y) => x - y),
+  };
+  lastError = null;
+  applied++;
+  return true;
+}
+
+/* ---------- 渲染 ---------- */
+function chip(id) {
+  return '<button class="idchip" data-asset="' + id + '">' + id + '</button>';
+}
+function idList(ids) {
+  if (!ids.length) return '<span class="empty">无</span>';
+  const shown = ids.slice(0, CHIP_CAP).map(chip).join("");
+  const more = ids.length > CHIP_CAP ? '<span class="more">… 共 ' + ids.length + ' 个</span>' : "";
+  return shown + more;
+}
+
+function renderStats() {
+  const s = $("stats");
+  if (!spec) { s.innerHTML = ""; return; }
+  s.innerHTML =
+    '<div class="stat"><span class="k">资源</span><span class="v">' + assetsSet.size + '</span></div>' +
+    '<div class="stat"><span class="k">引用</span><span class="v">' + edgesMap.size + '</span></div>' +
+    '<div class="stat"><span class="k">根</span><span class="v">' + rootsSet.size + '</span></div>' +
+    '<div class="stat hot"><span class="k">存活</span><span class="v">' + aliveSet.size + '</span></div>' +
+    '<div class="stat"><span class="k">批次</span><span class="v">' + applied + " / " + spec.batches.length + '</span></div>';
+}
+
+function renderBatches() {
+  const list = $("batchlist");
+  if (!spec) { list.innerHTML = '<div class="empty">尚未导入数据。</div>'; return; }
+  if (!spec.batches.length) { list.innerHTML = '<div class="empty">没有批次。</div>'; return; }
+  list.innerHTML = spec.batches.map((b, i) => {
+    let tag, cls;
+    if (lastError && lastError.batch === i) { tag = "已回滚"; cls = "fail"; }
+    else if (i < applied) { tag = "已应用"; cls = "done"; }
+    else if (i === applied) { tag = "下一批"; cls = "next"; }
+    else { tag = "待应用"; cls = "wait"; }
+    return '<div class="batch"><div class="row">' +
+      '<span class="name">批次 #' + (i + 1) + '</span>' +
+      '<span class="ops">' + b.length + ' 条操作</span>' +
+      '<button class="toggle" data-batch="' + i + '">查看</button>' +
+      '<span class="tag ' + cls + '">' + tag + '</span></div>' +
+      '<pre hidden data-preview="' + i + '">' +
+      b.map((op, j) => {
+        const bad = lastError && lastError.batch === i && lastError.index === j;
+        return (bad ? "▶ " : "  ") + (j + 1) + ". " + JSON.stringify(op) + (bad ? "  ← 无效" : "");
+      }).join("\n") + '</pre></div>';
+  }).join("");
+  const done = applied >= spec.batches.length;
+  $("btn-step").disabled = done;
+  $("btn-all").disabled = done;
+}
+
+function renderResult() {
+  const errBox = $("batch-error");
+  const area = $("diff-area");
+  if (lastError) {
+    errBox.innerHTML = '<div class="errbox"><span class="t">批次 #' + (lastError.batch + 1) +
+      ' 已整批回滚</span><span class="d">第 ' + (lastError.index + 1) + ' 条操作无效：' +
+      lastError.reason + '</span><code>' + JSON.stringify(lastError.op) + '</code></div>';
+  } else errBox.innerHTML = "";
+
+  if (!spec) { area.innerHTML = '<div class="empty">导入数据后在此显示批次差异。</div>'; return; }
+  if (!lastDiff) {
+    area.innerHTML = lastError ? "" : '<div class="empty">尚未应用批次。</div>';
+    return;
+  }
+  $("result-hint").textContent = "批次 #" + (lastDiff.batch + 1) + " 批首批尾净差异";
+  area.innerHTML = '<div class="diffgrid">' +
+    '<div class="diffcol load"><div class="dk"><span class="n">' + lastDiff.loaded.length +
+    '</span><span class="t">加载（批尾新存活）</span></div><div class="ids">' + idList(lastDiff.loaded) + '</div></div>' +
+    '<div class="diffcol unload"><div class="dk"><span class="n">' + lastDiff.unloaded.length +
+    '</span><span class="t">卸载（批尾不再存活）</span></div><div class="ids">' + idList(lastDiff.unloaded) + '</div></div>' +
+    '</div>';
+}
+
+/* ---------- 追根 ---------- */
+function traceSteps(a) {
+  // 沿 parentMap 回到根；激活顺序保证无环，仍以防万一
+  const steps = [];
+  const seen = new Set();
+  let cur = a;
+  while (!seen.has(cur)) {
+    seen.add(cur);
+    const p = parentMap.get(cur);
+    if (!p) break;
+    steps.push({ asset: cur, via: p });
+    if (p.type === "root") break;
+    cur = edgesMap.get(p.edgeId).from;
+  }
+  return steps;
+}
+
+function traceHTML(a, depth, visited) {
+  if (depth > 64 || visited.has(a)) return "";
+  visited.add(a);
+  let html = "";
+  if (!assetsSet.has(a)) {
+    return '<div class="tnode"><span class="mono">' + a + '</span><span class="deadbadge">不在资源清单</span></div>';
+  }
+  if (!aliveSet.has(a)) {
+    return '<div class="tnode"><span class="mono">' + a + '</span><span class="deadbadge">未存活</span><span class="edge">当下根推不到它</span></div>';
+  }
+  const steps = traceSteps(a);
+  steps.forEach((st, i) => {
+    const via = st.via;
+    let edgeTxt = "", edgeCls = "", keyBranch = "";
+    if (via.type === "root") {
+      html += '<div class="tnode">' + chip(st.asset) + '<span class="rootbadge">根</span></div>';
+      return;
+    }
+    const e = edgesMap.get(via.edgeId);
+    if (e.kind === "strong") { edgeTxt = "强引用"; edgeCls = "strong"; }
+    else if (e.kind === "conditional") {
+      edgeTxt = "键引用"; edgeCls = "cond";
+      keyBranch = '<div class="keybranch"><span class="kl">键 ' + via.key + ' 也须存活：</span>' +
+        traceHTML(via.key, depth + 1, visited) + '</div>';
+    }
+    html += '<div class="tnode">' + chip(st.asset) +
+      '<span class="edge ' + edgeCls + '">◀ <b>' + edgeTxt + ' #' + via.edgeId + '</b>（源 ' + e.from + '）</span></div>' +
+      keyBranch;
+  });
+  return html;
+}
+
+function outgoingHTML(a) {
+  const rows = [];
+  for (const e of edgesMap.values()) {
+    if (e.from !== a) continue;
+    let eff, cond;
+    if (e.kind === "weak") { eff = false; cond = "弱引用永不保活"; }
+    else if (e.kind === "strong") { eff = aliveSet.has(a); cond = "源活即生效"; }
+    else { eff = aliveSet.has(a) && aliveSet.has(e.key); cond = "键 " + e.key + (aliveSet.has(e.key) ? " 活" : " 未活"); }
+    rows.push("<tr><td>#" + e.id + '</td><td><span class="edge ' +
+      (e.kind === "strong" ? "strong" : e.kind === "weak" ? "weak" : "cond") + '"><b>' + KIND_LABEL[e.kind] + "</b></span></td>" +
+      "<td>" + (e.kind === "conditional" ? "键 " + e.key + " → " : "→ ") + e.to + "</td>" +
+      "<td>" + cond + '</td><td class="' + (eff ? "on" : "off") + '">' + (eff ? "生效" : "未生效") + "</td>" +
+      "<td>" + (aliveSet.has(e.to) ? "目标活" : "目标未活") + "</td></tr>");
+  }
+  if (!rows.length) return '<div class="empty">该资源没有出边引用。</div>';
+  return '<div class="edgewrap"><table class="edgetable"><thead><tr><th>引用</th><th>类型</th><th>指向</th><th>条件</th><th>保活</th><th>目标</th></tr></thead><tbody>' +
+    rows.join("") + "</tbody></table></div>";
+}
+
+function renderTrace() {
+  const area = $("trace-area");
+  if (tracedAsset === null || !spec) { area.innerHTML = '<div class="empty">尚未选择资源。</div>'; return; }
+  const a = tracedAsset;
+  const status = !assetsSet.has(a) ? "不在资源清单" : aliveSet.has(a) ? "存活" : "未存活";
+  area.innerHTML =
+    '<div class="hint">资源 <span class="mono" style="color:var(--fg);font-weight:600">' + a + "</span> · 当前" + status + "</div>" +
+    '<div class="tracechain">' + traceHTML(a, 0, new Set()) + "</div>" +
+    "<h2 style='margin-top:6px'>出边引用</h2>" + outgoingHTML(a);
+}
+
+function renderExport() {
+  $("export-text").value = spec ? JSON.stringify([...aliveSet].sort((x, y) => x - y)) : "";
+}
+
+function renderAll() {
+  renderStats(); renderBatches(); renderResult(); renderTrace(); renderExport();
+  if (spec && spec.guide) $("guide-text").textContent = spec.guide;
+}
+
+/* ---------- 事件 ---------- */
+$("btn-sample").addEventListener("click", () => {
+  try { importSpec(JSON.parse(JSON.stringify(SAMPLE))); $("import-error").innerHTML = ""; renderAll(); }
+  catch (e) { $("import-error").innerHTML = '<div class="errbox"><span class="t">导入失败</span><span class="d">' + e + "</span></div>"; }
+});
+$("file-input").addEventListener("change", ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { importSpec(JSON.parse(r.result)); $("import-error").innerHTML = ""; renderAll(); }
+    catch (e) { $("import-error").innerHTML = '<div class="errbox"><span class="t">导入失败</span><span class="d">' + e + "</span></div>"; }
+  };
+  r.readAsText(f);
+  ev.target.value = "";
+});
+$("btn-import").addEventListener("click", () => {
+  try {
+    const obj = JSON.parse($("import-text").value);
+    importSpec(obj); $("import-error").innerHTML = ""; renderAll();
+  } catch (e) {
+    $("import-error").innerHTML = '<div class="errbox"><span class="t">导入失败</span><span class="d">' + e + "</span></div>";
+  }
+});
+$("btn-step").addEventListener("click", () => { applyNextBatch(); renderAll(); });
+$("btn-all").addEventListener("click", () => { while (applyNextBatch()) {} renderAll(); });
+$("btn-reset").addEventListener("click", () => {
+  if (!spec) return;
+  applied = 0; lastDiff = null; lastError = null; tracedAsset = null;
+  // 从初始数据重建：重新深拷贝当前 spec 的初始态不可行，故保留初始快照
+  restoreInitial(); renderAll();
+});
+$("btn-fill-edit").addEventListener("click", () => {
+  if (!spec) return;
+  $("edit-batches").value = JSON.stringify(spec.batches.slice(applied), null, 2);
+});
+$("btn-apply-edit").addEventListener("click", () => {
+  if (!spec) return;
+  try {
+    const nb = JSON.parse($("edit-batches").value);
+    if (!Array.isArray(nb) || nb.some(b => !Array.isArray(b))) throw "需为批次数组的数组";
+    spec.batches = spec.batches.slice(0, applied).concat(nb);
+    lastError = null;
+    $("edit-error").innerHTML = "";
+    renderAll();
+  } catch (e) {
+    $("edit-error").innerHTML = '<div class="errbox"><span class="t">批次编辑无效</span><span class="d">' + e + "</span></div>";
+  }
+});
+$("btn-trace").addEventListener("click", () => {
+  const v = $("trace-input").value.trim();
+  const n = Number(v);
+  if (v === "" || !Number.isInteger(n) || n < 0) {
+    $("trace-area").innerHTML = '<div class="errbox"><span class="t">编号无效</span><span class="d">请输入非负整数资源编号。</span></div>';
+    return;
+  }
+  tracedAsset = n; renderTrace();
+});
+document.querySelector(".wrap").addEventListener("click", ev => {
+  const c = ev.target.closest("[data-asset]");
+  if (c) {
+    tracedAsset = Number(c.getAttribute("data-asset"));
+    $("trace-input").value = tracedAsset;
+    renderTrace();
+    $("panel-trace").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+  const t = ev.target.closest("[data-batch]");
+  if (t) {
+    const pre = document.querySelector('[data-preview="' + t.getAttribute("data-batch") + '"]');
+    if (pre) pre.hidden = !pre.hidden;
+  }
+});
+$("btn-copy").addEventListener("click", () => {
+  const ta = $("export-text");
+  const done = () => { $("btn-copy").textContent = "已复制"; setTimeout(() => $("btn-copy").textContent = "复制", 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(done, () => { ta.select(); document.execCommand && document.execCommand("copy"); done(); });
+  } else { ta.select(); document.execCommand && document.execCommand("copy"); done(); }
+});
+
+/* ---------- 初始快照（供重置） ---------- */
+let initialSnapshot = null;
+const _importSpec = importSpec;
+importSpec = function (obj) {
+  _importSpec(obj);
+  initialSnapshot = { roots: [...rootsSet], edges: [...edgesMap.values()].map(e => ({ ...e })) };
+};
+function restoreInitial() {
+  if (!initialSnapshot) return;
+  rootsSet = new Set(initialSnapshot.roots);
+  edgesMap = new Map(initialSnapshot.edges.map(e => [e.id, { ...e }]));
+  recompute();
+}
+
+/* ---------- 启动：载入内置示例 ---------- */
+importSpec(JSON.parse(JSON.stringify(SAMPLE)));
+renderAll();
+</script>
