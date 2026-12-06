@@ -1,0 +1,1618 @@
+<title>AOI 滞回校验台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Design plan: an instrument bench. Cool paper plane, white plot surface,
+     signal-blue accent, IBM Plex for a technical read. Leave/enter are the
+     two categorical series; forced-team gets a hue of its own. */
+  :root {
+    --bg: #eceff4;
+    --bg-deep: #e3e8ef;
+    --surface: #ffffff;
+    --surface-2: #f5f7fa;
+    --surface-3: #edf1f6;
+    --ink: #10151b;
+    --ink-2: #55606e;
+    --ink-3: #7d8897;
+    --line: #dbe1e9;
+    --line-strong: #c2cad5;
+    --accent: #257de0;
+    --accent-soft: #e3eefc;
+    --enter: #008f74;
+    --enter-soft: #dff5ef;
+    --leave: #d9452b;
+    --leave-soft: #fbe6e1;
+    --forced: #5f43cf;
+    --forced-soft: #e9e4fb;
+    --good: #0a7b1c;
+    --warn: #9a6a10;
+    --crit: #c0362c;
+    --grid: #e6eaf0;
+    --shadow: 0 1px 2px rgba(16,21,27,.06), 0 8px 24px rgba(16,21,27,.07);
+    --radius: 10px;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b0e13;
+      --bg-deep: #080b0f;
+      --surface: #141921;
+      --surface-2: #1a202a;
+      --surface-3: #212833;
+      --ink: #e7ecf3;
+      --ink-2: #9aa6b5;
+      --ink-3: #77828f;
+      --line: #2a323d;
+      --line-strong: #3a4451;
+      --accent: #4f9bf0;
+      --accent-soft: #172635;
+      --enter: #2fc8a4;
+      --enter-soft: #102a25;
+      --leave: #f0795f;
+      --leave-soft: #2a1a16;
+      --forced: #9b86f0;
+      --forced-soft: #201c33;
+      --good: #53c556;
+      --warn: #e0b34c;
+      --crit: #f0796c;
+      --grid: #1c232d;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.45);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b0e13;
+    --bg-deep: #080b0f;
+    --surface: #141921;
+    --surface-2: #1a202a;
+    --surface-3: #212833;
+    --ink: #e7ecf3;
+    --ink-2: #9aa6b5;
+    --ink-3: #77828f;
+    --line: #2a323d;
+    --line-strong: #3a4451;
+    --accent: #4f9bf0;
+    --accent-soft: #172635;
+    --enter: #2fc8a4;
+    --enter-soft: #102a25;
+    --leave: #f0795f;
+    --leave-soft: #2a1a16;
+    --forced: #9b86f0;
+    --forced-soft: #201c33;
+    --good: #53c556;
+    --warn: #e0b34c;
+    --crit: #f0796c;
+    --grid: #1c232d;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.45);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; letter-spacing: -.01em; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .shell { display: flex; flex-direction: column; min-height: 100%; max-width: 1560px; margin: 0 auto; }
+
+  /* ---- header ---- */
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 24px;
+    padding: 20px 4px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .brand .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--ink-3);
+  }
+  .brand h1 { font-size: clamp(20px, 3.2vw, 27px); }
+  .brand p { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; max-width: 56ch; }
+  .spacer { flex: 1 1 200px; }
+  .topbar-meta {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    font-family: var(--mono); font-size: 12px; color: var(--ink-2);
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.good { border-color: color-mix(in srgb, var(--good) 40%, var(--line)); background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
+  .chip.good b, .chip.good { color: var(--good); }
+  .chip.crit { border-color: color-mix(in srgb, var(--crit) 45%, var(--line)); background: color-mix(in srgb, var(--crit) 10%, var(--surface)); }
+  .chip.crit b, .chip.crit { color: var(--crit); }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn {
+    appearance: none; border: 1px solid var(--line-strong); background: var(--surface);
+    border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn:active { transform: translateY(.5px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+  .btn.ghost { border-style: dashed; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+  /* ---- bench layout ---- */
+  .bench { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; padding: 16px 4px 28px; align-items: start; }
+  @media (max-width: 980px) { .bench { grid-template-columns: 1fr; } }
+
+  .rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; }
+  @media (max-width: 980px) { .rail { position: static; } }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 14px 15px;
+  }
+  .card h2 {
+    font-size: 12px; font-family: var(--mono); letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-3); margin-bottom: 10px; font-weight: 600;
+  }
+  .field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin-bottom: 11px; }
+  .field-label { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .field-label label { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .field-label .hint { color: var(--ink-3); font-size: 11px; font-family: var(--mono); }
+  .field input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .field input[type="number"] {
+    width: 74px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 7px;
+    background: var(--surface-2); font-family: var(--mono); font-size: 13px; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .param-row { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; }
+  .params-grid { display: flex; flex-direction: column; gap: 2px; }
+  .inline-note { grid-column: 1 / -1; font-size: 12px; color: var(--ink-3); margin-top: -3px; }
+  .inline-note.bad { color: var(--crit); }
+
+  .select, .input-text {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px;
+    background: var(--surface-2); font-size: 13px;
+  }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 10px; }
+  .stat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+  .stat .k { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+  .stat .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .stat .v small { font-size: 12px; font-weight: 500; color: var(--ink-2); margin-left: 3px; }
+
+  .timebar { display: flex; flex-direction: column; gap: 8px; }
+  .timebar .row { display: flex; align-items: center; gap: 8px; }
+  .timebar input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .tick-read { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); min-width: 84px; text-align: right; }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong);
+    background: var(--surface-2); cursor: pointer; display: grid; place-items: center; padding: 0;
+  }
+  .icon-btn:hover { background: var(--surface-3); }
+  .icon-btn svg { width: 15px; height: 15px; fill: currentColor; }
+
+  /* ---- stage ---- */
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 0.42fr); gap: 14px; min-width: 0; align-items: start; }
+  .stage > .map-card { grid-column: 1; }
+  .stage > .detail-card { grid-column: 2; }
+  .stage > #panelStream, .stage > #panelCurve { grid-column: 1 / -1; }
+  @media (max-width: 1180px) { .stage { grid-template-columns: 1fr; } .stage > .detail-card { grid-column: 1; } }
+
+  .map-card { padding: 0; overflow: hidden; }
+  .map-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    padding: 12px 15px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+  }
+  .map-head h2 { font-size: 14px; font-family: var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); margin: 0; }
+  .map-head .sub { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .map-tools { display: flex; align-items: center; gap: 6px; }
+  .map-tools .seg button { padding: 5px 10px; font-size: 11.5px; }
+  .map-tools .icon-btn { width: 28px; height: 28px; }
+  .map-tools .icon-btn svg { width: 13px; height: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; font-size: 12px; color: var(--ink-2); }
+  .lg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--surface); box-shadow: 0 0 0 1px currentColor; }
+  .lg .dot { color: var(--accent); background: var(--accent); }
+  .lg .dot.grey { color: var(--ink-3); background: var(--ink-3); }
+  .lg .dot.forced { color: var(--forced); background: var(--forced); }
+  .lg .ring { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--accent); background: transparent; }
+  .lg .ring.out { border-style: dashed; border-color: var(--ink-3); }
+
+  .map-wrap { position: relative; background: var(--surface); }
+  #map { display: block; width: 100%; height: auto; touch-action: manipulation; cursor: crosshair; }
+  .map-tip {
+    position: absolute; pointer-events: none; z-index: 5; transform: translate(-50%, calc(-100% - 10px));
+    background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow);
+    border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+    min-width: 132px; max-width: 240px; opacity: 0; transition: opacity .1s;
+  }
+  .map-tip.show { opacity: 1; }
+  .map-tip .t-id { font-weight: 600; }
+  .map-tip .t-row { display: flex; justify-content: space-between; gap: 12px; color: var(--ink-2); }
+  .map-tip .t-row b { color: var(--ink); font-weight: 500; }
+
+  .map-foot {
+    display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 9px 15px;
+    border-top: 1px solid var(--line); background: var(--surface-2);
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink-2);
+  }
+  .map-foot .ok { color: var(--good); }
+  .map-foot .no { color: var(--crit); }
+
+  /* ---- tabs / panels ---- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab {
+    appearance: none; border: 1px solid var(--line); background: var(--surface-2);
+    border-radius: 8px; padding: 7px 13px; cursor: pointer; font-size: 13px; color: var(--ink-2);
+  }
+  .tab[aria-selected="true"] { background: var(--surface); border-color: var(--accent); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px var(--accent) inset; }
+  .tab:hover { background: var(--surface-3); }
+
+  .panel { min-width: 0; }
+  .panel-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .panel-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 11px 15px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+  }
+  .panel-head h3 { font-size: 13px; margin: 0; }
+  .panel-head .note { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+  .panel-body { padding: 14px 15px; }
+
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .bucket { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .bucket-head { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .bucket-head .cnt { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .bucket-head.forced { color: var(--forced); }
+  .bucket-head.leave { color: var(--leave); }
+  .bucket-head.enter { color: var(--enter); }
+  .bucket-head.cut { color: var(--ink-3); }
+  .ids { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px; max-height: 150px; overflow: auto; align-content: flex-start; }
+  .ids:empty::after { content: "—"; color: var(--ink-3); font-family: var(--mono); }
+  .idpill {
+    font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; border-radius: 6px;
+    background: var(--surface-3); border: 1px solid var(--line); cursor: default;
+    font-variant-numeric: tabular-nums;
+  }
+  .idpill.forced { background: var(--forced-soft); border-color: color-mix(in srgb, var(--forced) 35%, var(--line)); color: var(--forced); }
+  .idpill.retained { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); color: var(--accent); }
+  .idpill.new { background: var(--enter-soft); border-color: color-mix(in srgb, var(--enter) 35%, var(--line)); color: var(--enter); }
+  .idpill.leave { background: var(--leave-soft); border-color: color-mix(in srgb, var(--leave) 35%, var(--line)); color: var(--leave); }
+  .idpill .r { font-size: 10px; opacity: .8; margin-left: 4px; }
+
+  /* event stream table */
+  .stream-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 15px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  .stream-tools input[type="search"] { flex: 1 1 160px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); font-family: var(--mono); font-size: 12.5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+  .seg button { appearance: none; border: 0; background: var(--surface); padding: 6px 11px; cursor: pointer; font-size: 12px; color: var(--ink-2); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .table-scroll { max-height: 420px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  thead th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 600; color: var(--ink-2); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; padding: 8px 12px; border-bottom: 1px solid var(--line-strong); z-index: 2; }
+  tbody td { padding: 5px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--surface-2); }
+  tbody tr.cur { background: var(--accent-soft); }
+  .op-badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .op-badge.leave { background: var(--leave-soft); color: var(--leave); }
+  .op-badge.enter { background: var(--enter-soft); color: var(--enter); }
+  .reason { color: var(--ink-3); }
+  .stream-empty { padding: 26px 15px; color: var(--ink-3); text-align: center; font-size: 13px; }
+
+  /* curve */
+  .curve-wrap { padding: 8px 6px 4px; }
+  #curve { display: block; width: 100%; height: auto; }
+  .curve-note { padding: 0 15px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 12px);
+    background: var(--ink); color: var(--bg); padding: 9px 15px; border-radius: 9px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+    max-width: calc(100vw - 32px); z-index: 20; box-shadow: var(--shadow);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .io-note { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+  .sr-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="eyebrow">Spatial AOI · 滞回结算校验</span>
+      <h1>AOI 滞回校验台</h1>
+      <p>逐拍结算视野集，核对 Leave/Enter 事件流。双环显示进入与离开半径，事件与每拍可见集严格一致。</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="topbar-meta" id="topmeta">
+      <span class="chip" id="chipScale"><b>2000</b> 实体 · <b>500</b> 观察者 · <b>1000</b> 拍</span>
+      <span class="chip" id="chipTime">耗时 <b>—</b> ms</span>
+      <span class="chip" id="chipVerify">流校验 <b>—</b></span>
+    </div>
+  </header>
+
+  <div class="toolbar" style="padding: 12px 4px 0;">
+    <button class="btn primary" id="btnRecompute">按当前参数重算</button>
+    <button class="btn" id="btnLoadSample">载入官方样例</button>
+    <button class="btn" id="btnLoadDemo">载入 2000 实体压力样例</button>
+    <button class="btn" id="btnLoadScale">生成 2000/500/1000 压测输入</button>
+    <button class="btn" id="btnExport">导出 JSON</button>
+    <button class="btn ghost" id="btnImport">导入 JSON</button>
+    <input type="file" id="fileInput" accept="application/json,.json" hidden>
+    <button class="btn ghost" id="btnTheme" title="切换主题" aria-label="切换主题">◐</button>
+  </div>
+
+  <div class="bench">
+    <aside class="rail">
+      <section class="card">
+        <h2>参数</h2>
+        <div class="params-grid">
+          <div class="field">
+            <div class="field-label"><label for="pRin">r_in · 进入半径</label><span class="hint" id="hRin"></span></div>
+            <div class="param-row">
+              <input type="range" id="pRinRange" min="10" max="400" step="1">
+              <input type="number" id="pRin" min="1" step="1">
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label"><label for="pRout">r_out · 离开半径</label><span class="hint" id="hRout"></span></div>
+            <div class="param-row">
+              <input type="range" id="pRoutRange" min="10" max="500" step="1">
+              <input type="number" id="pRout" min="1" step="1">
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label"><label for="pK">K · 普通上限</label><span class="hint" id="hK"></span></div>
+            <div class="param-row">
+              <input type="range" id="pKRange" min="0" max="200" step="1">
+              <input type="number" id="pK" min="0" step="1">
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label"><label for="pBonus">h_bonus · 驻留加分</label><span class="hint" id="hBonus"></span></div>
+            <div class="param-row">
+              <input type="range" id="pBonusRange" min="0" max="100" step="1">
+              <input type="number" id="pBonus" min="0" step="1">
+            </div>
+          </div>
+          <div class="inline-note" id="paramNote">r_out 必须不小于 r_in。改动后按「重算」。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>场景</h2>
+        <select class="select" id="caseSelect" aria-label="选择场景"></select>
+        <p class="io-note" id="caseMeta" style="margin: 8px 0 0;"></p>
+      </section>
+
+      <section class="card">
+        <h2>时间轴</h2>
+        <div class="timebar">
+          <div class="row">
+            <button class="icon-btn" id="btnPrev" aria-label="上一拍"><svg viewBox="0 0 16 16"><path d="M11 2v12L3 8z"/></svg></button>
+            <button class="icon-btn" id="btnPlay" aria-label="播放/暂停"><svg viewBox="0 0 16 16"><path d="M4 2v12l9-6z"/></svg></button>
+            <button class="icon-btn" id="btnNext" aria-label="下一拍"><svg viewBox="0 0 16 16"><path d="M5 2v12l8-6z"/></svg></button>
+            <span class="tick-read" id="tickRead">t = 0 / 0</span>
+          </div>
+          <input type="range" id="tickRange" min="0" max="0" step="1" aria-label="拍号">
+          <div class="inline-note" id="stepNote">拖动或点「下一拍」逐拍推进。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>观察者</h2>
+        <select class="select" id="observerSelect" aria-label="选择观察者"></select>
+        <div class="inline-note" id="observerMeta" style="margin-top: 8px;"></div>
+      </section>
+
+      <section class="card">
+        <h2>汇总</h2>
+        <div class="summary-grid" id="summaryGrid"></div>
+      </section>
+    </aside>
+
+    <main class="stage">
+      <section class="card map-card">
+        <div class="map-head">
+          <h2>双环视野</h2>
+          <span class="sub" id="mapSub">—</span>
+          <div class="map-tools">
+            <div class="seg" role="group" aria-label="地图视图">
+              <button id="viewFollow" aria-pressed="true">跟随观察者</button>
+              <button id="viewFull" aria-pressed="false">全图</button>
+            </div>
+            <button class="icon-btn" id="zoomOut" aria-label="缩小"><svg viewBox="0 0 16 16"><path d="M3 7h10v2H3z"/></svg></button>
+            <button class="icon-btn" id="zoomIn" aria-label="放大"><svg viewBox="0 0 16 16"><path d="M7 3v4H3v2h4v4h2v-4h4V7h-4V3z"/></svg></button>
+            <button class="icon-btn" id="zoomReset" aria-label="重置视图" title="重置视图"><svg viewBox="0 0 16 16"><path d="M8 3a5 5 0 1 0 4.6 2.9L11 7h4V3l-1.6 1.6A7 7 0 1 1 8 1v2z"/></svg></button>
+          </div>
+          <div class="legend">
+            <span class="lg"><span class="ring"></span>进入 r_in</span>
+            <span class="lg"><span class="ring out"></span>离开 r_out</span>
+            <span class="lg"><span class="dot"></span>普通可见</span>
+            <span class="lg"><span class="dot forced"></span>同队强制</span>
+            <span class="lg"><span class="dot grey"></span>其他</span>
+          </div>
+        </div>
+        <div class="map-wrap" id="mapWrap">
+          <canvas id="map" role="img" aria-label="AOI 双环视野地图"></canvas>
+          <div class="map-tip" id="mapTip"></div>
+        </div>
+        <div class="map-foot">
+          <span id="footScale">—</span>
+          <span id="footStats">—</span>
+        </div>
+      </section>
+
+      <section class="panel detail-card" id="panelDetail">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>本拍明细</h3>
+            <span class="note" id="detailTick">t = 0</span>
+            <span class="note" id="detailEnter" style="color:var(--enter);"></span>
+            <span class="note" id="detailLeave" style="color:var(--leave);"></span>
+          </div>
+          <div class="panel-body">
+            <div class="detail-grid" id="detailGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panelStream">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>事件流</h3>
+            <span class="note" id="streamCount"></span>
+          </div>
+          <div class="stream-tools">
+            <input type="search" id="streamFilter" placeholder="筛选编号，如 39" aria-label="按编号筛选事件">
+            <div class="seg" role="group" aria-label="事件类型过滤">
+              <button data-filter="all" aria-pressed="true">全部</button>
+              <button data-filter="leave" aria-pressed="false">Leave</button>
+              <button data-filter="enter" aria-pressed="false">Enter</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>拍</th><th>类型</th><th>编号</th><th>说明</th></tr></thead>
+              <tbody id="streamBody"></tbody>
+            </table>
+          </div>
+          <div class="stream-empty" id="streamEmpty" hidden>此观察者没有进出事件。稳定视野不产生冗余事件。</div>
+        </div>
+      </section>
+
+      <section class="panel" id="panelCurve">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>视野规模曲线</h3>
+            <span class="note" id="curveNote"></span>
+          </div>
+          <div class="curve-wrap"><canvas id="curve" role="img" aria-label="逐拍可见数量曲线"></canvas></div>
+          <div class="curve-note" id="curveFoot"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script id="embedded-data" type="application/json">
+__EMBEDDED_DATA__
+</script>
+
+<script>
+/* AOI 滞回校验台 — page controller.
+ * Uses window.AOICore (engine.js, inlined above) for every calculation. */
+(function () {
+  'use strict';
+  var core = window.AOICore;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var DATA = JSON.parse($('embedded-data').textContent);
+  var OFFICIAL = DATA.official;
+  var SCENES = DATA.scenes.cases;
+  var SCALE = DATA.scale;       // compact 2000/500/1000 header data
+  var DEMO = DATA.demo;         // clustered 2000-entity crowd, 8 observers
+  var SAMPLE = DATA.sample;     // small demo_crowd chunk? no: sample.json
+
+  // ------------------------------------------------------------------ state
+  var state = {
+    input: null,            // current raw input
+    caseKey: 'official',
+    params: null,           // {r_in,r_out,cap_k,h_bonus} active
+    result: null,
+    tick: 0,
+    observer: 0,            // index into observers
+    playing: false,
+    playTimer: null,
+    streamFilter: '',
+    streamKind: 'all',
+  };
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // ------------------------------------------------------------------ run
+  var runSnapTicks = null;
+  function compute(input, params, opts) {
+    opts = opts || {};
+    var snapTicks = opts.snapTicks;
+    var t0 = (performance && performance.now) ? performance.now() : Date.now();
+    var res = core.run(input, {
+      params: params,
+      verify: true,
+      audit: opts.audit !== false,
+      snapshots: snapTicks || [],
+      keepReasons: true,
+    });
+    var ms = ((performance && performance.now) ? performance.now() : Date.now()) - t0;
+    res._wallMs = ms;
+    return res;
+  }
+
+  // pick snapshot ticks: current tick plus a spread so curve & jumps are cheap
+  function snapPlan(nTicks, curTick) {
+    var plan = [curTick];
+    var step = Math.max(1, Math.floor(nTicks / 60));
+    for (var t = 0; t < nTicks; t += step) plan.push(t);
+    plan.push(nTicks - 1);
+    // dedupe + sort
+    var seen = {};
+    var out = [];
+    plan.forEach(function (t) { if (t >= 0 && t < nTicks && !seen[t]) { seen[t] = 1; out.push(t); } });
+    return out;
+  }
+
+  function dedupeTicks(arr, n) {
+    var seen = {}, out = [];
+    arr.forEach(function (t) { if (t >= 0 && t < n && !seen[t]) { seen[t] = 1; out.push(t); } });
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  function applyInput(input, caseKey) {
+    var errs = core.validateInput(input);
+    if (errs.length) { toast('输入不合规：' + errs[0]); return false; }
+    state.input = input;
+    state.caseKey = caseKey || 'custom';
+    state.params = null;          // use input's own params first
+    syncParamsUI(input.params);
+    rebuild();
+    return true;
+  }
+
+  function rebuild() {
+    var input = state.input;
+    var params = state.params;
+    var errs = core.validateInput(input, params);
+    if (errs.length) {
+      $('paramNote').textContent = errs[0];
+      $('paramNote').className = 'inline-note bad';
+      return;
+    }
+    $('paramNote').className = 'inline-note';
+    $('paramNote').textContent = 'r_out 必须不小于 r_in。改动后按「重算」。';
+
+    var nTicks = input.ticks.length;
+    if (state.tick >= nTicks) state.tick = nTicks - 1;
+    if (state.tick < 0) state.tick = 0;
+    var plan = snapPlan(nTicks, state.tick);
+    // The crowd demo is 1000 ticks; a dense opening frame plus the curve's
+    // spread is enough. Other cases are small, so capture every tick.
+    if (input === DEMO || state.caseKey === 'demo') {
+      plan = [0, 1, 2, 3, 4, 240, 480, 720, 999].concat(plan);
+      plan = dedupeTicks(plan, nTicks);
+    }
+    var res = compute(input, params, { snapTicks: plan });
+    state.result = res;
+    state.params = res.params;
+
+    // choose first observer if needed
+    var obsIds = res.observers.map(function (o) { return o.id; });
+    if (!obsIds.length) { toast('该输入没有观察者'); return; }
+    if (obsIds.indexOf(state.observer) < 0) state.observer = obsIds[0];
+
+    populateObserverSelect(obsIds);
+    updateAll();
+  }
+
+  // ------------------------------------------------------------------ UI sync
+  function syncParamsUI(p) {
+    var r = state.params || p;
+    setNum('pRin', r.r_in); setNum('pRout', r.r_out); setNum('pK', r.cap_k); setNum('pBonus', r.h_bonus);
+    var rInRange = $('pRinRange'), rOutRange = $('pRoutRange'), kRange = $('pKRange'), bRange = $('pBonusRange');
+    rInRange.max = Math.max(10, Math.round((state.input.map_size || 4096) / 2));
+    rOutRange.max = Math.max(20, state.input.map_size || 4096);
+    rInRange.value = clamp(r.r_in, +rInRange.min, +rInRange.max);
+    rOutRange.value = clamp(r.r_out, +rOutRange.min, +rOutRange.max);
+    kRange.max = Math.max(20, (state.input.initial_entities || []).length);
+    kRange.value = clamp(r.cap_k, 0, +kRange.max);
+    bRange.value = clamp(r.h_bonus, 0, 100);
+    $('hRin').textContent = 'r_in² = ' + (r.r_in * r.r_in).toLocaleString();
+    $('hRout').textContent = 'r_out² = ' + (r.r_out * r.r_out).toLocaleString();
+    $('hK').textContent = r.cap_k === 0 ? '普通候选全不取' : '普通可见上限';
+    $('hBonus').textContent = '老驻留 +' + r.h_bonus;
+  }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function setNum(id, v) { var el = $(id); if (el) el.value = v; }
+
+  function populateObserverSelect(ids) {
+    var sel = $('observerSelect');
+    sel.innerHTML = '';
+    ids.forEach(function (id) {
+      var o = document.createElement('option');
+      o.value = id; o.textContent = '观察者 #' + id;
+      sel.appendChild(o);
+    });
+    sel.value = state.observer;
+  }
+
+  function recentTicks() {
+    var n = state.result.tick_count;
+    return snapPlan(n, state.tick);
+  }
+
+  function updateAll() {
+    if (!state.result) return;
+    renderMeta();
+    renderSummary();
+    updateTickUI();
+    renderObserverMeta();
+    renderDetail();
+    renderStream();
+    renderCurve();
+    updateMapMeta();
+    drawMap();
+  }
+
+  // ------------------------------------------------------------------ render: meta
+  function fmt(n) { return Number(n).toLocaleString('en-US'); }
+  function renderMeta() {
+    var r = state.result;
+    $('chipScale').innerHTML = '<b>' + fmt(state.input.initial_entities.length) + '</b> 实体 · <b>' +
+      fmt(r.summary.observers) + '</b> 观察者 · <b>' + fmt(r.tick_count) + '</b> 拍';
+    $('chipTime').innerHTML = '结算 <b>' + Math.round(r._wallMs) + '</b> ms';
+    var ok = r.summary.verify_event_stream === 'pass';
+    var chip = $('chipVerify');
+    chip.className = 'chip ' + (ok ? 'good' : 'crit');
+    chip.innerHTML = '流校验 <b>' + (ok ? 'PASS' : 'FAIL') + '</b>';
+  }
+
+  function renderSummary() {
+    var s = state.result.summary;
+    var g = $('summaryGrid');
+    var items = [
+      ['事件总数', fmt(s.total_events), ''],
+      ['Leave', fmt(s.total_leaves), ''],
+      ['Enter', fmt(s.total_enters), ''],
+      ['平均可见', String(s.avg_visible_per_observer_tick), '每拍'],
+      ['峰值可见', fmt(s.max_visible), ''],
+      ['闪回次数', fmt(s.flicker_reentries), ''],
+      ['强制可见', fmt(s.forced_visible_total), '人次'],
+      ['流校验', s.verify_event_stream === 'pass' ? '一致' : '不一致', ''],
+    ];
+    g.innerHTML = '';
+    items.forEach(function (it) {
+      var d = document.createElement('div');
+      d.className = 'stat';
+      d.innerHTML = '<div class="k">' + it[0] + '</div><div class="v">' + it[1] +
+        (it[2] ? ' <small>' + it[2] + '</small>' : '') + '</div>';
+      g.appendChild(d);
+    });
+  }
+
+  function renderObserverMeta() {
+    var obs = findObserver(state.observer);
+    if (!obs) { $('observerMeta').textContent = ''; return; }
+    var ent = state.result._internal.entities.get(state.observer);
+    var meta = (ent ? ('位置 (' + ent.x + ', ' + ent.y + ') · 队 ' + ent.team_id +
+      ' · 位面 ' + ent.phase_mask + ((ent.stealth ? ' · 隐身' : '')) +
+      ((ent.detect_stealth ? ' · 反隐' : '')) + ' · 优先级 ' + ent.priority) : '已销毁');
+    $('observerMeta').textContent = meta;
+  }
+
+  function findObserver(id) {
+    var r = state.result;
+    for (var i = 0; i < r.observers.length; i++) if (r.observers[i].id === id) return r.observers[i];
+    return null;
+  }
+  function findEventAt(obs, t) {
+    for (var i = 0; i < obs.events.length; i++) if (obs.events[i].t === t) return obs.events[i];
+    return null;
+  }
+
+  function updateTickUI() {
+    var n = state.result.tick_count;
+    var range = $('tickRange');
+    range.max = Math.max(0, n - 1);
+    range.value = state.tick;
+    $('tickRead').textContent = 't = ' + state.tick + ' / ' + (n - 1);
+    $('detailTick').textContent = 't = ' + state.tick;
+  }
+
+  function setTick(t, opts) {
+    opts = opts || {};
+    if (!state.result) return;
+    var n = state.result.tick_count;
+    t = clamp(Math.round(t), 0, n - 1);
+    if (t === state.tick && !opts.force) return;
+    state.tick = t;
+
+    // ensure snapshot for the new tick exists
+    ensureSnapshot(state.observer, t);
+
+    updateTickUI();
+    renderDetail();
+    renderStream();
+    renderCurve();
+    updateMapMeta();
+    drawMap();
+  }
+
+  function ensureSnapshot(obsId, t) {
+    // engine logs snapshots only for planned ticks; recompute view from the
+    // stream replay when the tick wasn't captured.
+    var log = state.result._internal.logs.get(obsId);
+    if (log && log.snap[t]) return;
+    // compute visible set by replaying this observer's stream to t
+    var obs = findObserver(obsId);
+    if (!obs) return;
+    var vis = new Set();
+    for (var i = 0; i < obs.events.length; i++) {
+      var e = obs.events[i];
+      if (e.t > t) break;
+      e.leave.forEach(function (id) { vis.delete(id); });
+      e.enter.forEach(function (id) { vis.add(id); });
+    }
+    var arr = [];
+    vis.forEach(function (id) { arr.push(id); });
+    arr.sort(function (a, b) { return a - b; });
+    if (log) log.snap[t] = arr;
+  }
+
+  // ------------------------------------------------------------------ map
+  var mapState = { hover: null, geom: null };
+  var mapCanvas = $('map');
+  var mapCtx = mapCanvas.getContext('2d');
+  var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+
+  function resizeCanvas(cv, ctx, cssW, cssH) {
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(cssH * dpr);
+    cv.style.width = cssW + 'px';
+    cv.style.height = cssH + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name);
+    return (v && v.trim()) || fallback;
+  }
+
+  function updateMapMeta() {
+    var r = state.result;
+    var obs = findObserver(state.observer);
+    var ev = obs ? findEventAt(obs, state.tick) : null;
+    var snap = state.result.snapshotAt(state.observer, state.tick) || [];
+    $('mapSub').textContent = '观察者 #' + state.observer + ' · t ' + state.tick + ' · 可见 ' + snap.length +
+      (ev && ev.enter.length ? ' · +' + ev.enter.length : '') + (ev && ev.leave.length ? ' · −' + ev.leave.length : '');
+    $('footScale').textContent = '地图 0–' + state.result.map_size + ' · r_in ' + state.params.r_in +
+      ' · r_out ' + state.params.r_out + ' · K ' + state.params.cap_k;
+    $('footStats').textContent = (mapView.mode === 'follow' ? '跟随 · 缩放 ×' + mapView.zoom.toFixed(1) : '全图适配') +
+      ' · 拖动平移 · 悬停查看实体';
+  }
+
+  function layoutMap() {
+    var wrap = $('mapWrap');
+    var w = wrap.clientWidth;
+    var h = Math.min(Math.max(360, w * 0.7), 620);
+    return { w: w, h: h };
+  }
+
+  // Viewport: either "full" (whole map fit) or "follow" (centered on the
+  // selected observer at a zoom that keeps both rings comfortably visible).
+  // zoom factor multiplies the follow zoom; pan offsets are in world units.
+  var mapView = { mode: 'follow', zoom: 1, panX: 0, panY: 0 };
+
+  function computeTransform(g) {
+    var ms = state.result.map_size;
+    var obs = state.result._internal.entities.get(state.observer);
+    var pad = 16;
+    var aw = g.w - pad * 2, ah = g.h - pad * 2;
+    if (mapView.mode === 'full' || !obs) {
+      var side = Math.min(aw, ah);
+      var s = side / ms;
+      // center the whole map
+      return { ox: pad + (aw - side) / 2, oy: pad + (ah - side) / 2, sx: s, sy: s, side: side, ms: ms, full: true };
+    }
+    // follow: pick scale so r_out fills ~38% of the smaller dimension
+    var rOut = Math.max(1, state.params.r_out);
+    var want = Math.min(aw, ah) * 0.42;
+    var s2 = (want / rOut) * mapView.zoom;
+    // clamp so we never zoom so far the map edge dominates the ring
+    s2 = Math.max(s2, Math.min(aw, ah) / ms * 0.6);
+    var cwx = obs.x + mapView.panX;   // world point at viewport center
+    var cwy = obs.y + mapView.panY;
+    var ox = g.w / 2 - cwx * s2;
+    var oy = g.h / 2 - cwy * s2;
+    return { ox: ox, oy: oy, sx: s2, sy: s2, side: ms * s2, ms: ms, full: false };
+  }
+
+  function drawMap() {
+    if (!state.result) return;
+    var g = layoutMap();
+    if (!g) return;
+    resizeCanvas(mapCanvas, mapCtx, g.w, g.h);
+    var ctx = mapCtx;
+    var T = computeTransform(g);
+    mapState.geom = T;
+
+    var bg = cssVar('--surface', '#fff');
+    var line = cssVar('--line', '#dbe1e9');
+    var grid = cssVar('--grid', '#e6eaf0');
+    var ink3 = cssVar('--ink-3', '#7d8897');
+    var accent = cssVar('--accent', '#257de0');
+    var forcedC = cssVar('--forced', '#5f43cf');
+    var ink = cssVar('--ink', '#10151b');
+
+    ctx.clearRect(0, 0, g.w, g.h);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, g.w, g.h);
+
+    var ms = T.ms, ox = T.ox, oy = T.oy, sx = T.sx, sy = T.sy;
+
+    // grid clipped to map bounds
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox, oy, ms * sx, ms * sy);
+    ctx.clip();
+    ctx.strokeStyle = grid; ctx.lineWidth = 1;
+    var step = niceStep(ms, 8);
+    if (T.sx < 0.08) step = niceStep(ms, 6);
+    ctx.beginPath();
+    for (var gx = 0; gx <= ms; gx += step) {
+      var px = ox + gx * sx;
+      ctx.moveTo(px, oy); ctx.lineTo(px, oy + ms * sy);
+    }
+    for (var gy = 0; gy <= ms; gy += step) {
+      var py = oy + gy * sy;
+      ctx.moveTo(ox, py); ctx.lineTo(ox + ms * sx, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+    // map border
+    ctx.strokeStyle = line; ctx.lineWidth = 1;
+    ctx.strokeRect(ox + .5, oy + .5, ms * sx - 1, ms * sy - 1);
+
+    var entities = state.result._internal.entities;
+    var obs = entities.get(state.observer);
+    var snap = new Set(state.result.snapshotAt(state.observer, state.tick) || []);
+    var params = state.params;
+    var rIn = params.r_in, rOut = params.r_out;
+    var cx = obs ? ox + obs.x * sx : 0;
+    var cy = obs ? oy + obs.y * sy : 0;
+
+    if (obs) {
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = colorMix(ink3, bg, .6);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rOut * sx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = accent;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rIn * sx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    var normal = [], visNormal = [], visForced = [];
+    var obsTeam = obs ? obs.team_id : 0;
+    entities.forEach(function (e) {
+      if (e === obs) return;
+      // cull off-screen
+      var ex = ox + e.x * sx, ey = oy + e.y * sy;
+      if (ex < -6 || ey < -6 || ex > g.w + 6 || ey > g.h + 6) return;
+      if (snap.has(e.id)) {
+        if (obsTeam > 0 && e.team_id === obsTeam) visForced.push(e);
+        else visNormal.push(e);
+      } else normal.push(e);
+    });
+
+    // dot radius scales with how zoomed-in we are, clamped for legibility
+    var rDot = Math.max(1.4, Math.min(6, 320 / Math.max(1, ms) * T.sx * 1.2));
+    ctx.fillStyle = colorMix(ink3, bg, .4);
+    for (var i = 0; i < normal.length; i++) {
+      var e = normal[i];
+      ctx.beginPath();
+      ctx.arc(ox + e.x * sx, oy + e.y * sy, rDot * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = accent;
+    for (var i2 = 0; i2 < visNormal.length; i2++) {
+      var e2 = visNormal[i2];
+      ctx.beginPath();
+      ctx.arc(ox + e2.x * sx, oy + e2.y * sy, rDot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = forcedC;
+    for (var i3 = 0; i3 < visForced.length; i3++) {
+      var e3 = visForced[i3];
+      ctx.beginPath();
+      ctx.arc(ox + e3.x * sx, oy + e3.y * sy, rDot * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (obs) {
+      var od = Math.max(4, rDot + 2);
+      ctx.beginPath();
+      ctx.rect(cx - od, cy - od, od * 2, od * 2);
+      ctx.fillStyle = ink; ctx.fill();
+      ctx.strokeStyle = bg; ctx.lineWidth = 2; ctx.stroke();
+    }
+    // hovered entity highlight
+    if (mapState.hover && mapState.hover.entity) {
+      var he = mapState.hover.entity;
+      var hx = ox + he.x * sx, hy = oy + he.y * sy;
+      ctx.save();
+      ctx.strokeStyle = ink; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(hx, hy, rDot + 5, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+
+  function niceStep(ms, target) {
+    var raw = ms / target;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var norm = raw / mag;
+    var mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+    return mult * mag;
+  }
+  function colorMix(a, b, t) {
+    // a over b at opacity t, returns solid-ish rgba of a. Used for faint dots.
+    return rgba(a, t);
+  }
+  var _rgbCache = {};
+  function parseHex(c) {
+    c = c.trim();
+    if (_rgbCache[c]) return _rgbCache[c];
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (!m) return _rgbCache[c] = { r: 128, g: 128, b: 128 };
+    var h = m[1];
+    if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+    var v = parseInt(h, 16);
+    return _rgbCache[c] = { r: (v>>16)&255, g: (v>>8)&255, b: v&255 };
+  }
+  function rgba(c, a) {
+    var p = parseHex(c);
+    return 'rgba(' + p.r + ',' + p.g + ',' + p.b + ',' + a + ')';
+  }
+
+  // ------------------------------------------------------------------ map hover
+  function mapPoint(evt) {
+    var g = mapState.geom;
+    if (!g) return null;
+    var rect = mapCanvas.getBoundingClientRect();
+    var mx = (evt.clientX != null ? evt.clientX : evt.touches[0].clientX) - rect.left;
+    var my = (evt.clientY != null ? evt.clientY : evt.touches[0].clientY) - rect.top;
+    var worldX = (mx - g.ox) / g.sx;
+    var worldY = (my - g.oy) / g.sy;
+    return { mx: mx, my: my, wx: worldX, wy: worldY };
+  }
+
+  function findNearestEntity(wx, wy, maxPx) {
+    var g = mapState.geom;
+    if (!g) return null;
+    var best = null, bestD = Infinity;
+    var tolW = maxPx / g.sx;
+    state.result._internal.entities.forEach(function (e) {
+      var dx = e.x - wx, dy = e.y - wy;
+      var d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = e; }
+    });
+    if (best && bestD <= tolW * tolW) return best;
+    return null;
+  }
+
+  var dragging = null;
+  mapCanvas.addEventListener('pointerdown', function (e) {
+    if (mapView.mode !== 'follow') return;
+    dragging = { x: e.clientX, y: e.clientY, panX: mapView.panX, panY: mapView.panY };
+    try { mapCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+    hideMapTip();
+  });
+  mapCanvas.addEventListener('pointerup', function () { dragging = null; });
+  mapCanvas.addEventListener('pointermove', function (e) {
+    if (!state.result) return;
+    if (dragging) {
+      var g = mapState.geom;
+      var inv = g ? 1 / g.sx : 1;
+      mapView.panX = dragging.panX - (e.clientX - dragging.x) * inv;
+      mapView.panY = dragging.panY - (e.clientY - dragging.y) * inv;
+      mapState.hover = null; hideMapTip(); drawMap(); return;
+    }
+    var p = mapPoint(e);
+    if (!p) return;
+    var ent = findNearestEntity(p.wx, p.wy, 14);
+    mapState.hover = ent ? { entity: ent, mx: p.mx, my: p.my } : null;
+    drawMap();
+    if (ent) showMapTip(ent, p); else hideMapTip();
+  });
+  mapCanvas.addEventListener('pointerleave', function () {
+    mapState.hover = null; hideMapTip(); drawMap();
+  });
+
+  function showMapTip(ent, p) {
+    var tip = $('mapTip');
+    var obs = state.result._internal.entities.get(state.observer);
+    var snap = new Set(state.result.snapshotAt(state.observer, state.tick) || []);
+    var vis = snap.has(ent.id);
+    var d2 = obs ? ((obs.x - ent.x) * (obs.x - ent.x) + (obs.y - ent.y) * (obs.y - ent.y)) : null;
+    var rows = [
+      '<div class="t-row"><span>坐标</span><b>' + ent.x + ', ' + ent.y + '</b></div>',
+      '<div class="t-row"><span>队 / 位面</span><b>' + ent.team_id + ' / ' + ent.phase_mask + '</b></div>',
+      d2 != null ? '<div class="t-row"><span>d²</span><b>' + fmt(d2) + '</b></div>' : '',
+      '<div class="t-row"><span>状态</span><b style="color:' + (vis ? 'var(--accent)' : 'var(--ink-2)') + '">' + (vis ? '可见' : '不可见') + '</b></div>',
+      '<div class="t-row"><span>隐身/反隐</span><b>' + (ent.stealth ? '是' : '否') + ' / ' + (ent.detect_stealth ? '是' : '否') + '</b></div>',
+    ].join('');
+    tip.innerHTML = '<div class="t-id">#' + ent.id + (ent.is_observer ? ' · 观察者' : '') + '</div>' + rows;
+    tip.style.left = p.mx + 'px';
+    tip.style.top = p.my + 'px';
+    tip.classList.add('show');
+  }
+  function hideMapTip() { $('mapTip').classList.remove('show'); }
+
+  // ------------------------------------------------------------------ detail
+  function renderDetail() {
+    if (!state.result) return;
+    var obs = findObserver(state.observer);
+    var r = state.result;
+    var params = state.params;
+    var snap = r.snapshotAt(state.observer, state.tick) || [];
+    var ev = obs ? findEventAt(obs, state.tick) : null;
+    var leave = ev ? ev.leave : [];
+    var enter = ev ? ev.enter : [];
+    $('detailEnter').textContent = 'Enter ' + (enter.length ? '+' + enter.length : '0');
+    $('detailLeave').textContent = 'Leave ' + (leave.length ? '−' + leave.length : '0');
+
+    var obsEnt = r._internal.entities.get(state.observer);
+    var obsTeam = obsEnt ? obsEnt.team_id : 0;
+    var forced = [], normal = [];
+    var entMap = r._internal.entities;
+    snap.forEach(function (id) {
+      var e = entMap.get(id);
+      if (e && obsTeam > 0 && e.team_id === obsTeam) forced.push(id);
+      else normal.push(id);
+    });
+    // retained vs new among normal: was visible last tick
+    var prevSnap = r.snapshotAt(state.observer, state.tick - 1);
+    if (prevSnap == null) { ensurePrevSnapshot(state.observer, state.tick - 1); prevSnap = r.snapshotAt(state.observer, state.tick - 1) || []; }
+    var prevSet = new Set(prevSnap);
+    var retained = [], fresh = [];
+    normal.forEach(function (id) { (prevSet.has(id) ? retained : fresh).push(id); });
+    retained.sort(byId); fresh.sort(byId);
+
+    var cut = [];
+    var reasons = r.explain(state.observer, state.tick) || {};
+    Object.keys(reasons).forEach(function (k) {
+      if (reasons[k] === 'cap') cut.push(+k);
+    });
+    cut.sort(byId);
+
+    var grid = $('detailGrid');
+    grid.innerHTML = '';
+    grid.appendChild(bucket('强制可见 · 同队无视距离', forced.length, forced, 'forced', 'forced'));
+    grid.appendChild(bucket('普通可见 · 老驻留', retained.length, retained, 'enter', 'retained'));
+    grid.appendChild(bucket('普通可见 · 新进', fresh.length, fresh, 'enter', 'new'));
+    grid.appendChild(bucket('本拍离开', leave.length, leave, 'leave', 'leave'));
+    grid.appendChild(bucket('被上限挤出', cut.length, cut, 'cut', ''));
+  }
+  function byId(a, b) { return a - b; }
+
+  function ensurePrevSnapshot(obsId, t) { if (t >= 0) ensureSnapshot(obsId, t); }
+
+  function bucket(title, count, ids, headClass, pillClass, suffix) {
+    var box = document.createElement('div');
+    box.className = 'bucket';
+    var head = document.createElement('div');
+    head.className = 'bucket-head ' + headClass;
+    head.innerHTML = '<span>' + title + '</span><span class="cnt">' + count + '</span>';
+    box.appendChild(head);
+    var list = document.createElement('div');
+    list.className = 'ids';
+    ids.forEach(function (id) {
+      var p = document.createElement('span');
+      p.className = pillClass;
+      p.textContent = id + (suffix ? ' ' + '' : '');
+      list.appendChild(p);
+    });
+    box.appendChild(list);
+    return box;
+  }
+
+  // ------------------------------------------------------------------ stream
+  function renderStream() {
+    if (!state.result) return;
+    var obs = findObserver(state.observer);
+    var body = $('streamBody');
+    body.innerHTML = '';
+    if (!obs) return;
+    var filterId = state.streamFilter.trim();
+    var rows = [];
+    obs.events.forEach(function (ev) {
+      if (state.streamKind === 'all' || state.streamKind === 'leave') {
+        ev.leave.forEach(function (id) { rows.push([ev.t, 'leave', id]); });
+      }
+      if (state.streamKind === 'all' || state.streamKind === 'enter') {
+        ev.enter.forEach(function (id) { rows.push([ev.t, 'enter', id]); });
+      }
+    });
+    if (filterId) {
+      rows = rows.filter(function (r) { return String(r[2]).indexOf(filterId) === 0 || String(r[2]) === filterId; });
+    }
+    $('streamCount').textContent = rows.length + ' 条 · 按拍升序，Leave 先于 Enter';
+    $('streamEmpty').hidden = rows.length > 0;
+
+    var reasonsAt = {};
+    rows.forEach(function (row) {
+      var t = row[0], kind = row[1], id = row[2];
+      var tr = document.createElement('tr');
+      if (t === state.tick) tr.className = 'cur';
+      var reason = '';
+      if (kind === 'leave') {
+        var rmap = state.result.explain(state.observer, t) || {};
+        reason = reasonLabel(rmap[id]);
+      } else {
+        reason = '进入视野';
+      }
+      tr.innerHTML = '<td>t ' + t + '</td>' +
+        '<td><span class="op-badge ' + kind + '">' + (kind === 'leave' ? 'Leave' : 'Enter') + '</span></td>' +
+        '<td>#' + id + '</td>' +
+        '<td class="reason">' + reason + '</td>';
+      tr.addEventListener('click', function () { setTick(t, { force: true }); });
+      body.appendChild(tr);
+    });
+  }
+  function reasonLabel(code) {
+    switch (code) {
+      case 'radius': return '超出 r_out';
+      case 'cap': return '被 K 挤出';
+      case 'premise': return '位面不交或隐身';
+      case 'despawn': return '实体已销毁';
+      default: return '';
+    }
+  }
+
+  // ------------------------------------------------------------------ curve
+  var curveCanvas = $('curve');
+  var curveCtx = curveCanvas.getContext('2d');
+  function renderCurve() {
+    if (!state.result) return;
+    var obs = findObserver(state.observer);
+    if (!obs) return;
+    var n = state.result.tick_count;
+    // precompute visible count per tick by replay
+    var counts = new Int32Array(n);
+    var cur = 0;
+    var evIdx = 0;
+    for (var t = 0; t < n; t++) {
+      while (evIdx < obs.events.length && obs.events[evIdx].t === t) {
+        cur += obs.events[evIdx].enter.length - obs.events[evIdx].leave.length;
+        evIdx++;
+      }
+      counts[t] = cur;
+    }
+    var wrap = curveCanvas.parentElement;
+    var w = wrap.clientWidth - 12;
+    var h = 150;
+    resizeCanvas(curveCanvas, curveCtx, Math.max(200, w), h);
+    var ctx = curveCtx;
+    var padL = 34, padR = 12, padT = 12, padB = 22;
+    var plotW = w - padL - padR, plotH = h - padT - padB;
+    var maxC = 1;
+    var peak = 0;
+    for (var i = 0; i < n; i++) { if (counts[i] > maxC) maxC = counts[i]; if (counts[i] > peak) peak = counts[i]; }
+    maxC = niceCeil(maxC);
+
+    var bg = cssVar('--surface', '#fff');
+    var grid = cssVar('--grid', '#e6eaf0');
+    var accent = cssVar('--accent', '#257de0');
+    var ink3 = cssVar('--ink-3', '#7d8897');
+    var ink = cssVar('--ink', '#10151b');
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    // grid + y labels
+    ctx.strokeStyle = grid; ctx.lineWidth = 1;
+    ctx.fillStyle = ink3; ctx.font = '11px ' + getComputedStyle(document.body).fontFamily;
+    ctx.textBaseline = 'middle';
+    var ySteps = 4;
+    for (var s = 0; s <= ySteps; s++) {
+      var yy = padT + plotH * (s / ySteps);
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+      var val = Math.round(maxC * (1 - s / ySteps));
+      ctx.textAlign = 'right';
+      ctx.fillText(String(val), padL - 6, yy);
+    }
+    // area + line
+    function tx(t) { return padL + (n <= 1 ? 0 : (t / (n - 1)) * plotW); }
+    function ty(c) { return padT + plotH * (1 - c / maxC); }
+    ctx.beginPath();
+    for (var t2 = 0; t2 < n; t2++) {
+      var X = tx(t2), Y = ty(counts[t2]);
+      if (t2 === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+    }
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    // area
+    ctx.save();
+    ctx.globalAlpha = .12;
+    ctx.beginPath();
+    ctx.moveTo(tx(0), padT + plotH);
+    for (var t3 = 0; t3 < n; t3++) ctx.lineTo(tx(t3), ty(counts[t3]));
+    ctx.lineTo(tx(n - 1), padT + plotH);
+    ctx.closePath();
+    ctx.fillStyle = accent; ctx.fill();
+    ctx.restore();
+
+    // current tick marker
+    var mkX = tx(state.tick);
+    ctx.strokeStyle = colorMix(ink, bg, .5); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(mkX, padT); ctx.lineTo(mkX, padT + plotH); ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(mkX, ty(counts[state.tick]), 4, 0, Math.PI * 2); ctx.fill();
+
+    // x labels: regular step, then the end label only if it won't collide
+    ctx.fillStyle = ink3; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    var xStep = Math.max(1, Math.round(n / 6 / 50) * 50 || Math.floor(n / 6));
+    if (n > 1) {
+      var endGapPx = tx(n - 1) - tx(Math.floor((n - 1) / xStep) * xStep);
+      for (var x = 0; x < n; x += xStep) {
+        if (x > n - 1 - xStep * 0.6) break;
+        ctx.fillText('t' + x, tx(x), padT + plotH + 6);
+      }
+      ctx.textAlign = 'right';
+      ctx.fillText('t' + (n - 1), tx(n - 1) + 3, padT + plotH + 6);
+    }
+
+    $('curveNote').textContent = '观察者 #' + state.observer + ' · 峰值 ' + peak + ' · 轴上限 ' + maxC;
+    $('curveFoot').textContent = '实线为每拍可见数量。跃变处即 Enter/Leave 发生的位置；点事件表可跳拍。';
+  }
+  function niceCeil(v) {
+    var mag = Math.pow(10, Math.floor(Math.log10(v || 1)));
+    var steps = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= v) return steps[i] * mag;
+    return 10 * mag;
+  }
+
+  // ------------------------------------------------------------------ panels
+  // (detail, stream and curve are always on screen; no tab state to manage)
+
+
+  // ------------------------------------------------------------------ params
+  function bindParam(id, key, isRange, floor) {
+    var el = $(id);
+    el.addEventListener(isRange ? 'input' : 'change', function () {
+      var v = Math.round(+el.value || 0);
+      if (key !== 'cap_k' && key !== 'h_bonus' && v < 1) v = 1;
+      if (v < 0) v = 0;
+      state.params = state.params ? Object.assign({}, state.params) : Object.assign({}, state.result.params);
+      state.params[key] = v;
+      // mirror into the paired control
+      var pair = $(isRange ? id.replace('Range', '') : id + 'Range');
+      if (pair) pair.value = v;
+      var r = state.params;
+      $('hRin').textContent = 'r_in² = ' + (r.r_in * r.r_in).toLocaleString();
+      $('hRout').textContent = 'r_out² = ' + (r.r_out * r.r_out).toLocaleString();
+      $('hK').textContent = r.cap_k === 0 ? '普通候选全不取' : '普通可见上限';
+      $('hBonus').textContent = '老驻留 +' + r.h_bonus;
+      var errs = core.validateInput(state.input, state.params);
+      if (errs.length) { $('paramNote').textContent = errs[0]; $('paramNote').className = 'inline-note bad'; }
+      else { $('paramNote').textContent = '参数已改动，按「重算」生效。'; $('paramNote').className = 'inline-note'; }
+    });
+  }
+  bindParam('pRinRange', 'r_in', true);
+  bindParam('pRin', 'r_in', false);
+  bindParam('pRoutRange', 'r_out', true);
+  bindParam('pRout', 'r_out', false);
+  bindParam('pKRange', 'cap_k', true);
+  bindParam('pK', 'cap_k', false);
+  bindParam('pBonusRange', 'h_bonus', true);
+  bindParam('pBonus', 'h_bonus', false);
+  $('btnRecompute').addEventListener('click', function () { commitParams(); });
+
+  function commitParams() {
+    if (!state.params) { rebuild(); return; }
+    // read current inputs into state.params (they may be edited but not fired)
+    var errs = core.validateInput(state.input, state.params);
+    if (errs.length) { toast('参数不合规：' + errs[0]); return; }
+    // re-run with snapshot plan
+    var nTicks = state.input.ticks.length;
+    var keepTick = state.tick;
+    var res;
+    try {
+      res = compute(state.input, state.params, { snapTicks: snapPlan(nTicks, keepTick) });
+    } catch (e) { toast('结算失败：' + e.message); return; }
+    state.result = res;
+    state.params = res.params;
+    var obsIds = res.observers.map(function (o) { return o.id; });
+    if (obsIds.indexOf(state.observer) < 0) state.observer = obsIds[0];
+    populateObserverSelect(obsIds);
+    updateAll(); drawMap();
+    toast('已按新参数重算 · ' + Math.round(res._wallMs) + ' ms');
+  }
+
+  // ------------------------------------------------------------------ cases
+  function populateCaseSelect() {
+    var sel = $('caseSelect');
+    sel.innerHTML = '';
+    var opts = [
+      ['official', '官方样例 square_crowd_demo'],
+    ];
+    SCENES.forEach(function (c, i) { opts.push(['scene:' + i, c.name]); });
+    opts.push(['demo', '人群演示 2000 实体 · 8 观察者']);
+    opts.push(['scale', '压测规模 2000 实体 · 500 观察者']);
+    opts.forEach(function (o) {
+      var el = document.createElement('option');
+      el.value = o[0]; el.textContent = o[1];
+      sel.appendChild(el);
+    });
+    sel.value = 'official';
+  }
+
+  function loadCase(key) {
+    stopPlay();
+    if (key === 'official') { loadInput(OFFICIAL, 'official'); }
+    else if (key === 'demo') { loadInput(clone(DEMO), 'demo'); }
+    else if (key === 'scale') { loadScale(); }
+    else if (key.indexOf('scene:') === 0) {
+      var i = +key.slice(6);
+      loadInput(clone(SCENES[i]), key);
+    }
+    updateCaseMeta();
+  }
+  function loadInput(input, key) {
+    state.tick = 0;
+    state.observer = 0;
+    state.params = null;
+    applyInput(input, key);
+  }
+
+  $('caseSelect').addEventListener('change', function (e) { loadCase(e.target.value); });
+  $('btnLoadSample').addEventListener('click', function () { loadCase('official'); $('caseSelect').value = 'official'; });
+  $('btnLoadDemo').addEventListener('click', function () { loadCase('demo'); $('caseSelect').value = 'demo'; });
+  $('btnLoadScale').addEventListener('click', function () { loadCase('scale'); $('caseSelect').value = 'scale'; });
+
+  function updateCaseMeta() {
+    if (!state.input) { $('caseMeta').textContent = ''; return; }
+    var inp = state.input;
+    $('caseMeta').textContent = inp.initial_entities.length + ' 实体 · ' + inp.ticks.length +
+      ' 拍 · 地图 ' + inp.map_size + '²';
+  }
+
+  function loadScale() {
+    // Expand compact header scale() into a full input, spread observers evenly.
+    var input = buildScaleInput();
+    state.tick = 0; state.observer = 0; state.params = null;
+    applyInput(input, 'scale');
+    toast('已生成 2000 实体 / 500 观察者 / 1000 拍压测输入');
+  }
+
+  function buildScaleInput() {
+    var sc = SCALE;
+    var rand = seeded(sc.seed || 7);
+    var ms = sc.map_size;
+    var entities = [];
+    var id = 1;
+    sc.observers.forEach(function (o) {
+      entities.push({ id: id++, x: o.x, y: o.y, is_observer: true, team_id: o.team || 0,
+        phase_mask: o.phase || 1, stealth: false, detect_stealth: o.detect !== false,
+        priority: o.priority || 50 });
+    });
+    for (var i = 0; i < sc.entities - sc.observers.length; i++) {
+      entities.push({ id: id++, x: Math.floor(rand() * (ms + 1)), y: Math.floor(rand() * (ms + 1)),
+        is_observer: false, team_id: [0,0,0,6,7,8][Math.floor(rand() * 6)],
+        phase_mask: [1,2,3,5,7][Math.floor(rand() * 5)],
+        stealth: rand() < 0.1, detect_stealth: rand() < 0.25,
+        priority: Math.floor(rand() * 100) });
+    }
+    var ticks = [];
+    var live = sc.entities - (sc._despawn || 0);
+    for (var t = 0; t < sc.ticks; t++) {
+      var ev = [];
+      var m = sc.events_per_tick || 5;
+      for (var k = 0; k < m; k++) {
+        var pick = entities[Math.floor(rand() * entities.length)];
+        ev.push({ op: 'move', id: pick.id, x: Math.floor(rand() * (ms + 1)), y: Math.floor(rand() * (ms + 1)) });
+      }
+      ticks.push({ tick: t, events: ev });
+    }
+    return { map_size: ms, params: sc.params, initial_entities: entities, ticks: ticks };
+  }
+
+  function seeded(seed) {
+    var s = seed >>> 0 || 1;
+    return function () {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >> 17;
+      s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+  }
+
+  // ------------------------------------------------------------------ observer/tick controls
+  $('observerSelect').addEventListener('change', function (e) {
+    state.observer = +e.target.value;
+    ensureSnapshot(state.observer, state.tick);
+    renderObserverMeta(); renderDetail(); renderStream(); renderCurve(); updateMapMeta(); drawMap();
+  });
+
+  $('tickRange').addEventListener('input', function (e) { stopPlay(); setTick(+e.target.value); });
+  $('btnPrev').addEventListener('click', function () { stopPlay(); setTick(state.tick - 1); });
+  $('btnNext').addEventListener('click', function () { stopPlay(); setTick(state.tick + 1); });
+
+  $('btnPlay').addEventListener('click', function () { state.playing ? stopPlay() : startPlay(); });
+
+  // map view controls
+  function setViewMode(mode) {
+    mapView.mode = mode;
+    mapView.panX = 0; mapView.panY = 0;
+    $('viewFollow').setAttribute('aria-pressed', mode === 'follow' ? 'true' : 'false');
+    $('viewFull').setAttribute('aria-pressed', mode === 'full' ? 'true' : 'false');
+    updateMapMeta(); drawMap();
+  }
+  $('viewFollow').addEventListener('click', function () { setViewMode('follow'); });
+  $('viewFull').addEventListener('click', function () { setViewMode('full'); });
+  $('zoomIn').addEventListener('click', function () { if (mapView.mode !== 'follow') setViewMode('follow'); mapView.zoom = Math.min(8, mapView.zoom * 1.3); mapView.panX = mapView.panY = 0; updateMapMeta(); drawMap(); });
+  $('zoomOut').addEventListener('click', function () { if (mapView.mode !== 'follow') setViewMode('follow'); mapView.zoom = Math.max(0.5, mapView.zoom / 1.3); mapView.panX = mapView.panY = 0; updateMapMeta(); drawMap(); });
+  $('zoomReset').addEventListener('click', function () { mapView.zoom = 1; mapView.panX = mapView.panY = 0; setViewMode('follow'); });
+
+  function startPlay() {
+    if (!state.result) return;
+    state.playing = true;
+    $('btnPlay').innerHTML = '<svg viewBox="0 0 16 16"><rect x="4" y="2.5" width="3" height="11"/><rect x="9" y="2.5" width="3" height="11"/></svg>';
+    var n = state.result.tick_count;
+    state.playTimer = setInterval(function () {
+      var next = state.tick + 1;
+      if (next >= n) next = 0;
+      setTick(next, { force: true });
+    }, 260);
+  }
+  function stopPlay() {
+    state.playing = false;
+    if (state.playTimer) clearInterval(state.playTimer);
+    state.playTimer = null;
+    $('btnPlay').innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 2v12l9-6z"/></svg>';
+  }
+
+  // stream filter
+  $('streamFilter').addEventListener('input', function (e) { state.streamFilter = e.target.value; renderStream(); });
+  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+    b.addEventListener('click', function () {
+      state.streamKind = b.getAttribute('data-filter');
+      Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (x) {
+        x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+      });
+      renderStream();
+    });
+  });
+
+  // ------------------------------------------------------------------ export / import
+  $('btnExport').addEventListener('click', function () {
+    if (!state.result) return;
+    var pack = core.exportResult(state.result);
+    pack.source = state.caseKey;
+    var text = JSON.stringify(pack, null, 2);
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'aoi-export-' + state.tick + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+    toast('已导出 JSON · ' + (text.length / 1024).toFixed(1) + ' KB');
+  });
+
+  $('btnImport').addEventListener('click', function () { $('fileInput').click(); });
+  $('fileInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(reader.result);
+        // Accept either a raw input or an exported result (which has observers).
+        if (parsed.observers && parsed.params) { toast('这是导出结果，不是输入；请选择输入结构。'); return; }
+        stopPlay();
+        state.tick = 0; state.observer = 0; state.params = null;
+        if (applyInput(parsed, 'imported')) {
+          $('caseSelect').selectedIndex = -1;
+          updateCaseMeta();
+          toast('已导入输入 · ' + parsed.initial_entities.length + ' 实体');
+        }
+      } catch (err) { toast('JSON 解析失败：' + err.message); }
+    };
+    reader.readAsText(f);
+    e.target.value = '';
+  });
+
+  // ------------------------------------------------------------------ theme
+  function initTheme() {
+    var saved = null;
+    try { saved = localStorage.getItem('aoi-theme'); } catch (e) {}
+    if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
+  }
+  $('btnTheme').addEventListener('click', function () {
+    var cur = document.documentElement.getAttribute('data-theme');
+    var next;
+    if (cur === 'dark') next = 'light';
+    else if (cur === 'light') next = 'dark';
+    else next = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('aoi-theme', next); } catch (e) {}
+    drawMap(); renderCurve();
+  });
+  if (window.matchMedia) {
+    try {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+        if (!document.documentElement.getAttribute('data-theme')) { drawMap(); renderCurve(); }
+      });
+    } catch (e) {}
+  }
+
+  // ------------------------------------------------------------------ toast
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  // ------------------------------------------------------------------ resize
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { drawMap(); renderCurve(); }, 120);
+  });
+
+  // ------------------------------------------------------------------ boot
+  function boot() {
+    initTheme();
+    populateCaseSelect();
+    // open on the crowd demo: 2000 entities, a clustered observer, real K churn
+    loadInput(clone(DEMO), 'demo');
+    $('caseSelect').value = 'demo';
+    updateCaseMeta();
+    // first draw after layout settles
+    requestAnimationFrame(function () { drawMap(); renderCurve(); });
+  }
+
+  // expose minimal test hooks
+  window.__AOI = {
+    state: state, setTick: setTick, loadCase: loadCase, commitParams: commitParams,
+    rebuild: rebuild, drawMap: drawMap,
+  };
+
+  boot();
+})();
+</script>
