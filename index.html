@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intra Mode Lab · 4×4 帧内预测与重构排错</title>
+  <meta name="description" content="多 Slice、Z 扫描序 4×4 帧内预测 / MPM / SATD-RDO / 整数变换量化闭环重构排错工作台">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><rect x="1" y="1" width="22" height="22" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 1v22M15 1v22M1 9h22M1 15h22" stroke="currentColor" stroke-width="1.1"/></svg>
+      </span>
+      <div>
+        <h1>Intra Mode Lab <span class="tag">4×4 帧内预测 · 多 Slice · Z 序闭环</span></h1>
+        <p class="subtitle">自行实现 9 种预测 · MPM · SATD 率失真 · 正交整数变换量化重构 —— 预测只吃已重构像素</p>
+      </div>
+    </div>
+    <div class="topstats" id="topStats" aria-live="polite">
+      <div class="stat"><span class="stat-k">画幅</span><span class="stat-v" id="stSize">—</span></div>
+      <div class="stat"><span class="stat-k">QP / qstep</span><span class="stat-v" id="stQp">—</span></div>
+      <div class="stat"><span class="stat-k">PSNR</span><span class="stat-v" id="stPsnr">—</span></div>
+      <div class="stat"><span class="stat-k">ΣSATD</span><span class="stat-v" id="stSatd">—</span></div>
+      <div class="stat"><span class="stat-k">模式比特</span><span class="stat-v" id="stBits">—</span></div>
+      <div class="stat"><span class="stat-k">重算耗时</span><span class="stat-v" id="stMs">—</span></div>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main class="layout">
+    <!-- 左栏：输入 / 参数 / Slice / 导出 -->
+    <aside class="panel left-panel">
+      <section class="card">
+        <h2><span class="card-no">1</span> 输入图像与配置</h2>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖入 P5 PGM">
+          <div class="dz-icon" aria-hidden="true">▧</div>
+          <p class="dz-title">拖入 8 位灰度 P5 PGM</p>
+          <p class="dz-hint">宽高为 16 的倍数，单边 ≤ 512</p>
+          <div class="btn-row">
+            <button class="btn primary" id="btnLoadSample" type="button">载入官方样例</button>
+            <button class="btn" id="btnPickPgm" type="button">选择 PGM</button>
+          </div>
+          <input type="file" id="pgmInput" accept=".pgm,.PGM,image/x-portable-graymap" hidden>
+        </div>
+        <div class="img-info" id="imgInfo">尚未载入图像。可先载入 <code>samples/intra-mode-cases.zip</code> 中的 64×64 样例。</div>
+        <div class="btn-row wrap">
+          <button class="btn ghost" id="btnImportConfig" type="button">导入配置 JSON</button>
+          <input type="file" id="configInput" accept=".json,application/json" hidden>
+          <button class="btn ghost" id="btnExportConfig" type="button" disabled>导出当前配置</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="card-no">2</span> 编码参数（改动即级联重算）</h2>
+        <div class="field">
+          <div class="field-head">
+            <label for="qpRange">QP <code>0..51</code></label>
+            <div class="qp-input">
+              <input type="range" id="qpRange" min="0" max="51" step="1" value="22" disabled>
+              <input type="number" id="qpNum" min="0" max="51" step="1" value="22" class="num" disabled>
+            </div>
+          </div>
+          <div class="field-note">量化步长 <b id="qstepVal">—</b><span id="qpNote"></span></div>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="lambdaNum">λ 拉格朗日乘子 <code>非负整数</code></label>
+            <input type="number" id="lambdaNum" min="0" step="1" value="12" class="num sm" disabled>
+          </div>
+        </div>
+        <div class="field">
+          <label class="check-line"><input type="checkbox" id="chkCascade" checked> 与上一次结果对比，标记级联变化</label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="card-no">3</span> Slice 地图</h2>
+        <div class="seg" id="sliceModeSeg">
+          <button type="button" class="seg-btn active" data-slice-mode="view">查看 / 筛选</button>
+          <button type="button" class="seg-btn" data-slice-mode="paint">绘制分配</button>
+        </div>
+        <div class="slice-list" id="sliceList"><div class="hint">载入图像后显示 Slice。</div></div>
+        <div class="paint-row" id="paintRow" hidden>
+          <input type="number" id="paintSliceId" min="0" step="1" placeholder="新 Slice ID" class="num sm">
+          <button class="btn tiny" id="btnAddPaintSlice" type="button">用此 ID 绘制</button>
+          <button class="btn tiny ghost" id="btnResetSlices" type="button">重置地图</button>
+        </div>
+        <p class="hint" id="sliceHint">查看模式：点击色块筛选画幅；绘制模式：选择 Slice 后点击宏块改派。跨 Slice 邻块不借像素。</p>
+      </section>
+
+      <section class="card">
+        <h2><span class="card-no">4</span> 导出</h2>
+        <button class="btn primary wide" id="btnExportJson" type="button" disabled>导出逐块 JSON（spec §6）</button>
+        <button class="btn primary wide" id="btnExportPgm" type="button" disabled>导出重构 PGM（P5）</button>
+        <button class="btn ghost wide" id="btnExportDebug" type="button" disabled>导出完整调试 JSON（候选 / 参考 / 流水线）</button>
+        <div class="hint" id="exportInfo">JSON 含 width/height/qp/lambda/psnr/total_satd/total_mode_bits 与按全局编码序的 blocks。</div>
+      </section>
+    </aside>
+
+    <!-- 中栏：画布 + 块表 -->
+    <section class="center-panel">
+      <div class="card stage-card">
+        <div class="viewtabs" id="viewTabs" role="tablist">
+          <button class="tab active" data-view="orig" type="button">原图</button>
+          <button class="tab" data-view="rec" type="button">重构</button>
+          <button class="tab" data-view="pred" type="button">预测</button>
+          <button class="tab" data-view="diff" type="button">误差</button>
+          <button class="tab" data-view="cascade" type="button">级联变化</button>
+        </div>
+        <div class="tools-row">
+          <label class="chk"><input type="checkbox" id="chkGrid" checked>4×4 网格</label>
+          <label class="chk"><input type="checkbox" id="chkMb" checked>MB 边界</label>
+          <label class="chk"><input type="checkbox" id="chkSlice" checked>Slice 着色</label>
+          <label class="chk"><input type="checkbox" id="chkMode" checked>模式号</label>
+          <label class="chk"><input type="checkbox" id="chkZ">Z 序号</label>
+          <label class="chk"><input type="checkbox" id="chkRef" checked>参考邻块</label>
+          <span class="zoom-ctl">
+            <button class="btn tiny" id="zoomOut" type="button" title="缩小">−</button>
+            <span id="zoomVal" class="zoom-val">100%</span>
+            <button class="btn tiny" id="zoomIn" type="button" title="放大">+</button>
+            <button class="btn tiny" id="zoomFit" type="button">适配</button>
+          </span>
+        </div>
+        <div class="stage" id="stage">
+          <div class="canvas-wrap" id="canvasWrap">
+            <canvas id="baseCanvas" width="64" height="64"></canvas>
+            <canvas id="overCanvas" width="64" height="64"></canvas>
+          </div>
+          <div class="stage-empty" id="stageEmpty">
+            <div class="se-mark">▦</div>
+            <p>载入 <b>samples/intra-mode-cases.zip</b> 中的样例，或打开自己的 P5 PGM</p>
+            <p class="hint">页面将按「宏块光栅序 → 宏块内 Z(Morton) 序」逐块闭环编码</p>
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+
+      <div class="card table-card">
+        <div class="table-head">
+          <h2>编码序块表 <span class="muted" id="blockCount"></span></h2>
+          <div class="table-filters">
+            <select id="blockSliceFilter" class="sel"><option value="">全部 Slice</option></select>
+            <input type="search" id="blockSearch" class="search" placeholder="筛选 bx,by / 模式号或名 / Slice">
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="block-table" id="blockTable">
+            <thead><tr>
+              <th>#</th><th>块 (bx,by)</th><th>Z</th><th>Slice</th><th>MPM</th><th>模式</th><th>SATD</th><th>J</th><th>锁</th>
+            </tr></thead>
+            <tbody id="blockTbody"></tbody>
+          </table>
+        </div>
+        <div class="hint table-foot" id="tableFoot"></div>
+      </div>
+    </section>
+
+    <!-- 右栏：块检查器 -->
+    <aside class="panel right-panel">
+      <section class="card inspector-card">
+        <h2><span class="card-no">🔍</span> 块检查器 / 排错</h2>
+        <div id="inspectorBody" class="inspector-body">
+          <div class="empty-inspector">
+            <p>点击画幅中任意 4×4 块（或下方块表行）查看：</p>
+            <ul>
+              <li>13 个参考像素与 L/T/TR/TL 可用性、补位来源</li>
+              <li>MPM 左右模式与 9 模式 SATD / 比特代价 / J</li>
+              <li>原图 → 预测 → 残差 → 整数变换 Y → 量化 Q → 反变换 R̂ → 重构</li>
+              <li>锁定单块模式并级联重算下游</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>Intra Mode Lab — 纯原生 JS 实现，无视频编解码库 / 无第三方运行时依赖；引擎同时由 <code>tests/oracle.py</code> 独立交叉验证。</span>
+    <span class="footer-actions">
+      <a href="README.md" target="_blank" rel="noopener">README</a>
+      <span class="muted">核心测试 <code>node tests/run-all.js</code> · 浏览器冒烟 <code>NODE_PATH=$(npm root -g) node tests/ui-smoke.js</code></span>
+    </span>
+  </footer>
+
+  <script src="js/pgm.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/exporter.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
