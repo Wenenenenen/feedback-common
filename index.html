@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>描述符扰动排查台</title>
+  <meta name="description" content="图形命令流管线绑定与描述符扰动状态机排查：双绑定点隔离、级联失效归因、步进快照、改插重算与 JSON 导出">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#4cc2ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="4.5" rx="1.4"/>
+          <rect x="3" y="10.5" width="18" height="4.5" rx="1.4"/>
+          <rect x="3" y="17" width="18" height="3.6" rx="1.2"/>
+          <circle cx="7" cy="6.25" r="0.9" fill="#4cc2ff" stroke="none"/>
+          <circle cx="7" cy="12.75" r="0.9" fill="#f2b544" stroke="none"/>
+          <circle cx="7" cy="18.8" r="0.8" fill="#3fb984" stroke="none"/>
+        </svg>
+      </div>
+      <div>
+        <h1>描述符扰动排查台</h1>
+        <p class="brand-sub">Descriptor Perturb Reel · 管线绑定核对 · 高号集级联失效 · 上游命令归因</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-primary" id="btn-sample" type="button">载入题给样例</button>
+      <button class="btn" id="btn-fetch-zip" type="button" title="通过本地 HTTP 读取 samples/descriptor-perturb-cases.zip">读取仓库 zip</button>
+      <button class="btn" id="btn-import" type="button">导入 JSON / ZIP</button>
+      <input type="file" id="file-input" accept=".json,.zip,application/json,application/zip" hidden>
+      <button class="btn" id="btn-raw" type="button">编辑整份 JSON</button>
+      <button class="btn btn-accent" id="btn-export" type="button">导出 JSON</button>
+    </div>
+  </header>
+
+  <section class="kpi-strip" id="kpi-strip" aria-label="校验概览"></section>
+
+  <main class="workspace">
+
+    <!-- 左栏：命令流 + 步进传输 -->
+    <section class="panel panel-commands" aria-label="命令流">
+      <div class="panel-head">
+        <h2>命令流 <span class="count-pill" id="cmd-count">0</span></h2>
+        <div class="head-tools" style="flex:1; min-width:140px;">
+          <input id="cmd-search" class="input search" type="search" placeholder="搜索命令号 / 操作 / 资源 ID…" aria-label="筛选命令">
+        </div>
+      </div>
+      <div class="filter-row">
+        <select id="filter-op" class="select" aria-label="按操作筛选">
+          <option value="ALL">全部操作</option>
+          <option value="bind_pipeline">绑管线</option>
+          <option value="bind_descriptor_sets">绑集合</option>
+          <option value="push_constants">Push 常量</option>
+          <option value="draw">绘制</option>
+          <option value="dispatch">分派</option>
+          <option value="reset_bind_point">复位绑定点</option>
+        </select>
+        <select id="filter-bp" class="select" aria-label="按绑定点筛选">
+          <option value="ALL">全部绑定点</option>
+          <option value="GRAPHICS">GRAPHICS</option>
+          <option value="COMPUTE">COMPUTE</option>
+        </select>
+        <label class="check"><input type="checkbox" id="filter-viol">涉违/肇事</label>
+        <div class="transport" role="group" aria-label="步进控制">
+          <button class="btn-icon" id="step-first" type="button" title="回到初始快照">⏮</button>
+          <button class="btn-icon" id="step-prev" type="button" title="上一步（←）">◀</button>
+          <button class="btn-icon" id="step-play" type="button" title="播放 / 暂停">▶</button>
+          <button class="btn-icon" id="step-next" type="button" title="下一步（→）">▶</button>
+          <button class="btn-icon" id="step-last" type="button" title="跳到末尾快照">⏭</button>
+          <input type="range" id="step-slider" min="0" max="0" value="0" aria-label="快照步进条">
+          <select id="play-speed" class="select" title="播放速度" aria-label="播放速度">
+            <option value="4">4×</option>
+            <option value="10" selected>10×</option>
+            <option value="30">30×</option>
+            <option value="80">80×</option>
+          </select>
+          <span class="step-label" id="step-label">0 / 0</span>
+        </div>
+      </div>
+      <div class="vl-scroll cmd-scroll" id="cmd-list" tabindex="0" aria-label="命令列表（虚拟滚动）">
+        <div class="vl-canvas" id="cmd-canvas"></div>
+      </div>
+      <div class="cmd-edit-bar">
+        <span class="sel-info" id="sel-info">未选择命令</span>
+        <button class="btn btn-small" id="btn-insert-end" type="button">＋ 末尾追加</button>
+        <button class="btn btn-small" id="btn-insert" type="button">在选中后插入</button>
+        <button class="btn btn-small" id="btn-edit" type="button">编辑</button>
+        <button class="btn btn-small" id="btn-delete" type="button">删除</button>
+        <button class="btn btn-small" id="btn-undo" type="button" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+        <button class="btn btn-small" id="btn-redo" type="button" title="重做 (Ctrl+Shift+Z)">↷ 重做</button>
+      </div>
+    </section>
+
+    <!-- 中栏：快照溯源 -->
+    <section class="panel panel-snapshot" aria-label="快照溯源">
+      <div class="panel-head">
+        <h2>快照溯源</h2>
+        <div class="bp-tabs" role="tablist" aria-label="绑定点">
+          <button class="bp-tab active" type="button" data-bp="GRAPHICS" role="tab" aria-selected="true">GRAPHICS</button>
+          <button class="bp-tab" type="button" data-bp="COMPUTE" role="tab" aria-selected="false">COMPUTE</button>
+        </div>
+        <label class="check snap-mode"><input type="checkbox" id="snap-before"> 看执行前</label>
+      </div>
+      <div class="snapshot-body" id="snapshot-body"></div>
+    </section>
+
+    <!-- 右栏：违规归因 -->
+    <section class="panel panel-violations" aria-label="违规归因">
+      <div class="panel-head">
+        <h2>违规与归因 <span class="count-pill danger" id="viol-count">0</span></h2>
+        <div class="head-tools">
+          <button class="btn btn-small" id="btn-stress" type="button" title="生成 40000 命令 / 512 布局 / 2048 分派并全量校验">40k 压测</button>
+        </div>
+      </div>
+      <div class="vl-scroll viol-list" id="viol-list">
+        <div class="vl-canvas" id="viol-canvas"></div>
+      </div>
+      <div class="latent-box" id="latent-box"></div>
+    </section>
+  </main>
+
+  <footer class="statusbar" id="statusbar">
+    <span class="st-dot"></span>
+    <span class="st-item" id="st-engine">engine ready</span>
+    <span class="st-item" id="st-dataset">未加载数据</span>
+    <span class="st-item" id="st-timing"></span>
+    <span class="st-spacer"></span>
+    <span class="st-item st-note">纯自研状态机 · 未使用任何现成图形校验层 · 规则见 samples/descriptor-perturb-cases.zip</span>
+  </footer>
+</div>
+
+<!-- 命令编辑模态 -->
+<div class="modal-backdrop" id="cmd-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cmd-modal-title">
+    <div class="modal-head">
+      <h3 id="cmd-modal-title">编辑命令</h3>
+      <button class="modal-close" type="button" data-close="cmd-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="cmd-modal-body"></div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-close="cmd-modal">取消</button>
+      <button class="btn btn-primary" type="button" id="cmd-modal-save">保存并重算</button>
+    </div>
+  </div>
+</div>
+
+<!-- 整份 JSON 编辑模态 -->
+<div class="modal-backdrop" id="raw-modal" hidden>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="raw-modal-title">
+    <div class="modal-head">
+      <h3 id="raw-modal-title">编辑整份 Case JSON</h3>
+      <button class="modal-close" type="button" data-close="raw-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <textarea id="raw-json" class="code-editor" spellcheck="false" aria-label="Case JSON"></textarea>
+      <div class="form-error" id="raw-error"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-close="raw-modal">取消</button>
+      <button class="btn btn-primary" type="button" id="raw-apply">应用并重算</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出模态 -->
+<div class="modal-backdrop" id="export-modal" hidden>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-head">
+      <h3 id="export-modal-title">导出 JSON（summary · violations · 编辑后 commands）</h3>
+      <button class="modal-close" type="button" data-close="export-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="export-actions">
+        <button class="btn btn-primary" type="button" id="export-download">下载 .json</button>
+        <button class="btn" type="button" id="export-copy">复制到剪贴板</button>
+        <span class="form-hint" id="export-hint"></span>
+      </div>
+      <textarea id="export-json" class="code-editor" readonly spellcheck="false" aria-label="导出 JSON"></textarea>
+    </div>
+  </div>
+</div>
+
+<div class="drop-overlay" id="drop-overlay" hidden>松开鼠标，载入 JSON 或 descriptor-perturb-cases.zip</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/engine.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/zipread.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
