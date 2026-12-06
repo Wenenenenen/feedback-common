@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光照候选复用校验</title>
+<style>
+  :root {
+    --bg: #14171c; --panel: #1d222b; --panel2: #232a35; --line: #333c4a;
+    --fg: #dfe6ef; --dim: #8b98a9; --accent: #5ec1ff; --warn: #ffb454;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 "SF Mono", Consolas, "Courier New", monospace;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+    padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .ctl { display: flex; align-items: center; gap: 6px; }
+  .ctl label { color: var(--dim); }
+  input[type=number] {
+    width: 110px; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit;
+  }
+  input[type=range] { width: 160px; }
+  button {
+    background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 4px; padding: 4px 10px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  #status { color: var(--dim); margin-left: auto; white-space: nowrap; }
+  #status b { color: var(--accent); font-weight: 600; }
+  main { display: flex; gap: 14px; padding: 14px; align-items: flex-start; flex-wrap: wrap; }
+  #stage {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; overflow: auto; max-width: 100%;
+  }
+  canvas { display: block; image-rendering: pixelated; cursor: crosshair; }
+  #side {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px 14px; min-width: 320px; flex: 0 0 auto;
+  }
+  #side h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 10px; }
+  th, td { text-align: right; padding: 2px 8px 2px 0; white-space: nowrap; }
+  th { color: var(--dim); font-weight: 400; text-align: left; }
+  td.k { color: var(--dim); text-align: left; }
+  .stagebox { border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; margin-bottom: 10px; }
+  .stagebox h3 { margin: 0 0 6px; font-size: 12px; color: var(--accent); font-weight: 600; }
+  .err { color: #ff7b72; padding: 10px 14px; white-space: pre-wrap; }
+  .hint { color: var(--dim); padding: 4px 14px; }
+  .bits { letter-spacing: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>光照候选复用校验</h1>
+  <div class="ctl">
+    <label>场景</label>
+    <input type="file" id="file" accept=".json,application/json">
+  </div>
+  <div class="ctl">
+    <label>种子</label>
+    <input type="number" id="seed" min="0" max="4294967295" step="1">
+    <button id="applySeed">重算</button>
+  </div>
+  <div class="ctl">
+    <label>帧</label>
+    <button id="prevFrame">‹</button>
+    <input type="range" id="frameSlider" min="0" max="0" value="0">
+    <button id="nextFrame">›</button>
+    <span id="frameLabel">0/0</span>
+  </div>
+  <div class="ctl">
+    <button id="exportBtn">导出当前帧</button>
+  </div>
+  <span id="status">未加载场景</span>
+</header>
+<div id="error" class="err" hidden></div>
+<main>
+  <div id="stage"><canvas id="view"></canvas></div>
+  <div id="side">
+    <h2>像素详情（点击画面查看）</h2>
+    <div id="pixelInfo"><span class="hint">尚未选择像素</span></div>
+  </div>
+</main>
+
+<script src="engine.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const canvas = $("view"), ctx = canvas.getContext("2d");
+
+let scene = null;        // 当前场景（seed 可能被界面覆盖）
+let computed = null;     // computeFrames 的结果
+let curFrame = 0;
+let selected = -1;
+let scale = 1;
+
+function showError(msg) {
+  const e = $("error");
+  if (msg) { e.textContent = String(msg); e.hidden = false; }
+  else e.hidden = true;
+}
+
+function setStatus(html) { $("status").innerHTML = html; }
+
+function loadScene(obj, sourceName) {
+  showError(null);
+  try {
+    const meta = LightReuseEngine.validateScene(obj);
+    scene = obj;
+    $("seed").value = scene.seed;
+    recompute();
+    setStatus(
+      `场景 ${sourceName}：${scene.width}×${scene.height}，共 <b>${scene.frames.length}</b> 帧 / ` +
+      `<b>${meta.total}</b> 像素，重算耗时 <b>${computed.elapsedMs.toFixed(1)} ms</b>`
+    );
+  } catch (err) {
+    scene = null; computed = null;
+    showError("场景加载失败：" + err.message);
+    setStatus("未加载场景");
+  }
+}
+
+function recompute() {
+  if (!scene) return;
+  scene.seed = (Number($("seed").value) >>> 0);
+  const t0 = performance.now();
+  computed = LightReuseEngine.computeFrames(scene);
+  const t1 = performance.now();
+  curFrame = Math.min(curFrame, scene.frames.length - 1);
+  $("frameSlider").max = scene.frames.length - 1;
+  $("frameSlider").value = curFrame;
+  selected = -1;
+  renderFrame();
+  renderPixelInfo();
+  return t1 - t0;
+}
+
+function renderFrame() {
+  if (!computed) return;
+  const w = scene.width, h = scene.height;
+  const f = computed.frames[curFrame];
+  $("frameLabel").textContent = `${curFrame + 1}/${scene.frames.length}`;
+
+  scale = Math.max(1, Math.min(24, Math.floor(Math.min(900 / w, 700 / h))));
+  canvas.width = w * scale;
+  canvas.height = h * scale;
+
+  const img = ctx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.min(255, Math.round(f.bright[i] / 256));
+    img.data[i * 4] = v;
+    img.data[i * 4 + 1] = v;
+    img.data[i * 4 + 2] = v;
+    img.data[i * 4 + 3] = 255;
+  }
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  off.getContext("2d").putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
+
+  if (selected >= 0) {
+    const x = selected % w, y = Math.floor(selected / w);
+    ctx.strokeStyle = "#5ec1ff";
+    ctx.lineWidth = Math.max(1, scale / 8);
+    ctx.strokeRect(x * scale, y * scale, scale, scale);
+  }
+}
+
+function lightName(l) { return l < 0 ? "null" : String(l); }
+
+function stageTable(title, light, weight, count, gain) {
+  return `<div class="stagebox"><h3>${title}</h3><table>
+    <tr><td class="k">灯号 light</td><td>${lightName(light)}</td></tr>
+    <tr><td class="k">权重 weight</td><td>${weight}</td></tr>
+    <tr><td class="k">候选数 count</td><td>${count}</td></tr>
+    <tr><td class="k">增益 gain</td><td>${gain}</td></tr>
+  </table></div>`;
+}
+
+function renderPixelInfo() {
+  const box = $("pixelInfo");
+  if (!computed || selected < 0) {
+    box.innerHTML = '<span class="hint">尚未选择像素</span>';
+    return;
+  }
+  const w = scene.width;
+  const px = scene.frames[curFrame][selected];
+  const f = computed.frames[curFrame];
+  const x = selected % w, y = Math.floor(selected / w);
+  const bits = px.visible.toString(2).padStart(8, "0").split("").reverse().join("");
+  let html = `<table>
+    <tr><td class="k">坐标 / 下标</td><td>(${x}, ${y}) / ${selected}</td></tr>
+    <tr><td class="k">表面 surface</td><td>${px.surface}</td></tr>
+    <tr><td class="k">prev</td><td>${px.prev}</td></tr>
+    <tr><td class="k">本地灯 local</td><td>[${px.local.join(", ")}]</td></tr>
+    <tr><td class="k">灯分 score</td><td>[${px.score.join(", ")}]</td></tr>
+    <tr><td class="k">可见位 visible</td><td class="bits">${bits}（灯0在右）</td></tr>
+  </table>`;
+  html += stageTable("第一阶段 temporal（本地×2 + prev）",
+    f.tLight[selected], f.tWeight[selected], f.tCount[selected], f.tGain[selected]);
+  html += stageTable("第二阶段 spatial（+ 左右上下）",
+    f.sLight[selected], f.sWeight[selected], f.sCount[selected], f.sGain[selected]);
+  html += `<table>
+    <tr><td class="k">brightness256</td><td>${f.bright[selected]}</td></tr>
+    <tr><td class="k">亮度</td><td>${(f.bright[selected] / 256).toFixed(3)}</td></tr>
+  </table>`;
+  box.innerHTML = html;
+}
+
+canvas.addEventListener("click", (ev) => {
+  if (!computed) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((ev.clientX - rect.left) / scale);
+  const y = Math.floor((ev.clientY - rect.top) / scale);
+  if (x < 0 || y < 0 || x >= scene.width || y >= scene.height) return;
+  selected = y * scene.width + x;
+  renderFrame();
+  renderPixelInfo();
+});
+
+$("prevFrame").addEventListener("click", () => {
+  if (curFrame > 0) { curFrame--; $("frameSlider").value = curFrame; renderFrame(); renderPixelInfo(); }
+});
+$("nextFrame").addEventListener("click", () => {
+  if (computed && curFrame < scene.frames.length - 1) {
+    curFrame++; $("frameSlider").value = curFrame; renderFrame(); renderPixelInfo();
+  }
+});
+$("frameSlider").addEventListener("input", (ev) => {
+  curFrame = Number(ev.target.value); renderFrame(); renderPixelInfo();
+});
+$("applySeed").addEventListener("click", () => {
+  if (!scene) return;
+  showError(null);
+  try {
+    recompute();
+    setStatus(
+      `种子 ${scene.seed}：共 <b>${scene.frames.length}</b> 帧，重算到末帧耗时 ` +
+      `<b>${computed.elapsedMs.toFixed(1)} ms</b>`
+    );
+  } catch (err) { showError("重算失败：" + err.message); }
+});
+$("exportBtn").addEventListener("click", () => {
+  if (!computed) return;
+  const doc = LightReuseEngine.exportFrame(scene, computed, curFrame);
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `frame-${curFrame}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+$("file").addEventListener("change", (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { loadScene(JSON.parse(reader.result), file.name); }
+    catch (err) { showError("JSON 解析失败：" + err.message); }
+  };
+  reader.readAsText(file, "utf-8");
+});
+
+// 默认尝试加载随包样本；失败（如 file:// 直开）则提示手动选择文件
+fetch("samples/scene.json")
+  .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then((obj) => loadScene(obj, "samples/scene.json"))
+  .catch(() => setStatus("未加载场景：请用左上角选择场景 JSON（或经 HTTP 服务打开本页以自动加载 samples/scene.json）"));
+</script>
+</body>
+</html>
