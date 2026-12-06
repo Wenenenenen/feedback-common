@@ -1,0 +1,1999 @@
+<title>EXR 扫描行实验室</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* layout concept: waveform-monitor workbench — left image surface, right control rail, audit below */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef2f5;
+  --ink: #152027;
+  --ink-soft: #48575f;
+  --dim: #73838c;
+  --line: #d6dee3;
+  --accent: #0e7490;
+  --accent-soft: #cff3f8;
+  --accent-ink: #083344;
+  --crit: #d11e56;
+  --crit-soft: #fde3ec;
+  --warn: #b26a00;
+  --warn-soft: #fdf0d8;
+  --ok: #157347;
+  --canvas-ground: #131b21;
+  --shadow: 0 1px 2px rgba(16, 32, 40, .05), 0 6px 18px rgba(16, 32, 40, .06);
+  --radius: 10px;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1419;
+    --surface: #141e25;
+    --surface-2: #1b2730;
+    --ink: #e4edf2;
+    --ink-soft: #a9bcc6;
+    --dim: #7d929d;
+    --line: #283842;
+    --accent: #5eead4;
+    --accent-soft: #0f2e33;
+    --accent-ink: #cffaf4;
+    --crit: #ff6f96;
+    --crit-soft: #3a1724;
+    --warn: #ffc261;
+    --warn-soft: #33250f;
+    --ok: #63d99b;
+    --canvas-ground: #0a1015;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1419;
+  --surface: #141e25;
+  --surface-2: #1b2730;
+  --ink: #e4edf2;
+  --ink-soft: #a9bcc6;
+  --dim: #7d929d;
+  --line: #283842;
+  --accent: #5eead4;
+  --accent-soft: #0f2e33;
+  --accent-ink: #cffaf4;
+  --crit: #ff6f96;
+  --crit-soft: #3a1724;
+  --warn: #ffc261;
+  --warn-soft: #33250f;
+  --ok: #63d99b;
+  --canvas-ground: #0a1015;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1360px; margin: 0 auto; padding-block: 18px 56px; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+h2 { font-size: 14px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-soft); }
+h3 { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.mono { font-family: var(--font-mono); font-size: .92em; }
+.dim { color: var(--dim); }
+.num { font-variant-numeric: tabular-nums; }
+.crit-text { color: var(--crit); font-weight: 600; }
+.warn-text { color: var(--warn); font-weight: 600; }
+
+/* header */
+.app-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; margin-bottom: 16px;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brand p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.theme-btn {
+  font-family: var(--font-body); font-size: 12.5px; color: var(--ink-soft);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer;
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* dropzone */
+.dropzone {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  border: 1.5px dashed var(--line); border-radius: var(--radius);
+  background: var(--surface); padding: 14px 16px; margin-bottom: 16px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone input[type="file"] { flex: 1; min-width: 220px; font-size: 13px; color: var(--ink-soft); }
+.dropzone input[type="file"]::file-selector-button {
+  font-family: var(--font-body); font-weight: 600; font-size: 13px;
+  background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 7px; padding: 7px 14px; margin-right: 12px; cursor: pointer;
+}
+:root:not([data-theme="light"]) .dropzone input[type="file"]::file-selector-button { color: #06252b; }
+.sample-btn {
+  font-family: var(--font-mono); font-size: 12px; cursor: pointer;
+  background: var(--surface-2); color: var(--ink-soft);
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px;
+}
+.sample-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* error */
+.error-banner {
+  background: var(--crit-soft); color: var(--crit);
+  border: 1px solid color-mix(in srgb, var(--crit) 35%, transparent);
+  border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-weight: 500;
+}
+
+/* file meta + tiles */
+.file-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 12px; }
+.file-meta .mono { font-weight: 600; }
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px; margin-bottom: 18px;
+}
+.tile {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 11px 13px; display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.tile-value { font-family: var(--font-display); font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-label { font-size: 11.5px; color: var(--dim); letter-spacing: .03em; }
+.tile.crit .tile-value { color: var(--crit); }
+.tile.warn .tile-value { color: var(--warn); }
+
+/* main grid */
+.work-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 16px; align-items: start; }
+.work-grid > * { min-width: 0; }
+@media (max-width: 980px) { .work-grid { grid-template-columns: minmax(0, 1fr); } }
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 14px; min-width: 0;
+}
+.panel + .panel { margin-top: 14px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+
+/* canvas */
+.canvas-panel { background: var(--canvas-ground); padding: 12px; }
+.canvas-frame { width: 100%; overflow: auto; border-radius: 6px; }
+#view {
+  display: block; width: 100%; height: auto; max-width: 100%;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  cursor: crosshair; border-radius: 4px;
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: #c2d2db; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.swatch.nan { background: rgb(255, 45, 120); }
+.swatch.inf { background: rgb(255, 176, 32); }
+.swatch.sub { background: rgb(92, 205, 255); }
+.swatch.bad { background: rgba(255, 77, 109, .85); }
+.swatch.disp { background: transparent; border: 1.5px dashed #5eead4; }
+
+/* controls */
+.control-group { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field label { font-size: 12px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+select, input[type="range"] { width: 100%; }
+select {
+  font-family: var(--font-body); font-size: 13px; color: var(--ink);
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px 10px;
+}
+.radio-row { display: flex; gap: 14px; padding-top: 2px; }
+.radio-row label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; }
+.range-row { display: flex; align-items: center; gap: 10px; }
+.range-row output { font-family: var(--font-mono); font-size: 12px; color: var(--accent); min-width: 64px; text-align: right; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button.action {
+  font-family: var(--font-body); font-weight: 600; font-size: 13px; cursor: pointer;
+  border-radius: 8px; padding: 9px 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink);
+}
+button.action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button.action:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #06252b; }
+button.primary:hover:not(:disabled) { filter: brightness(1.06); color: #06252b; }
+button.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.section-rule { height: 1px; background: var(--line); border: 0; margin: 2px 0; }
+
+/* inspector */
+.inspector {
+  font-size: 12.5px; display: flex; flex-direction: column; gap: 5px;
+  max-height: 260px; overflow-y: auto;
+}
+.inspector-head { font-weight: 600; margin-bottom: 4px; }
+.inspector-row { display: grid; grid-template-columns: minmax(70px, 1fr) auto auto auto; gap: 8px; align-items: center; }
+.crit-pill, .warn-pill {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+  border-radius: 99px; padding: 1px 8px;
+}
+.crit-pill { background: var(--crit-soft); color: var(--crit); }
+.warn-pill { background: var(--warn-soft); color: var(--warn); }
+
+/* audit table */
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table-note { font-size: 12px; color: var(--dim); margin: 10px 2px 0; }
+.corrupt-row { display: flex; gap: 12px; flex-wrap: wrap; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+
+/* json */
+pre.json {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; max-height: 420px; overflow: auto;
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; margin: 0;
+}
+
+/* toast */
+.toast {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  background: var(--ink); color: var(--bg);
+  padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 500;
+  box-shadow: var(--shadow); z-index: 50; max-width: calc(100vw - 32px);
+}
+.toast[data-kind="ok"] { background: var(--ok); color: #04150c; }
+.toast[data-kind="crit"] { background: var(--crit); color: #26040f; }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toast-in .22s ease-out; }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <header class="app-header">
+    <div class="brand">
+      <h1>EXR 扫描行实验室</h1>
+      <p>手写 OpenEXR 2.0 扫描行子集 · NONE / RLE / ZIPS / ZIP · HALF 位级审计与修复</p>
+    </div>
+    <button class="theme-btn" id="theme-toggle" type="button">◐ 主题</button>
+  </header>
+
+  <label class="dropzone" id="dropzone">
+    <input id="file-input" type="file" accept=".exr,application/x-exr">
+    <button class="sample-btn" id="load-rle" type="button">half_rle_demo.exr</button>
+    <button class="sample-btn" id="load-zip" type="button">layers_overscan_zip.exr</button>
+  </label>
+
+  <div class="error-banner" id="error-banner" hidden><span id="error-text"></span></div>
+
+  <div class="file-meta" id="file-meta"></div>
+  <div class="tiles" id="stats"></div>
+
+  <div class="work-grid">
+    <div>
+      <section class="panel canvas-panel">
+        <div class="panel-head">
+          <h2>图像监视</h2>
+          <span class="dim mono" id="canvas-size"></span>
+        </div>
+        <div class="canvas-frame"><canvas id="view" width="32" height="32"></canvas></div>
+        <div class="legend" id="anomaly-legend">
+          <span><i class="swatch nan"></i>NaN</span>
+          <span><i class="swatch inf"></i>±Inf</span>
+          <span><i class="swatch sub"></i>次正规数</span>
+          <span><i class="swatch bad"></i>坏块行范围</span>
+          <span><i class="swatch disp"></i>displayWindow</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>通道审计</h2></div>
+        <div class="table-scroll" id="channel-audit"></div>
+      </section>
+
+      <section class="panel" id="corrupt-section" hidden>
+        <div class="panel-head"><h2>坏块隔离记录</h2></div>
+        <div id="corrupt-list"></div>
+      </section>
+
+      <section class="panel" id="json-panel" hidden>
+        <div class="panel-head">
+          <h2>审计 JSON</h2>
+          <button class="action" id="copy-json" type="button" style="padding:6px 12px">复制 JSON</button>
+        </div>
+        <pre class="json" id="json-pre"></pre>
+      </section>
+    </div>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-head"><h2>视图</h2></div>
+        <div class="control-group">
+          <div class="field">
+            <label for="layer-select">图层</label>
+            <select id="layer-select"></select>
+          </div>
+          <div class="field">
+            <label>显示模式</label>
+            <div class="radio-row">
+              <label><input type="radio" name="viewmode" value="rgb"> RGB 合成</label>
+              <label><input type="radio" name="viewmode" value="single" checked> 单通道</label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="channel-select">单通道</label>
+            <select id="channel-select"></select>
+          </div>
+          <div class="field">
+            <label for="exposure">曝光</label>
+            <div class="range-row">
+              <input type="range" id="exposure" min="-4" max="4" step="0.1" value="0">
+              <output id="exposure-value">0.0 EV</output>
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="subnormal-toggle" checked> 高亮次正规数
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>像素检查器</h2></div>
+        <div class="inspector" id="inspector"><span class="dim">将指针移到图像上查看各通道数值与位模式。</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>修复 NaN / Inf</h2></div>
+        <div class="control-group">
+          <p class="dim" style="margin:0;font-size:12px">以未修复原快照的同通道 4 邻有限像素均值替换；四邻全非有限时置 0.0。</p>
+          <div class="btn-row">
+            <button class="action primary" id="repair-channel" type="button">修复当前通道</button>
+            <button class="action primary" id="repair-all" type="button">修复全部通道</button>
+          </div>
+          <button class="action" id="reset-repairs" type="button">还原修复前快照</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>导出</h2></div>
+        <div class="control-group">
+          <div class="btn-row">
+            <button class="action" id="exp-none" type="button">EXR · NONE</button>
+            <button class="action" id="exp-rle" type="button">EXR · RLE</button>
+          </div>
+          <button class="action" id="exp-zips" type="button">EXR · ZIPS（重编码不缩减时回退原始块）</button>
+          <button class="action" id="exp-json" type="button">审计 JSON</button>
+          <p class="dim" style="margin:0;font-size:11.5px">若浏览器拦截自动下载，JSON 会在下方面板生成，可手动复制。</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+window.EXR_SAMPLE_RLE = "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";
+window.EXR_SAMPLE_ZIP = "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";
+
+</script>
+<script>
+/*!
+ * exr-core.js — Hand-written OpenEXR 2.0 single-part scanline subset.
+ * No EXR libraries: only a host zlib (browser CompressionStream / Node zlib),
+ * injected via setZlib so this file stays identical in browser and Node tests.
+ *
+ * Supported subset (see samples spec.md):
+ *  - magic 0x01312F76, version low byte 2; tiled/deep/multipart rejected
+ *  - NONE(0) / RLE(1) / ZIPS(2, 1 line/chunk) / ZIP(3, 16 lines/chunk)
+ *  - UINT/HALF/FLOAT channels, ASCII-sorted chlist, x/ySampling 1|2
+ *  - closed-interval box2i windows incl. negative coordinates
+ *  - uncompressed raw-block fallback when packed_size == raw_size
+ *  - OpenEXR predictor + odd/even half-interleave, signed-byte RLE
+ *  - corrupt chunk isolation: bad blocks marked, good blocks still decoded
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.EXRCore = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const MAGIC = 0x01312f76;
+  const VERSION = 2; // scanline, single part, increasing Y
+  const COMP = { NONE: 0, RLE: 1, ZIPS: 2, ZIP: 3 };
+  const COMP_NAME = ["NONE", "RLE", "ZIPS", "ZIP"];
+  const LINES_PER_CHUNK = [1, 1, 1, 16];
+  const PIXEL_TYPE = { UINT: 0, HALF: 1, FLOAT: 2 };
+  const PIXEL_BYTES = [4, 2, 4];
+  const PIXEL_TYPE_NAME = ["UINT", "HALF", "FLOAT"];
+  const MAX_CHANNELS = 16;
+  const MAX_DIM = 1024;
+
+  class EXRError extends Error {
+    constructor(message, code) {
+      super(message);
+      this.name = "EXRError";
+      this.code = code || "exr-error";
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* zlib injection: { deflate(bytes)->Promise<Uint8Array>,             */
+  /*                  inflate(bytes)->Promise<Uint8Array> }             */
+  /* ------------------------------------------------------------------ */
+  let _zlib = null;
+  function setZlib(z) { _zlib = z; }
+
+  /* ------------------------------------------------------------------ */
+  /* little-endian readers/writers over a backing buffer                */
+  /* ------------------------------------------------------------------ */
+  class Reader {
+    constructor(bytes, pos = 0) {
+      this.b = bytes;
+      this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      this.p = pos;
+    }
+    u8() { return this.dv.getUint8(this.p++); }
+    i32() { const v = this.dv.getInt32(this.p, true); this.p += 4; return v; }
+    u32() { const v = this.dv.getUint32(this.p, true); this.p += 4; return v; }
+    u64() {
+      const lo = this.dv.getUint32(this.p, true);
+      const hi = this.dv.getUint32(this.p + 4, true);
+      this.p += 8;
+      return hi * 0x100000000 + lo;
+    }
+    bytes(n) { const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
+    cstr() {
+      const start = this.p;
+      while (this.dv.getUint8(this.p) !== 0) this.p++;
+      const s = utf8Decode(this.b.subarray(start, this.p));
+      this.p++;
+      return s;
+    }
+    get eof() { return this.p >= this.b.length; }
+  }
+
+  function utf8Decode(u8) {
+    try { return new TextDecoder("utf-8").decode(u8); }
+    catch (_) {
+      let s = "";
+      for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      return s;
+    }
+  }
+
+  function utf8Encode(s) { return new TextEncoder().encode(s); }
+
+  class Writer {
+    constructor() { this.chunks = []; this.length = 0; }
+    u8(v) { const b = new Uint8Array(1); new DataView(b.buffer).setUint8(0, v); this.push(b); }
+    i32(v) { const b = new Uint8Array(4); new DataView(b.buffer).setInt32(0, v, true); this.push(b); }
+    u32(v) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v >>> 0, true); this.push(b); }
+    u64(v) {
+      const b = new Uint8Array(8);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(0, v % 0x100000000, true);
+      dv.setUint32(4, Math.floor(v / 0x100000000), true);
+      this.push(b);
+    }
+    f32(v) { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, v, true); this.push(b); }
+    push(b) { this.chunks.push(b); this.length += b.length; }
+    cstr(s) { this.push(utf8Encode(s)); this.u8(0); }
+    finish() {
+      const out = new Uint8Array(this.length);
+      let o = 0;
+      for (const c of this.chunks) { out.set(c, o); o += c.length; }
+      return out;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* IEEE 754 half precision, bit-level hand implementation             */
+  /* ------------------------------------------------------------------ */
+  // half bits -> JS number (NaN/Inf preserved)
+  function halfToFloatBits(h) {
+    const sign = (h >>> 15) & 1;
+    const exp = (h >>> 10) & 0x1f;
+    const mant = h & 0x3ff;
+    if (exp === 0) {
+      if (mant === 0) return sign << 31; // ±0.0
+      // subnormal: (mant/1024) * 2^-14, build via float arithmetic then read bits
+      const f = (sign ? -1 : 1) * (mant / 1024) * Math.pow(2, -14);
+      return f32BitsOf(f);
+    }
+    if (exp < 31) {
+      const newExp = exp - 15 + 127;
+      return (sign << 31) | (newExp << 23) | (mant << 13);
+    }
+    // exp 31: Inf / NaN — preserve payload through the float NaN space
+    return (sign << 31) | 0x7f800000 | (mant << 13);
+  }
+
+  function halfToFloat(h) {
+    const b = halfToFloatBits(h);
+    const ab = new ArrayBuffer(4);
+    new DataView(ab).setUint32(0, b >>> 0, false);
+    return new DataView(ab).getFloat32(0, false);
+  }
+
+  function f32BitsOf(f) {
+    const ab = new ArrayBuffer(4);
+    new DataView(ab).setFloat32(0, f, false);
+    return new DataView(ab).getUint32(0, false);
+  }
+
+  function bitsToF32(bits) {
+    const ab = new ArrayBuffer(4);
+    new DataView(ab).setUint32(0, bits >>> 0, false);
+    return new DataView(ab).getFloat32(0, false);
+  }
+
+  // IEEE 754 round-to-nearest-even, integer-based (no float rounding error)
+  function f32ToHalfBits(f) {
+    const bits = f32BitsOf(f);
+    const sign = (bits >>> 31) & 1;
+    const exp = (bits >>> 23) & 0xff;
+    const mant = bits & 0x7fffff;
+    // NaN / Inf
+    if (exp === 0xff) {
+      if (mant === 0) return (sign << 15) | 0x7c00;
+      // NaN: keep quiet bit, truncate payload
+      return (sign << 15) | 0x7c00 | 0x200 | (mant >>> 13);
+    }
+    // ±0
+    if (exp === 0 && mant === 0) return sign << 15;
+    // 24-bit significand with implicit 1 (zero for subnormal input)
+    const fullMant = mant | (exp === 0 ? 0 : 0x800000);
+    const unbiased = exp === 0 ? -126 : exp - 127;
+
+    if (unbiased >= 15) {
+      // exponent out of half range -> ±Inf
+      if (unbiased > 15) return (sign << 15) | 0x7c00;
+      // unbiased == 15: normal, possible rounding into Inf handled below
+      const shift = 13;
+      const rem = fullMant & ((1 << shift) - 1);
+      let rounded = fullMant >>> shift;
+      const tie = 1 << (shift - 1);
+      if (rem > tie || (rem === tie && (rounded & 1))) rounded++;
+      if (rounded >= 0x800) return (sign << 15) | 0x7c00;
+      return (sign << 15) | (30 << 10) | (rounded & 0x3ff);
+    }
+    if (unbiased >= -14) {
+      // normal half: hExp 1..30, RNE over the 13 dropped mantissa bits
+      const hExp = unbiased + 15;
+      const shift = 13;
+      const rem = fullMant & ((1 << shift) - 1);
+      let rounded = fullMant >>> shift;
+      const tie = 1 << (shift - 1);
+      if (rem > tie || (rem === tie && (rounded & 1))) rounded++;
+      if (rounded >= 0x800) {
+        // significand overflow bumps the exponent
+        if (hExp === 30) return (sign << 15) | 0x7c00;
+        return (sign << 15) | ((hExp + 1) << 10);
+      }
+      return (sign << 15) | (hExp << 10) | (rounded & 0x3ff);
+    }
+    // unbiased <= -15: half subnormal (or zero).
+    // subnormal significand = fullMant * 2^unbiased measured in units of 2^-24
+    const shift = -unbiased - 1; // -15 -> 14 ... -25 -> 24
+    if (shift >= 25) return sign << 15; // smaller than half the min subnormal
+    const rem = fullMant & ((1 << shift) - 1);
+    let m = fullMant >>> shift;
+    const tie = 1 << (shift - 1);
+    if (rem > tie || (rem === tie && (m & 1))) m++;
+    if (m >= 1024) return (sign << 15) | 0x0400; // promoted to smallest normal
+    return (sign << 15) | m;
+  }
+
+  function classifyHalf(h) {
+    const exp = (h >>> 10) & 0x1f;
+    const mant = h & 0x3ff;
+    if (exp === 0) return mant === 0 ? "zero" : "subnormal";
+    if (exp === 31) return mant === 0 ? "inf" : "nan";
+    return "normal";
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* RLE (OpenEXR signed-byte run length)                               */
+  /* ------------------------------------------------------------------ */
+  function rleDecode(payload, expectedSize) {
+    const out = new Uint8Array(expectedSize);
+    let q = 0, o = 0;
+    while (q < payload.length) {
+      const n = payload[q] < 128 ? payload[q] : payload[q] - 256; // int8
+      q++;
+      if (n < 0) {
+        const cnt = -n;
+        if (q + cnt > payload.length || o + cnt > expectedSize)
+          throw new EXRError("RLE run overruns input", "rle-overrun");
+        out.set(payload.subarray(q, q + cnt), o);
+        q += cnt; o += cnt;
+      } else {
+        const cnt = n + 1;
+        if (q >= payload.length || o + cnt > expectedSize)
+          throw new EXRError("RLE repeat overruns input", "rle-overrun");
+        const v = payload[q++];
+        out.fill(v, o, o + cnt);
+        o += cnt;
+      }
+    }
+    if (o !== expectedSize) throw new EXRError(`RLE decoded ${o} != ${expectedSize}`, "rle-size");
+    return out;
+  }
+
+  // Simple, spec-valid RLE encoder (literal runs + repeated-byte runs)
+  function rleEncode(raw) {
+    const out = new Writer();
+    let i = 0;
+    const N = raw.length;
+    while (i < N) {
+      // repeated run?
+      let run = 1;
+      while (i + run < N && raw[i + run] === raw[i] && run < 127) run++;
+      if (run >= 3) {
+        out.u8(run - 1); // n >= 0 => repeat n+1
+        out.u8(raw[i]);
+        i += run;
+        continue;
+      }
+      // literal run up to next good repeat or 127 bytes
+      let start = i;
+      while (i < N) {
+        let r2 = 1;
+        while (i + r2 < N && raw[i + r2] === raw[i] && r2 < 127) r2++;
+        if (r2 >= 3 || i - start >= 127) break;
+        i++;
+      }
+      const lit = raw.subarray(start, i);
+      out.u8(256 - lit.length); // negative int8 => copy -n bytes
+      out.push(lit);
+    }
+    return out.finish();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* OpenEXR predictor + odd/even half-interleave                       */
+  /* ------------------------------------------------------------------ */
+  function predictorDecode(tmp) {
+    for (let i = 1; i < tmp.length; i++)
+      tmp[i] = (tmp[i - 1] + tmp[i] - 128 + 256) & 0xff;
+  }
+
+  function predictorEncode(tmp) {
+    for (let i = tmp.length - 1; i >= 1; i--)
+      tmp[i] = (tmp[i] - tmp[i - 1] + 128 + 256) & 0xff;
+  }
+
+  function interleaveDecode(tmp) {
+    const N = tmp.length;
+    const half = (N + 1) >> 1;
+    const raw = new Uint8Array(N);
+    for (let k = 0; 2 * k < N; k++) {
+      raw[2 * k] = tmp[k];
+      if (2 * k + 1 < N) raw[2 * k + 1] = tmp[half + k];
+    }
+    return raw;
+  }
+
+  function interleaveEncode(raw) {
+    const N = raw.length;
+    const half = (N + 1) >> 1;
+    const tmp = new Uint8Array(N);
+    let k = 0;
+    for (; 2 * k < N; k++) {
+      tmp[k] = raw[2 * k];
+      if (2 * k + 1 < N) tmp[half + k] = raw[2 * k + 1];
+    }
+    return tmp;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Header parse / serialize                                           */
+  /* ------------------------------------------------------------------ */
+  function parseHeader(bytes) {
+    const r = new Reader(bytes);
+    const magic = r.u32();
+    if (magic !== MAGIC)
+      throw new EXRError(`bad magic 0x${magic.toString(16).padStart(8, "0")}, not an OpenEXR file`, "bad-magic");
+    const versionField = r.u32();
+    if ((versionField & 0xff) !== VERSION)
+      throw new EXRError(`unsupported EXR version ${versionField & 0xff} (only 2)`, "bad-version");
+    // spec: tiled=bit 9, deep=bit 11, multipart=bit 12 of the full 32-bit field
+    if (versionField & (1 << 9)) throw new EXRError("tiled scanline flag (bit 9) is not supported", "tiled");
+    if (versionField & (1 << 11)) throw new EXRError("deep data flag (bit 11) is not supported", "deep");
+    if (versionField & (1 << 12)) throw new EXRError("multipart flag (bit 12) is not supported", "multipart");
+
+    const attrs = new Map();
+    while (true) {
+      const name = r.cstr();
+      if (name === "") break;
+      const type = r.cstr();
+      const size = r.u32();
+      if (r.p + size > bytes.length)
+        throw new EXRError(`attribute ${name} payload overruns file`, "attr-overrun");
+      const payload = bytes.slice(r.p, r.p + size);
+      r.p += size;
+      attrs.set(name, { name, type, size, payload });
+    }
+
+    for (const req of ["channels", "compression", "dataWindow", "displayWindow", "lineOrder"])
+      if (!attrs.has(req)) throw new EXRError(`missing required attribute ${req}`, "missing-attr");
+
+    const channels = parseChlist(attrs.get("channels").payload);
+    if (channels.length > MAX_CHANNELS)
+      throw new EXRError(`too many channels: ${channels.length} > ${MAX_CHANNELS}`, "too-many-channels");
+    for (let i = 1; i < channels.length; i++) {
+      if (channels[i - 1].name >= channels[i].name)
+        throw new EXRError(`channel list not strictly ASCII-sorted at ${channels[i].name}`, "channel-order");
+    }
+    const compression = attrs.get("compression").payload[0];
+    if (compression > 3)
+      throw new EXRError(`unsupported compression code ${compression}`, "bad-compression");
+    const dw = parseBox2i(attrs.get("dataWindow").payload);
+    const dispw = parseBox2i(attrs.get("displayWindow").payload);
+    const lineOrder = attrs.get("lineOrder").payload[0];
+    if (lineOrder !== 0)
+      throw new EXRError(`only INCREASING_Y lineOrder supported (got ${lineOrder})`, "line-order");
+
+    const width = dw.xMax - dw.xMin + 1;
+    const height = dw.yMax - dw.yMin + 1;
+    if (width < 1 || height < 1 || width > MAX_DIM || height > MAX_DIM)
+      throw new EXRError(`dataWindow dimensions ${width}x${height} outside 1..${MAX_DIM}`, "bad-dimensions");
+
+    return {
+      headerEnd: r.p,
+      versionField,
+      attrs,
+      channels,
+      compression,
+      dataWindow: dw,
+      displayWindow: dispw,
+      lineOrder,
+      width,
+      height,
+    };
+  }
+
+  function parseChlist(payload) {
+    const r = new Reader(payload);
+    const out = [];
+    while (!r.eof && r.u8peek() !== 0) {
+      const name = r.cstr();
+      const pixelType = r.i32();
+      const pLinear = r.u8();
+      r.p += 3; // reserved
+      const xSampling = r.i32();
+      const ySampling = r.i32();
+      if (pixelType < 0 || pixelType > 2)
+        throw new EXRError(`channel ${name} bad pixel type ${pixelType}`, "bad-pixel-type");
+      if (xSampling !== 1 && xSampling !== 2)
+        throw new EXRError(`channel ${name} xSampling must be 1 or 2`, "bad-sampling");
+      if (ySampling !== 1 && ySampling !== 2)
+        throw new EXRError(`channel ${name} ySampling must be 1 or 2`, "bad-sampling");
+      out.push({ name, pixelType, pLinear, xSampling, ySampling });
+    }
+    return out;
+  }
+
+  // Reader needs a peek helper; attach lazily
+  Reader.prototype.u8peek = function () { return this.dv.getUint8(this.p); };
+
+  function parseBox2i(payload) {
+    const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    return {
+      xMin: dv.getInt32(0, true),
+      yMin: dv.getInt32(4, true),
+      xMax: dv.getInt32(8, true),
+      yMax: dv.getInt32(12, true),
+    };
+  }
+
+  function box2iBytes(b) {
+    const w = new Writer();
+    w.i32(b.xMin); w.i32(b.yMin); w.i32(b.xMax); w.i32(b.yMax);
+    return w.finish();
+  }
+
+  function chlistBytes(channels) {
+    const w = new Writer();
+    for (const c of channels) {
+      w.cstr(c.name);
+      w.i32(c.pixelType);
+      w.u8(c.pLinear);
+      w.push(new Uint8Array(3));
+      w.i32(c.xSampling);
+      w.i32(c.ySampling);
+    }
+    w.u8(0);
+    return w.finish();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* layout: which samples a (chunk, line, channel) owns, raw sizes     */
+  /* ------------------------------------------------------------------ */
+  function samplesX(channel, win) {
+    const out = [];
+    for (let x = win.xMin; x <= win.xMax; x++)
+      if (x % channel.xSampling === 0) out.push(x);
+    return out;
+  }
+
+  function channelPresentAtY(ch, y) { return y % ch.ySampling === 0; }
+
+  function chunkLayout(header) {
+    const { channels, dataWindow: win, height, compression } = header;
+    const lpc = LINES_PER_CHUNK[compression];
+    const numChunks = Math.ceil(height / lpc);
+    const chunks = [];
+    for (let c = 0; c < numChunks; c++) {
+      const y0 = win.yMin + c * lpc;
+      const nLines = Math.min(lpc, win.yMax - y0 + 1);
+      const y1 = y0 + nLines - 1;
+      let rawSize = 0;
+      const lineSpans = [];
+      for (let li = 0; li < nLines; li++) {
+        const y = y0 + li;
+        let lineStart = rawSize;
+        for (const ch of channels) {
+          if (!channelPresentAtY(ch, y)) continue;
+          const nx = samplesX(ch, win).length;
+          rawSize += nx * PIXEL_BYTES[ch.pixelType];
+        }
+        lineSpans.push({ y, start: lineStart });
+      }
+      chunks.push({ index: c, y0, y1, nLines, rawSize, lineSpans });
+    }
+    return { linesPerChunk: lpc, numChunks, chunks };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* full parse: header + offset table + every chunk (fault tolerant)   */
+  /* ------------------------------------------------------------------ */
+  async function parseEXR(bytes) {
+    const header = parseHeader(bytes);
+    const layout = chunkLayout(header);
+    const tableStart = header.headerEnd;
+    const tableEnd = tableStart + 8 * layout.numChunks;
+    if (tableEnd > bytes.length)
+      throw new EXRError("offset table overruns file", "table-overrun");
+    const tr = new Reader(bytes, tableStart);
+    const offsets = [];
+    for (let i = 0; i < layout.numChunks; i++) offsets.push(tr.u64());
+
+    // per-channel byte stores, sized to full window; null where sampling skips
+    const stores = new Map();
+    for (const ch of header.channels) {
+      const nx = samplesX(ch, header.dataWindow).length;
+      const ny = Math.ceil(header.height / ch.ySampling);
+      const store = new Uint8Array(nx * PIXEL_BYTES[ch.pixelType] * ny);
+      stores.set(ch.name, store);
+    }
+
+    const corrupt = [];
+    const chunkModes = [];
+    // original chunk bytes, kept so untouched chunks can be written back bit-identically
+    const originalChunks = new Array(layout.numChunks).fill(null);
+
+    for (const ck of layout.chunks) {
+      const off = offsets[ck.index];
+      let reason = null;
+      if (off === 0 || off + 8 > bytes.length) reason = "chunk offset out of bounds";
+      let cy = 0, packed = 0;
+      if (!reason) {
+        const cr = new Reader(bytes, off);
+        cy = cr.i32();
+        packed = cr.i32();
+        if (cy !== ck.y0) reason = `chunk_y ${cy} != expected ${ck.y0}`;
+        else if (packed < 0 || off + 8 + packed > bytes.length)
+          reason = "packed_size out of bounds";
+      }
+      if (reason) {
+        corrupt.push({ chunk: ck.index, y0: ck.y0, y1: ck.y1, reason });
+        chunkModes.push("corrupt");
+        continue;
+      }
+      const payload = bytes.subarray(off + 8, off + 8 + packed);
+      originalChunks[ck.index] = { y: cy, packedSize: packed, payload: payload.slice() };
+      let raw;
+      try {
+        if (packed === ck.rawSize) {
+          raw = payload.slice(); // uncompressed raw-block fallback
+          chunkModes.push("raw-fallback");
+        } else if (packed > ck.rawSize) {
+          throw new EXRError(`packed_size ${packed} > raw_size ${ck.rawSize}`, "packed-too-big");
+        } else if (header.compression === COMP.NONE) {
+          throw new EXRError("NONE compression block smaller than raw_size", "none-shrunk");
+        } else if (header.compression === COMP.RLE) {
+          const tmp = rleDecode(payload, ck.rawSize);
+          predictorDecode(tmp);
+          raw = interleaveDecode(tmp);
+          chunkModes.push("RLE");
+        } else {
+          if (!_zlib) throw new EXRError("zlib backend not configured", "no-zlib");
+          const tmp = new Uint8Array(await _zlib.inflate(payload));
+          if (tmp.length !== ck.rawSize)
+            throw new EXRError(`inflate length ${tmp.length} != raw_size ${ck.rawSize}`, "inflate-size");
+          predictorDecode(tmp);
+          raw = interleaveDecode(tmp);
+          chunkModes.push(COMP_NAME[header.compression]);
+        }
+      } catch (e) {
+        corrupt.push({ chunk: ck.index, y0: ck.y0, y1: ck.y1, reason: e.message || String(e) });
+        chunkModes.push("corrupt");
+        continue;
+      }
+      unpackChunk(raw, ck, header, stores);
+    }
+
+    const image = {
+      bytes,
+      header,
+      layout,
+      offsets,
+      stores,
+      corrupt,
+      chunkModes,
+      originalChunks,
+      dirtyChunks: new Set(),
+      // snapshot kept for repair: filled lazily on first repair call
+      repairSnapshot: null,
+    };
+    image.audit = auditImage(image);
+    return image;
+  }
+
+  function unpackChunk(raw, ck, header, stores) {
+    const { channels, dataWindow: win } = header;
+    let rp = 0;
+    for (let li = 0; li < ck.nLines; li++) {
+      const y = ck.y0 + li;
+      for (const ch of channels) {
+        if (!channelPresentAtY(ch, y)) continue;
+        const xs = samplesX(ch, win);
+        const bps = PIXEL_BYTES[ch.pixelType];
+        const store = stores.get(ch.name);
+        const row = sampleRowIndex(ch, y, win);
+        const dstOff = row * xs.length * bps;
+        store.set(raw.subarray(rp, rp + xs.length * bps), dstOff);
+        rp += xs.length * bps;
+      }
+    }
+    if (rp !== ck.rawSize)
+      throw new EXRError(`unpack consumed ${rp} != raw_size ${ck.rawSize}`, "unpack-size");
+  }
+
+  // row index inside a channel store (ySampling may be 2; negative y uses modulo)
+  function sampleRowIndex(ch, y, win) {
+    // first present row >= win.yMin
+    let first = win.yMin;
+    if (first % ch.ySampling !== 0) first += (ch.ySampling - (first % ch.ySampling));
+    return (y - first) / ch.ySampling;
+  }
+
+  function sampleColIndex(ch, x, win) {
+    let first = win.xMin;
+    if (first % ch.xSampling !== 0) first += (ch.xSampling - (first % ch.xSampling));
+    return (x - first) / ch.xSampling;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* accessors                                                          */
+  /* ------------------------------------------------------------------ */
+  function getSampleRaw(image, channelName, x, y) {
+    const ch = image.header.channels.find(c => c.name === channelName);
+    if (!ch || !channelPresentAtY(ch, y) || x % ch.xSampling !== 0) return null;
+    const win = image.header.dataWindow;
+    if (x < win.xMin || x > win.xMax || y < win.yMin || y > win.yMax) return null;
+    const xs = samplesX(ch, win);
+    const col = sampleColIndex(ch, x, win);
+    const row = sampleRowIndex(ch, y, win);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const off = (row * xs.length + col) * bps;
+    const store = image.stores.get(channelName);
+    const dv = new DataView(store.buffer, store.byteOffset, store.byteLength);
+    if (ch.pixelType === PIXEL_TYPE.HALF) return { kind: "half", bits: dv.getUint16(off, true), value: halfToFloat(dv.getUint16(off, true)) };
+    if (ch.pixelType === PIXEL_TYPE.FLOAT) return { kind: "float", bits: dv.getUint32(off, true), value: dv.getFloat32(off, true) };
+    return { kind: "uint", bits: dv.getUint32(off, true), value: dv.getUint32(off, true) };
+  }
+
+  function setSampleNumber(image, channelName, x, y, value) {
+    const ch = image.header.channels.find(c => c.name === channelName);
+    const win = image.header.dataWindow;
+    const xs = samplesX(ch, win);
+    const col = sampleColIndex(ch, x, win);
+    const row = sampleRowIndex(ch, y, win);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const off = (row * xs.length + col) * bps;
+    const store = image.stores.get(channelName);
+    const dv = new DataView(store.buffer, store.byteOffset, store.byteLength);
+    if (ch.pixelType === PIXEL_TYPE.HALF) dv.setUint16(off, f32ToHalfBits(value), true);
+    else if (ch.pixelType === PIXEL_TYPE.FLOAT) dv.setFloat32(off, value, true);
+    else dv.setUint32(off, Math.max(0, Math.min(0xffffffff, Math.round(value))), true);
+    markDirty(image, y);
+  }
+
+  function markDirty(image, y) {
+    const lpc = LINES_PER_CHUNK[image.header.compression];
+    const c = Math.floor((y - image.header.dataWindow.yMin) / lpc);
+    image.dirtyChunks.add(c);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* audit: subnormal / NaN / Inf counts and coordinates                */
+  /* ------------------------------------------------------------------ */
+  // compare two finite half bit patterns without float conversion
+  function halfLess(a, b) {
+    const sa = a >>> 15, sb = b >>> 15;
+    if (sa !== sb) return sa === 1; // negative < positive
+    const magA = a & 0x7fff, magB = b & 0x7fff;
+    return sa === 0 ? magA < magB : magA > magB;
+  }
+
+  // reusable single-float scratch so half->float allocates nothing
+  const _scratch = new ArrayBuffer(4);
+  const _scratchDV = new DataView(_scratch);
+  function halfToFloatFast(h) {
+    _scratchDV.setUint32(0, halfToFloatBits(h), false);
+    return _scratchDV.getFloat32(0, false);
+  }
+
+  function auditImage(image) {
+    const { channels, dataWindow: win } = image.header;
+    const result = {
+      width: image.header.width,
+      height: image.header.height,
+      dataWindow: { ...win },
+      displayWindow: { ...image.header.displayWindow },
+      compression: COMP_NAME[image.header.compression],
+      channels: [],
+      corruptChunks: image.corrupt.map(c => ({ ...c })),
+      totals: { halfSamples: 0, subnormal: 0, nan: 0, inf: 0, nonFinite: 0 },
+    };
+    for (const ch of channels) {
+      const xs = samplesX(ch, win);
+      const nx = xs.length;
+      const bps = PIXEL_BYTES[ch.pixelType];
+      const store = image.stores.get(ch.name);
+      const rows = store.length / (nx * bps);
+      const dv = new DataView(store.buffer, store.byteOffset, store.byteLength);
+      const info = {
+        name: ch.name,
+        pixelType: PIXEL_TYPE_NAME[ch.pixelType],
+        xSampling: ch.xSampling,
+        ySampling: ch.ySampling,
+        sampleCount: nx * rows,
+        subnormalCount: 0, nanCount: 0, infCount: 0,
+        nanCoords: [], infCoords: [], min: null, max: null,
+      };
+      const firstY = win.yMin + (((ch.ySampling - (win.yMin % ch.ySampling)) % ch.ySampling) + ch.ySampling) % ch.ySampling;
+      if (ch.pixelType === PIXEL_TYPE.HALF) {
+        let minBits = 0, maxBits = 0, haveMin = false;
+        let off = 0;
+        for (let r = 0; r < rows; r++) {
+          const y = firstY + r * ch.ySampling;
+          for (let c = 0; c < nx; c++, off += 2) {
+            const h = dv.getUint16(off, true);
+            result.totals.halfSamples++;
+            const exp = (h >>> 10) & 0x1f;
+            const mant = h & 0x3ff;
+            if (exp === 0) {
+              if (mant !== 0) { info.subnormalCount++; result.totals.subnormal++; }
+            } else if (exp === 31) {
+              const x = xs[c];
+              if (mant === 0) {
+                pushCoord(info.infCoords, x, y, h); info.infCount++; result.totals.inf++;
+              } else {
+                pushCoord(info.nanCoords, x, y, h); info.nanCount++; result.totals.nan++;
+              }
+              continue;
+            }
+            if (!haveMin) { minBits = maxBits = h; haveMin = true; }
+            else {
+              if (halfLess(h, minBits)) minBits = h;
+              if (halfLess(maxBits, h)) maxBits = h;
+            }
+          }
+        }
+        if (haveMin) { info.min = halfToFloatFast(minBits); info.max = halfToFloatFast(maxBits); }
+      } else if (ch.pixelType === PIXEL_TYPE.FLOAT) {
+        let minV = 0, maxV = 0, have = false;
+        let off = 0;
+        for (let r = 0; r < rows; r++) {
+          const y = firstY + r * ch.ySampling;
+          for (let c = 0; c < nx; c++, off += 4) {
+            const v = dv.getFloat32(off, true);
+            if (Number.isNaN(v)) {
+              pushCoord(info.nanCoords, xs[c], y, dv.getUint32(off, true));
+              info.nanCount++; result.totals.nan++;
+            } else if (!Number.isFinite(v)) {
+              pushCoord(info.infCoords, xs[c], y, dv.getUint32(off, true));
+              info.infCount++; result.totals.inf++;
+            } else {
+              if (!have) { minV = maxV = v; have = true; }
+              else { if (v < minV) minV = v; if (v > maxV) maxV = v; }
+            }
+          }
+        }
+        if (have) { info.min = minV; info.max = maxV; }
+      } else {
+        let minV = 0, maxV = 0;
+        const total = rows * nx;
+        for (let i = 0; i < total; i++) {
+          const v = dv.getUint32(i * 4, true);
+          if (i === 0 || v < minV) minV = v;
+          if (i === 0 || v > maxV) maxV = v;
+        }
+        info.min = minV; info.max = maxV;
+      }
+      result.channels.push(info);
+    }
+    result.totals.nonFinite = result.totals.nan + result.totals.inf;
+    return result;
+  }
+
+  function pushCoord(list, x, y, bits) {
+    if (list.length < 5000) list.push({ x, y, bits: "0x" + (bits >>> 0).toString(16).padStart(charsFor(bits), "0") });
+  }
+  function charsFor(bits) { return bits > 0xffff ? 8 : 4; }
+  function updateMinMax(info, v) {
+    if (typeof v !== "number" || Number.isNaN(v) || !Number.isFinite(v)) return;
+    if (info.min === null || v < info.min) info.min = v;
+    if (info.max === null || v > info.max) info.max = v;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* repair: 4-neighbour mean from the ORIGINAL snapshot, finite only   */
+  /* ------------------------------------------------------------------ */
+  function takeSnapshot(image) {
+    const snap = new Map();
+    for (const [name, store] of image.stores) snap.set(name, store.slice());
+    image.repairSnapshot = snap;
+  }
+
+  function isFiniteSample(image, channelName, x, y) {
+    const s = getSampleRaw(image, channelName, x, y);
+    if (!s) return false;
+    return Number.isFinite(s.value);
+  }
+
+  function repairChannel(image, channelName) {
+    if (!image.repairSnapshot) takeSnapshot(image);
+    const ch = image.header.channels.find(c => c.name === channelName);
+    if (!ch) throw new EXRError(`no such channel ${channelName}`, "no-channel");
+    const win = image.header.dataWindow;
+    const xs = samplesX(ch, win);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const rows = image.stores.get(channelName).length / (xs.length * bps);
+    const firstY = win.yMin + ((ch.ySampling - (win.yMin % ch.ySampling)) % ch.ySampling);
+
+    // work against the snapshot values, write into live stores
+    const snapStore = image.repairSnapshot.get(channelName);
+    const liveStore = image.stores.get(channelName);
+    const snapDV = new DataView(snapStore.buffer, snapStore.byteOffset, snapStore.byteLength);
+    const readAt = (r, c) => {
+      const off = (r * xs.length + c) * bps;
+      if (ch.pixelType === PIXEL_TYPE.HALF) return halfToFloat(snapDV.getUint16(off, true));
+      if (ch.pixelType === PIXEL_TYPE.FLOAT) return snapDV.getFloat32(off, true);
+      return snapDV.getUint32(off, true);
+    };
+    const repairs = [];
+    for (let r = 0; r < rows; r++) {
+      const y = firstY + r * ch.ySampling;
+      for (let c = 0; c < xs.length; c++) {
+        const x = xs[c];
+        const cur = getSampleRaw(image, channelName, x, y);
+        if (!cur || Number.isFinite(cur.value)) continue;
+        // four neighbours on the snapshot at matching sampling lattice
+        const neigh = [];
+        const cand = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]];
+        for (const [nr, nc] of cand) {
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= xs.length) continue;
+          const v = readAt(nr, nc);
+          if (Number.isFinite(v)) neigh.push(v);
+        }
+        const replacement = neigh.length ? neigh.reduce((a, b) => a + b, 0) / neigh.length : 0.0;
+        setSampleNumber(image, channelName, x, y, replacement);
+        repairs.push({
+          x, y,
+          kind: Number.isNaN(cur.value) ? "NaN" : (cur.value > 0 ? "+Inf" : "-Inf"),
+          replacement,
+          neighborCount: neigh.length,
+        });
+      }
+    }
+    image.audit = auditImage(image);
+    return repairs;
+  }
+
+  function repairAll(image) {
+    const out = {};
+    for (const ch of image.header.channels) {
+      const r = repairChannel(image, ch.name);
+      if (r.length) out[ch.name] = r;
+    }
+    return out;
+  }
+
+  function resetRepairs(image) {
+    if (!image.repairSnapshot) return 0;
+    let n = 0;
+    for (const [name, snap] of image.repairSnapshot) {
+      image.stores.get(name).set(snap);
+      n += snap.length;
+    }
+    image.dirtyChunks.clear();
+    image.audit = auditImage(image);
+    return n;
+  }
+
+  const SAMPLE_CLASS = { ZERO: 0, SUBNORMAL: 1, NORMAL: 2, INF: 3, NAN: 4 };
+
+  // lattice geometry the renderer needs to map samples to window pixels
+  function channelLattice(image, name) {
+    const ch = image.header.channels.find(c => c.name === name);
+    const win = image.header.dataWindow;
+    const xs = samplesX(ch, win);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const rows = image.stores.get(name).length / (xs.length * bps);
+    const firstY = win.yMin + (((ch.ySampling - (win.yMin % ch.ySampling)) % ch.ySampling) + ch.ySampling) % ch.ySampling;
+    return {
+      name, pixelType: ch.pixelType,
+      xSampling: ch.xSampling, ySampling: ch.ySampling,
+      firstX: xs[0], firstY, nx: xs.length, rows, xs,
+    };
+  }
+
+  // all samples of a channel as JS floats (NaN/Inf preserved), row-major on the lattice
+  function readChannelFloats(image, name) {
+    const ch = image.header.channels.find(c => c.name === name);
+    const store = image.stores.get(name);
+    const dv = new DataView(store.buffer, store.byteOffset, store.byteLength);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const n = store.length / bps;
+    const out = new Float32Array(n);
+    if (ch.pixelType === PIXEL_TYPE.HALF) {
+      for (let i = 0; i < n; i++) out[i] = halfToFloatFast(dv.getUint16(i * 2, true));
+    } else if (ch.pixelType === PIXEL_TYPE.FLOAT) {
+      for (let i = 0; i < n; i++) out[i] = dv.getFloat32(i * 4, true);
+    } else {
+      for (let i = 0; i < n; i++) out[i] = dv.getUint32(i * 4, true);
+    }
+    return out;
+  }
+
+  // per-sample classification codes (see SAMPLE_CLASS)
+  function classifyStore(image, name) {
+    const ch = image.header.channels.find(c => c.name === name);
+    const store = image.stores.get(name);
+    const dv = new DataView(store.buffer, store.byteOffset, store.byteLength);
+    const bps = PIXEL_BYTES[ch.pixelType];
+    const n = store.length / bps;
+    const out = new Uint8Array(n);
+    if (ch.pixelType === PIXEL_TYPE.HALF) {
+      for (let i = 0; i < n; i++) {
+        const h = dv.getUint16(i * 2, true);
+        const exp = (h >>> 10) & 0x1f, mant = h & 0x3ff;
+        out[i] = exp === 0 ? (mant === 0 ? SAMPLE_CLASS.ZERO : SAMPLE_CLASS.SUBNORMAL)
+          : exp === 31 ? (mant === 0 ? SAMPLE_CLASS.INF : SAMPLE_CLASS.NAN)
+          : SAMPLE_CLASS.NORMAL;
+      }
+    } else if (ch.pixelType === PIXEL_TYPE.FLOAT) {
+      for (let i = 0; i < n; i++) {
+        const v = dv.getFloat32(i * 4, true);
+        if (Number.isNaN(v)) out[i] = SAMPLE_CLASS.NAN;
+        else if (!Number.isFinite(v)) out[i] = SAMPLE_CLASS.INF;
+        else if (v === 0) out[i] = SAMPLE_CLASS.ZERO;
+        else {
+          const bits = dv.getUint32(i * 4, true);
+          out[i] = ((bits >>> 23) & 0xff) === 0 ? SAMPLE_CLASS.SUBNORMAL : SAMPLE_CLASS.NORMAL;
+        }
+      }
+    } else {
+      for (let i = 0; i < n; i++) out[i] = dv.getUint32(i * 4, true) === 0 ? SAMPLE_CLASS.ZERO : SAMPLE_CLASS.NORMAL;
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* re-encode                                                          */
+  /* ------------------------------------------------------------------ */
+  function buildRawChunk(image, ck) {
+    const { channels, dataWindow: win } = image.header;
+    const out = new Uint8Array(ck.rawSize);
+    let rp = 0;
+    for (let li = 0; li < ck.nLines; li++) {
+      const y = ck.y0 + li;
+      for (const ch of channels) {
+        if (!channelPresentAtY(ch, y)) continue;
+        const xs = samplesX(ch, win);
+        const bps = PIXEL_BYTES[ch.pixelType];
+        const row = sampleRowIndex(ch, y, win);
+        const srcOff = row * xs.length * bps;
+        const len = xs.length * bps;
+        out.set(image.stores.get(ch.name).subarray(srcOff, srcOff + len), rp);
+        rp += len;
+      }
+    }
+    return out;
+  }
+
+  async function encodeChunkPayload(compression, raw) {
+    if (compression === COMP.NONE) return { payload: raw, mode: "NONE" };
+    // transform: interleave then predictor (reverse of decode)
+    const tmp = interleaveEncode(raw);
+    predictorEncode(tmp);
+    if (compression === COMP.RLE) {
+      const packed = rleEncode(tmp);
+      if (packed.length >= raw.length) return { payload: raw, mode: "raw-fallback" };
+      return { payload: packed, mode: "RLE" };
+    }
+    if (!_zlib) throw new EXRError("zlib backend not configured", "no-zlib");
+    const packed = await _zlib.deflate(tmp);
+    if (packed.length >= raw.length) return { payload: raw, mode: "raw-fallback" };
+    return { payload: packed, mode: COMP_NAME[compression] };
+  }
+
+  async function writeEXR(image, { compression = null } = {}) {
+    const comp = compression === null ? image.header.compression : compression;
+    if (!(comp >= 0 && comp <= 3)) throw new EXRError("bad compression choice", "bad-compression");
+    const sameComp = comp === image.header.compression;
+    // rebuild header, preserving every original attribute payload
+    const w = new Writer();
+    w.u32(MAGIC);
+    w.u32(VERSION);
+    const sortedAttrs = [...image.header.attrs.values()].sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const attr of sortedAttrs) {
+      let payload = attr.payload;
+      if (attr.name === "compression") {
+        payload = new Uint8Array([comp]);
+      } else if (attr.name === "channels") {
+        payload = chlistBytes(image.header.channels);
+      }
+      w.cstr(attr.name);
+      w.cstr(attr.type);
+      w.u32(payload.length);
+      w.push(payload);
+    }
+    w.u8(0); // header terminator
+
+    const layout = chunkLayout({ ...image.header, compression: comp });
+    // placeholder offset table; patch after chunks
+    const tablePos = w.length;
+    for (let i = 0; i < layout.numChunks; i++) w.u64(0);
+    const chunkOffsets = [];
+    const modes = [];
+    for (const ck of layout.chunks) {
+      chunkOffsets.push(w.length);
+      const orig = sameComp ? image.originalChunks[ck.index] : null;
+      // untouched chunk: write original bytes back verbatim. This covers both
+      // good chunks (bit-identical lossless readback) and still-corrupt chunks
+      // (their surviving lines are preserved inside the original payload).
+      if (orig && !image.dirtyChunks.has(ck.index)) {
+        w.i32(orig.y);
+        w.i32(orig.packedSize);
+        w.push(orig.payload);
+        modes.push(image.chunkModes[ck.index] || "original");
+        continue;
+      }
+      // missing (corrupt-with-no-payload) and never edited: keep a zero-filled
+      // raw block so the exported file stays structurally valid
+      const raw = buildRawChunk(image, ck);
+      const { payload, mode } = await encodeChunkPayload(comp, raw);
+      w.i32(ck.y0);
+      w.i32(payload.length);
+      w.push(payload);
+      modes.push(mode);
+    }
+    const file = w.finish();
+    const dv = new DataView(file.buffer);
+    for (let i = 0; i < layout.numChunks; i++) {
+      const v = chunkOffsets[i];
+      dv.setUint32(tablePos + i * 8, v % 0x100000000, true);
+      dv.setUint32(tablePos + i * 8 + 4, Math.floor(v / 0x100000000), true);
+    }
+    return { bytes: file, chunkModes: modes };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* layers (channel name prefix before the last dot)                   */
+  /* ------------------------------------------------------------------ */
+  function layerOf(channelName) {
+    const i = channelName.lastIndexOf(".");
+    return i < 0 ? "" : channelName.slice(0, i);
+  }
+  function baseName(channelName) {
+    const i = channelName.lastIndexOf(".");
+    return i < 0 ? channelName : channelName.slice(i + 1);
+  }
+  function groupLayers(channels) {
+    const map = new Map();
+    for (const c of channels) {
+      const layer = layerOf(c.name) || "(root)";
+      if (!map.has(layer)) map.set(layer, []);
+      map.get(layer).push(c);
+    }
+    return [...map.entries()].map(([name, chans]) => ({ name, channels: chans }));
+  }
+
+  return {
+    MAGIC, VERSION, COMP, COMP_NAME, LINES_PER_CHUNK, PIXEL_TYPE, PIXEL_BYTES,
+    PIXEL_TYPE_NAME, MAX_CHANNELS, MAX_DIM, EXRError,
+    setZlib,
+    Reader, Writer,
+    halfToFloat, halfToFloatBits, f32ToHalfBits, f32BitsOf, bitsToF32, classifyHalf,
+    rleDecode, rleEncode,
+    predictorDecode, predictorEncode, interleaveDecode, interleaveEncode,
+    parseHeader, parseChlist, parseBox2i, box2iBytes, chlistBytes,
+    chunkLayout, samplesX, sampleRowIndex, sampleColIndex, channelPresentAtY,
+    parseEXR, unpackChunk, getSampleRaw, setSampleNumber,
+    auditImage, takeSnapshot, repairChannel, repairAll, resetRepairs,
+    channelLattice, readChannelFloats, classifyStore, SAMPLE_CLASS,
+    writeEXR, buildRawChunk, encodeChunkPayload,
+    layerOf, baseName, groupLayers,
+  };
+});
+
+</script>
+<script>
+/* app.js — UI orchestration for the EXR scanline lab.
+ * Depends on exr-core.js (global EXRCore) and browser CompressionStream. */
+(function () {
+  "use strict";
+  const EXR = window.EXRCore;
+
+  /* ---------- zlib backend: browser zlib-wrapped deflate ---------- */
+  async function streamConv(bytes, Ctor) {
+    const stream = new Ctor("deflate");
+    const writer = stream.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const ab = await new Response(stream.readable).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  EXR.setZlib({
+    inflate: (b) => streamConv(b, DecompressionStream),
+    deflate: (b) => streamConv(b, CompressionStream),
+  });
+
+  /* ---------- state ---------- */
+  const state = {
+    img: null,
+    fileName: "",
+    view: { mode: "rgb", layer: "(root)", channel: null, exposure: 0, showSubnormal: true },
+    cache: new Map(), // channel name -> { lattice, floats, classes, colRemap, rowRemap }
+    repairLog: [],
+    lastModes: [],
+    busy: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const els = {};
+  const ELEMENT_IDS = {
+    dropzone: "dropzone", fileInput: "file-input", loadRle: "load-rle", loadZip: "load-zip",
+    stats: "stats", view: "view", inspector: "inspector", exposure: "exposure",
+    exposureValue: "exposure-value", layerSelect: "layer-select", channelSelect: "channel-select",
+    subnormalToggle: "subnormal-toggle", repairChannel: "repair-channel",
+    repairAll: "repair-all", resetRepairs: "reset-repairs", expNone: "exp-none",
+    expRle: "exp-rle", expZips: "exp-zips", expJson: "exp-json", copyJson: "copy-json",
+    channelAudit: "channel-audit", corruptList: "corrupt-list", toast: "toast",
+    errorBanner: "error-banner", error: "error-text", fileMeta: "file-meta",
+    themeToggle: "theme-toggle", jsonPre: "json-pre", jsonPanel: "json-panel",
+    canvasSize: "canvas-size",
+  };
+  Object.entries(ELEMENT_IDS).forEach(([key, id]) => { els[key] = $(id); });
+
+  /* ---------- embedded samples ---------- */
+  const SAMPLES = {
+    "half_rle_demo.exr": window.EXR_SAMPLE_RLE,
+    "layers_overscan_zip.exr": window.EXR_SAMPLE_ZIP,
+  };
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  /* ---------- toast / errors ---------- */
+  let toastTimer = null;
+  function toast(msg, kind = "info") {
+    els.toast.textContent = msg;
+    els.toast.dataset.kind = kind;
+    els.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { els.toast.hidden = true; }, 3200);
+  }
+  function showError(msg) {
+    els.error.textContent = msg;
+    els.errorBanner.hidden = false;
+  }
+  function clearError() { els.errorBanner.hidden = true; }
+
+  /* ---------- file loading ---------- */
+  async function loadBytes(bytes, name) {
+    clearError();
+    if (bytes.length > 32 * 1024 * 1024) {
+      showError(`文件 ${formatBytes(bytes.length)} 超过 32 MiB 子集上限，已拒收。`);
+      return;
+    }
+    try {
+      const img = await EXR.parseEXR(bytes);
+      state.img = img;
+      state.fileName = name;
+      state.cache.clear();
+      state.repairLog = [];
+      state.lastModes = [];
+      const layers = EXR.groupLayers(img.header.channels);
+      state.view.layer = layers[0].name;
+      state.view.channel = img.header.channels[0].name;
+      state.view.mode = "rgb";
+      state.view.exposure = 0;
+      els.exposure.value = "0";
+      els.exposureValue.textContent = "0.0 EV";
+      renderAll();
+      const warns = img.corrupt.length
+        ? `，${img.corrupt.length} 个坏块已隔离`
+        : "";
+      toast(`已载入 ${name}（${img.header.width}×${img.header.height}，${img.header.channels.length} 通道${warns}）`);
+    } catch (e) {
+      showError(`拒收 ${name}：${e.message}`);
+    }
+  }
+
+  els.fileInput.addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    loadBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    e.target.value = "";
+  });
+  els.dropzone.addEventListener("dragover", (e) => { e.preventDefault(); els.dropzone.classList.add("drag"); });
+  els.dropzone.addEventListener("dragleave", () => els.dropzone.classList.remove("drag"));
+  els.dropzone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    els.dropzone.classList.remove("drag");
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    loadBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+  });
+  els.loadRle.addEventListener("click", () => loadBytes(b64ToBytes(SAMPLES["half_rle_demo.exr"]), "half_rle_demo.exr"));
+  els.loadZip.addEventListener("click", () => loadBytes(b64ToBytes(SAMPLES["layers_overscan_zip.exr"]), "layers_overscan_zip.exr"));
+
+  /* ---------- channel cache ---------- */
+  function channelCache(name) {
+    if (state.cache.has(name)) return state.cache.get(name);
+    const img = state.img;
+    const lattice = EXR.channelLattice(img, name);
+    const floats = EXR.readChannelFloats(img, name);
+    const classes = EXR.classifyStore(img, name);
+    const win = img.header.dataWindow;
+    const colRemap = new Int32Array(img.header.width);
+    for (let p = 0; p < img.header.width; p++) {
+      const x = win.xMin + p;
+      let c = Math.round((x - lattice.firstX) / lattice.xSampling);
+      c = Math.max(0, Math.min(lattice.nx - 1, c));
+      colRemap[p] = c;
+    }
+    const rowRemap = new Int32Array(img.header.height);
+    for (let p = 0; p < img.header.height; p++) {
+      const y = win.yMin + p;
+      let r = Math.round((y - lattice.firstY) / lattice.ySampling);
+      r = Math.max(0, Math.min(lattice.rows - 1, r));
+      rowRemap[p] = r;
+    }
+    const entry = { lattice, floats, classes, colRemap, rowRemap };
+    state.cache.set(name, entry);
+    return entry;
+  }
+
+  function invalidateCache() { state.cache.clear(); }
+
+  /* ---------- rendering ---------- */
+  const MARK_NAN = [255, 45, 120];
+  const MARK_INF = [255, 176, 32];
+  const MARK_SUBNORMAL = [92, 205, 255];
+
+  function displayedChannels() {
+    const img = state.img;
+    const layer = EXR.groupLayers(img.header.channels).find((l) => l.name === state.view.layer);
+    const byBase = new Map(layer.channels.map((c) => [EXR.baseName(c.name), c.name]));
+    if (state.view.mode === "single") {
+      return { rgb: [state.view.channel, state.view.channel, state.view.channel], alpha: byBase.get("A") || null, mono: true };
+    }
+    return {
+      rgb: [byBase.get("R") || null, byBase.get("G") || null, byBase.get("B") || null],
+      alpha: byBase.get("A") || null,
+      mono: false,
+    };
+  }
+
+  function renderCanvas() {
+    const img = state.img;
+    if (!img) return;
+    const { width: W, height: H } = img.header;
+    const canvas = els.view;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+    const gain = Math.pow(2, state.view.exposure);
+    const { rgb, alpha, mono } = displayedChannels();
+    const caches = rgb.map((n) => (n ? channelCache(n) : null));
+    const alphaCache = alpha ? channelCache(alpha) : null;
+
+    for (let py = 0; py < H; py++) {
+      for (let px = 0; px < W; px++) {
+        const o = (py * W + px) * 4;
+        let r = 0, g = 0, b = 0;
+        let anomaly = null;
+        for (let k = 0; k < 3; k++) {
+          const c = caches[k];
+          if (!c) continue;
+          const idx = c.rowRemap[py] * c.lattice.nx + c.colRemap[px];
+          const v = c.floats[idx] * gain;
+          const cls = c.classes[idx];
+          if (cls === EXR.SAMPLE_CLASS.NAN) { anomaly = MARK_NAN; break; }
+          if (cls === EXR.SAMPLE_CLASS.INF) { if (!anomaly) anomaly = MARK_INF; }
+          if (state.view.showSubnormal && cls === EXR.SAMPLE_CLASS.SUBNORMAL && !anomaly) anomaly = MARK_SUBNORMAL;
+          const cv = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+          if (k === 0) r = cv;
+          else if (k === 1) g = cv;
+          else b = cv;
+        }
+        if (mono) { r = g = b = r || g || b; }
+        let a = 1;
+        if (alphaCache) {
+          const ai = alphaCache.rowRemap[py] * alphaCache.lattice.nx + alphaCache.colRemap[px];
+          a = Math.max(0, Math.min(1, alphaCache.floats[ai]));
+        }
+        if (anomaly) {
+          data[o] = anomaly[0]; data[o + 1] = anomaly[1]; data[o + 2] = anomaly[2]; data[o + 3] = 255;
+        } else {
+          // composite over the panel ground when alpha exists
+          const bg = 0.075;
+          data[o] = Math.round((r * a + bg * (1 - a)) * 255);
+          data[o + 1] = Math.round((g * a + bg * (1 - a)) * 255);
+          data[o + 2] = Math.round((b * a + bg * (1 - a)) * 255);
+          data[o + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
+
+    // corrupt chunk row bands
+    for (const c of img.corrupt) {
+      const y0 = c.y0 - img.header.dataWindow.yMin;
+      const y1 = c.y1 - img.header.dataWindow.yMin;
+      ctx.fillStyle = "rgba(255, 77, 109, 0.28)";
+      ctx.fillRect(0, y0, W, y1 - y0 + 1);
+      ctx.fillStyle = "rgba(255, 77, 109, 0.9)";
+      ctx.fillRect(0, y0, Math.max(3, W * 0.012), y1 - y0 + 1);
+    }
+
+    // displayWindow frame inside the (possibly overscanned) data window
+    const dw = img.header.dataWindow, disp = img.header.displayWindow;
+    const fx = disp.xMin - dw.xMin, fy = disp.yMin - dw.yMin;
+    const fw = disp.xMax - disp.xMin + 1, fh = disp.yMax - disp.yMin + 1;
+    if (fx !== 0 || fy !== 0 || fw !== W || fh !== H) {
+      ctx.lineWidth = Math.max(1, Math.round(W / 256));
+      ctx.strokeStyle = "rgba(94, 234, 212, 0.95)";
+      ctx.setLineDash([Math.max(4, W / 64), Math.max(3, W / 96)]);
+      ctx.strokeRect(fx + 0.5, fy + 0.5, fw - 1, fh - 1);
+      ctx.setLineDash([]);
+    }
+  }
+
+  /* ---------- stats + audit panels ---------- */
+  function tile(label, value, severity = "") {
+    return `<div class="tile ${severity}"><span class="tile-value">${value}</span><span class="tile-label">${label}</span></div>`;
+  }
+  function formatBytes(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
+    return `${(n / 1048576).toFixed(2)} MiB`;
+  }
+
+  function renderStats() {
+    const img = state.img;
+    const t = img.audit.totals;
+    const dw = img.header.dataWindow;
+    els.fileMeta.innerHTML =
+      `<span class="mono">${escapeHtml(state.fileName)}</span>` +
+      `<span class="dim">${formatBytes(img.bytes.length)} · ${img.header.compressionText || EXR.COMP_NAME[img.header.compression]} · ` +
+      `dataWindow (${dw.xMin}, ${dw.yMin})–(${dw.xMax}, ${dw.yMax})</span>`;
+    els.canvasSize.textContent = `${img.header.width} × ${img.header.height} px`;
+    els.stats.innerHTML = [
+      tile("尺寸 W×H", `${img.header.width}×${img.header.height}`),
+      tile("通道数", img.header.channels.length),
+      tile("扫描行块", img.layout.numChunks),
+      tile("HALF 采样", t.halfSamples.toLocaleString("en-US")),
+      tile("次正规数", t.subnormal.toLocaleString("en-US"), t.subnormal ? "warn" : ""),
+      tile("NaN", t.nan.toLocaleString("en-US"), t.nan ? "crit" : ""),
+      tile("±Inf", t.inf.toLocaleString("en-US"), t.inf ? "crit" : ""),
+      tile("坏块", img.corrupt.length, img.corrupt.length ? "crit" : ""),
+    ].join("");
+  }
+
+  function renderChannelAudit() {
+    const img = state.img;
+    const rows = img.audit.channels.map((c) => {
+      const bad = c.nanCount + c.infCount;
+      return `<tr>
+        <td class="mono">${escapeHtml(c.name)}</td>
+        <td>${c.pixelType}</td>
+        <td class="dim">${c.xSampling}/${c.ySampling}</td>
+        <td class="num">${c.sampleCount.toLocaleString("en-US")}</td>
+        <td class="num ${c.subnormalCount ? "warn-text" : ""}">${c.subnormalCount}</td>
+        <td class="num ${c.nanCount ? "crit-text" : ""}">${c.nanCount}</td>
+        <td class="num ${c.infCount ? "crit-text" : ""}">${c.infCount}</td>
+        <td class="num dim">${c.min === null ? "—" : fmtNum(c.min)}</td>
+        <td class="num dim">${c.max === null ? "—" : fmtNum(c.max)}</td>
+      </tr>`;
+    }).join("");
+    els.channelAudit.innerHTML = `<table>
+      <thead><tr><th>通道</th><th>类型</th><th>采样</th><th class="num">样本</th>
+      <th class="num">次正规</th><th class="num">NaN</th><th class="num">Inf</th>
+      <th class="num">最小</th><th class="num">最大</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <p class="table-note">坐标清单见导出的审计 JSON（含每个 NaN/Inf 的位模式与 (x, y)）。</p>`;
+
+    if (img.corrupt.length) {
+      els.corruptList.innerHTML = img.corrupt.map((c) =>
+        `<div class="corrupt-row"><span class="crit-text mono">块 #${c.chunk}</span>
+         <span class="mono">行 [${c.y0}, ${c.y1}]</span>
+         <span class="dim">${escapeHtml(c.reason)}</span></div>`).join("");
+      els.corruptList.closest("section").hidden = false;
+    } else {
+      els.corruptList.closest("section").hidden = true;
+    }
+  }
+
+  function fmtNum(v) {
+    if (!Number.isFinite(v)) return String(v);
+    const a = Math.abs(v);
+    if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(3);
+    return Number(v.toFixed(4)).toString();
+  }
+
+  function renderSelectors() {
+    const img = state.img;
+    const layers = EXR.groupLayers(img.header.channels);
+    els.layerSelect.innerHTML = layers.map((l) =>
+      `<option value="${escapeHtml(l.name)}"${l.name === state.view.layer ? " selected" : ""}>${escapeHtml(l.name)}（${l.channels.length} 通道）</option>`).join("");
+    const layer = layers.find((l) => l.name === state.view.layer);
+    els.channelSelect.innerHTML = img.header.channels.map((c) =>
+      `<option value="${escapeHtml(c.name)}"${c.name === state.view.channel ? " selected" : ""}>${escapeHtml(c.name)} · ${EXR.PIXEL_TYPE_NAME[c.pixelType]}</option>`).join("");
+    // RGB availability hint
+    const bases = new Set(layer.channels.map((c) => EXR.baseName(c.name)));
+    const hasRGB = ["R", "G", "B"].every((b) => bases.has(b));
+    const rgbRadio = document.querySelector('input[name="viewmode"][value="rgb"]');
+    rgbRadio.disabled = !hasRGB;
+    if (!hasRGB && state.view.mode === "rgb") {
+      state.view.mode = "single";
+      document.querySelector('input[name="viewmode"][value="single"]').checked = true;
+    }
+    document.querySelector('input[name="viewmode"][value="rgb"]').checked = state.view.mode === "rgb";
+    document.querySelector('input[name="viewmode"][value="single"]').checked = state.view.mode === "single";
+    els.channelSelect.disabled = state.view.mode !== "single";
+  }
+
+  function renderAll() {
+    if (!state.img) return;
+    renderStats();
+    renderSelectors();
+    renderChannelAudit();
+    renderCanvas();
+  }
+
+  /* ---------- controls ---------- */
+  els.exposure.addEventListener("input", () => {
+    state.view.exposure = parseFloat(els.exposure.value);
+    els.exposureValue.textContent = `${state.view.exposure.toFixed(1)} EV`;
+    renderCanvas();
+  });
+  els.layerSelect.addEventListener("change", () => {
+    state.view.layer = els.layerSelect.value;
+    invalidateCache();
+    renderSelectors();
+    renderCanvas();
+  });
+  els.channelSelect.addEventListener("change", () => {
+    state.view.channel = els.channelSelect.value;
+    renderCanvas();
+  });
+  document.querySelectorAll('input[name="viewmode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      state.view.mode = radio.value;
+      els.channelSelect.disabled = state.view.mode !== "single";
+      renderCanvas();
+    });
+  });
+  els.subnormalToggle.addEventListener("change", () => {
+    state.view.showSubnormal = els.subnormalToggle.checked;
+    renderCanvas();
+  });
+
+  /* ---------- repair ---------- */
+  els.repairChannel.addEventListener("click", () => doRepair([state.view.channel]));
+  els.repairAll.addEventListener("click", () => doRepair(state.img.header.channels.map((c) => c.name)));
+  els.resetRepairs.addEventListener("click", () => {
+    if (!state.img || !state.img.repairSnapshot) { toast("没有可还原的修复"); return; }
+    EXR.resetRepairs(state.img);
+    state.repairLog = [];
+    invalidateCache();
+    renderAll();
+    toast("已还原到修复前快照");
+  });
+
+  async function doRepair(channelNames) {
+    if (state.busy) return;
+    state.busy = true;
+    setButtonsDisabled(true);
+    try {
+      let total = 0;
+      for (const name of channelNames) {
+        const reps = EXR.repairChannel(state.img, name);
+        for (const r of reps) state.repairLog.push({ channel: name, ...r });
+        total += reps.length;
+      }
+      invalidateCache();
+      renderAll();
+      toast(total ? `已修复 ${total} 个 NaN/Inf（4 邻有限均值，原快照保留）` : "所选通道没有需要修复的 NaN/Inf", total ? "ok" : "info");
+    } finally {
+      state.busy = false;
+      setButtonsDisabled(false);
+    }
+  }
+  function setButtonsDisabled(on) {
+    [els.repairChannel, els.repairAll, els.resetRepairs, els.expNone, els.expRle, els.expZips, els.expJson].forEach((b) => { b.disabled = on; });
+  }
+
+  /* ---------- export ---------- */
+  async function exportEXR(compression, label) {
+    if (state.busy) return;
+    state.busy = true;
+    setButtonsDisabled(true);
+    try {
+      const t0 = performance.now();
+      const { bytes, chunkModes } = await EXR.writeEXR(state.img, { compression });
+      state.lastModes = chunkModes;
+      const base = state.fileName.replace(/\.exr$/i, "");
+      const suffix = ["none", "rle", "zips"][compression];
+      download(bytes, `${base}.repaired.${suffix}.exr`, "application/x-exr");
+      toast(`${label} 导出完成，${formatBytes(bytes.length)}，用时 ${(performance.now() - t0).toFixed(0)} ms`, "ok");
+    } catch (e) {
+      showError(`导出失败：${e.message}`);
+    } finally {
+      state.busy = false;
+      setButtonsDisabled(false);
+    }
+  }
+  els.expNone.addEventListener("click", () => exportEXR(EXR.COMP.NONE, "NONE"));
+  els.expRle.addEventListener("click", () => exportEXR(EXR.COMP.RLE, "RLE"));
+  els.expZips.addEventListener("click", () => exportEXR(EXR.COMP.ZIPS, "ZIPS"));
+
+  function buildJSON() {
+    const img = state.img;
+    const h = img.header;
+    return {
+      file: state.fileName,
+      generatedAt: new Date().toISOString(),
+      magic: "0x01312f76",
+      versionField: h.versionField,
+      compression: EXR.COMP_NAME[h.compression],
+      lineOrder: "INCREASING_Y",
+      dataWindow: h.dataWindow,
+      displayWindow: h.displayWindow,
+      width: h.width,
+      height: h.height,
+      chunkCount: img.layout.numChunks,
+      linesPerChunk: img.layout.linesPerChunk,
+      chunkModes: img.chunkModes,
+      totals: img.audit.totals,
+      channels: img.audit.channels,
+      corruptChunks: img.corrupt,
+      repairs: state.repairLog,
+      exportCompressionModes: state.lastModes,
+    };
+  }
+  els.expJson.addEventListener("click", () => {
+    const text = JSON.stringify(buildJSON(), null, 2);
+    els.jsonPre.textContent = text;
+    els.jsonPanel.hidden = false;
+    els.jsonPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const blob = new Blob([text], { type: "application/json" });
+    const base = state.fileName.replace(/\.exr$/i, "");
+    download(blob, `${base}.audit.json`, "application/json");
+    toast("审计 JSON 已在下方生成并尝试下载", "ok");
+  });
+  els.copyJson.addEventListener("click", async () => {
+    const text = JSON.stringify(buildJSON(), null, 2);
+    els.jsonPre.textContent = text;
+    els.jsonPanel.hidden = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("审计 JSON 已复制到剪贴板", "ok");
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("已选中 JSON，请手动复制");
+    }
+  });
+
+  function download(content, name, mime) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  /* ---------- canvas inspector ---------- */
+  els.view.addEventListener("pointermove", (e) => {
+    const img = state.img;
+    if (!img) return;
+    const rect = els.view.getBoundingClientRect();
+    const px = Math.max(0, Math.min(img.header.width - 1, Math.floor(((e.clientX - rect.left) / rect.width) * img.header.width)));
+    const py = Math.max(0, Math.min(img.header.height - 1, Math.floor(((e.clientY - rect.top) / rect.height) * img.header.height)));
+    const x = img.header.dataWindow.xMin + px;
+    const y = img.header.dataWindow.yMin + py;
+    const inCorrupt = img.corrupt.some((c) => y >= c.y0 && y <= c.y1);
+    const lines = [
+      `<div class="inspector-head">数据坐标 <span class="mono">(${x}, ${y})</span>${inCorrupt ? ` <span class="crit-pill">坏块行</span>` : ""}</div>`,
+    ];
+    for (const ch of img.header.channels) {
+      const s = EXR.getSampleRaw(img, ch.name, x, y);
+      if (!s) { lines.push(`<div class="inspector-row dim"><span class="mono">${escapeHtml(ch.name)}</span><span>采样格点跳过</span></div>`); continue; }
+      const bits = "0x" + (s.bits >>> 0).toString(16).padStart(s.kind === "half" ? 4 : 8, "0");
+      const cls = s.kind === "half" ? EXR.classifyHalf(s.bits)
+        : Number.isNaN(s.value) ? "nan" : !Number.isFinite(s.value) ? "inf" : "normal";
+      const clsLabel = { subnormal: "次正规", nan: "NaN", inf: "Inf", normal: "正规", zero: "零" }[cls] || "";
+      lines.push(`<div class="inspector-row"><span class="mono">${escapeHtml(ch.name)}</span>
+        <span class="num">${fmtNum(s.value)}</span><span class="mono dim">${bits}</span>
+        ${clsLabel !== "正规" && clsLabel !== "零" ? `<span class="${cls === "nan" || cls === "inf" ? "crit-pill" : "warn-pill"}">${clsLabel}</span>` : ""}</div>`);
+    }
+    els.inspector.innerHTML = lines.join("");
+  });
+  els.view.addEventListener("pointerleave", () => {
+    els.inspector.innerHTML = `<span class="dim">将指针移到图像上查看各通道数值与位模式。</span>`;
+  });
+
+  /* ---------- theme ---------- */
+  els.themeToggle.addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme || "system";
+    const next = cur === "dark" ? "light" : cur === "light" ? "" : "dark";
+    if (next) document.documentElement.dataset.theme = next;
+    else delete document.documentElement.dataset.theme;
+    els.themeToggle.textContent = next === "dark" ? "◐ 浅色" : next === "light" ? "◑ 深色" : "◐ 系统";
+    try { localStorage.setItem("exr-lab-theme", next); } catch (_) {}
+  });
+  try {
+    const saved = localStorage.getItem("exr-lab-theme");
+    if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
+  } catch (_) {}
+
+  /* ---------- utils ---------- */
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  /* ---------- boot: load the RLE sample so first frame is a working tool ---------- */
+  loadBytes(b64ToBytes(SAMPLES["half_rle_demo.exr"]), "half_rle_demo.exr");
+})();
+
+</script>

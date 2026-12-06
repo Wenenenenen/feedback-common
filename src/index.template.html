@@ -1,0 +1,383 @@
+<title>EXR 扫描行实验室</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* layout concept: waveform-monitor workbench — left image surface, right control rail, audit below */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef2f5;
+  --ink: #152027;
+  --ink-soft: #48575f;
+  --dim: #73838c;
+  --line: #d6dee3;
+  --accent: #0e7490;
+  --accent-soft: #cff3f8;
+  --accent-ink: #083344;
+  --crit: #d11e56;
+  --crit-soft: #fde3ec;
+  --warn: #b26a00;
+  --warn-soft: #fdf0d8;
+  --ok: #157347;
+  --canvas-ground: #131b21;
+  --shadow: 0 1px 2px rgba(16, 32, 40, .05), 0 6px 18px rgba(16, 32, 40, .06);
+  --radius: 10px;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1419;
+    --surface: #141e25;
+    --surface-2: #1b2730;
+    --ink: #e4edf2;
+    --ink-soft: #a9bcc6;
+    --dim: #7d929d;
+    --line: #283842;
+    --accent: #5eead4;
+    --accent-soft: #0f2e33;
+    --accent-ink: #cffaf4;
+    --crit: #ff6f96;
+    --crit-soft: #3a1724;
+    --warn: #ffc261;
+    --warn-soft: #33250f;
+    --ok: #63d99b;
+    --canvas-ground: #0a1015;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1419;
+  --surface: #141e25;
+  --surface-2: #1b2730;
+  --ink: #e4edf2;
+  --ink-soft: #a9bcc6;
+  --dim: #7d929d;
+  --line: #283842;
+  --accent: #5eead4;
+  --accent-soft: #0f2e33;
+  --accent-ink: #cffaf4;
+  --crit: #ff6f96;
+  --crit-soft: #3a1724;
+  --warn: #ffc261;
+  --warn-soft: #33250f;
+  --ok: #63d99b;
+  --canvas-ground: #0a1015;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 22px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1360px; margin: 0 auto; padding-block: 18px 56px; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+h2 { font-size: 14px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-soft); }
+h3 { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.mono { font-family: var(--font-mono); font-size: .92em; }
+.dim { color: var(--dim); }
+.num { font-variant-numeric: tabular-nums; }
+.crit-text { color: var(--crit); font-weight: 600; }
+.warn-text { color: var(--warn); font-weight: 600; }
+
+/* header */
+.app-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; margin-bottom: 16px;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brand p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.theme-btn {
+  font-family: var(--font-body); font-size: 12.5px; color: var(--ink-soft);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer;
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* dropzone */
+.dropzone {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  border: 1.5px dashed var(--line); border-radius: var(--radius);
+  background: var(--surface); padding: 14px 16px; margin-bottom: 16px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone input[type="file"] { flex: 1; min-width: 220px; font-size: 13px; color: var(--ink-soft); }
+.dropzone input[type="file"]::file-selector-button {
+  font-family: var(--font-body); font-weight: 600; font-size: 13px;
+  background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 7px; padding: 7px 14px; margin-right: 12px; cursor: pointer;
+}
+:root:not([data-theme="light"]) .dropzone input[type="file"]::file-selector-button { color: #06252b; }
+.sample-btn {
+  font-family: var(--font-mono); font-size: 12px; cursor: pointer;
+  background: var(--surface-2); color: var(--ink-soft);
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px;
+}
+.sample-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* error */
+.error-banner {
+  background: var(--crit-soft); color: var(--crit);
+  border: 1px solid color-mix(in srgb, var(--crit) 35%, transparent);
+  border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-weight: 500;
+}
+
+/* file meta + tiles */
+.file-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 12px; }
+.file-meta .mono { font-weight: 600; }
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px; margin-bottom: 18px;
+}
+.tile {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 11px 13px; display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.tile-value { font-family: var(--font-display); font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-label { font-size: 11.5px; color: var(--dim); letter-spacing: .03em; }
+.tile.crit .tile-value { color: var(--crit); }
+.tile.warn .tile-value { color: var(--warn); }
+
+/* main grid */
+.work-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 16px; align-items: start; }
+.work-grid > * { min-width: 0; }
+@media (max-width: 980px) { .work-grid { grid-template-columns: minmax(0, 1fr); } }
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 14px; min-width: 0;
+}
+.panel + .panel { margin-top: 14px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+
+/* canvas */
+.canvas-panel { background: var(--canvas-ground); padding: 12px; }
+.canvas-frame { width: 100%; overflow: auto; border-radius: 6px; }
+#view {
+  display: block; width: 100%; height: auto; max-width: 100%;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  cursor: crosshair; border-radius: 4px;
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: #c2d2db; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.swatch.nan { background: rgb(255, 45, 120); }
+.swatch.inf { background: rgb(255, 176, 32); }
+.swatch.sub { background: rgb(92, 205, 255); }
+.swatch.bad { background: rgba(255, 77, 109, .85); }
+.swatch.disp { background: transparent; border: 1.5px dashed #5eead4; }
+
+/* controls */
+.control-group { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field label { font-size: 12px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+select, input[type="range"] { width: 100%; }
+select {
+  font-family: var(--font-body); font-size: 13px; color: var(--ink);
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px 10px;
+}
+.radio-row { display: flex; gap: 14px; padding-top: 2px; }
+.radio-row label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; }
+.range-row { display: flex; align-items: center; gap: 10px; }
+.range-row output { font-family: var(--font-mono); font-size: 12px; color: var(--accent); min-width: 64px; text-align: right; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button.action {
+  font-family: var(--font-body); font-weight: 600; font-size: 13px; cursor: pointer;
+  border-radius: 8px; padding: 9px 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink);
+}
+button.action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button.action:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #06252b; }
+button.primary:hover:not(:disabled) { filter: brightness(1.06); color: #06252b; }
+button.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.section-rule { height: 1px; background: var(--line); border: 0; margin: 2px 0; }
+
+/* inspector */
+.inspector {
+  font-size: 12.5px; display: flex; flex-direction: column; gap: 5px;
+  max-height: 260px; overflow-y: auto;
+}
+.inspector-head { font-weight: 600; margin-bottom: 4px; }
+.inspector-row { display: grid; grid-template-columns: minmax(70px, 1fr) auto auto auto; gap: 8px; align-items: center; }
+.crit-pill, .warn-pill {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+  border-radius: 99px; padding: 1px 8px;
+}
+.crit-pill { background: var(--crit-soft); color: var(--crit); }
+.warn-pill { background: var(--warn-soft); color: var(--warn); }
+
+/* audit table */
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table-note { font-size: 12px; color: var(--dim); margin: 10px 2px 0; }
+.corrupt-row { display: flex; gap: 12px; flex-wrap: wrap; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+
+/* json */
+pre.json {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; max-height: 420px; overflow: auto;
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; margin: 0;
+}
+
+/* toast */
+.toast {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  background: var(--ink); color: var(--bg);
+  padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 500;
+  box-shadow: var(--shadow); z-index: 50; max-width: calc(100vw - 32px);
+}
+.toast[data-kind="ok"] { background: var(--ok); color: #04150c; }
+.toast[data-kind="crit"] { background: var(--crit); color: #26040f; }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toast-in .22s ease-out; }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <header class="app-header">
+    <div class="brand">
+      <h1>EXR 扫描行实验室</h1>
+      <p>手写 OpenEXR 2.0 扫描行子集 · NONE / RLE / ZIPS / ZIP · HALF 位级审计与修复</p>
+    </div>
+    <button class="theme-btn" id="theme-toggle" type="button">◐ 主题</button>
+  </header>
+
+  <label class="dropzone" id="dropzone">
+    <input id="file-input" type="file" accept=".exr,application/x-exr">
+    <button class="sample-btn" id="load-rle" type="button">half_rle_demo.exr</button>
+    <button class="sample-btn" id="load-zip" type="button">layers_overscan_zip.exr</button>
+  </label>
+
+  <div class="error-banner" id="error-banner" hidden><span id="error-text"></span></div>
+
+  <div class="file-meta" id="file-meta"></div>
+  <div class="tiles" id="stats"></div>
+
+  <div class="work-grid">
+    <div>
+      <section class="panel canvas-panel">
+        <div class="panel-head">
+          <h2>图像监视</h2>
+          <span class="dim mono" id="canvas-size"></span>
+        </div>
+        <div class="canvas-frame"><canvas id="view" width="32" height="32"></canvas></div>
+        <div class="legend" id="anomaly-legend">
+          <span><i class="swatch nan"></i>NaN</span>
+          <span><i class="swatch inf"></i>±Inf</span>
+          <span><i class="swatch sub"></i>次正规数</span>
+          <span><i class="swatch bad"></i>坏块行范围</span>
+          <span><i class="swatch disp"></i>displayWindow</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>通道审计</h2></div>
+        <div class="table-scroll" id="channel-audit"></div>
+      </section>
+
+      <section class="panel" id="corrupt-section" hidden>
+        <div class="panel-head"><h2>坏块隔离记录</h2></div>
+        <div id="corrupt-list"></div>
+      </section>
+
+      <section class="panel" id="json-panel" hidden>
+        <div class="panel-head">
+          <h2>审计 JSON</h2>
+          <button class="action" id="copy-json" type="button" style="padding:6px 12px">复制 JSON</button>
+        </div>
+        <pre class="json" id="json-pre"></pre>
+      </section>
+    </div>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-head"><h2>视图</h2></div>
+        <div class="control-group">
+          <div class="field">
+            <label for="layer-select">图层</label>
+            <select id="layer-select"></select>
+          </div>
+          <div class="field">
+            <label>显示模式</label>
+            <div class="radio-row">
+              <label><input type="radio" name="viewmode" value="rgb"> RGB 合成</label>
+              <label><input type="radio" name="viewmode" value="single" checked> 单通道</label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="channel-select">单通道</label>
+            <select id="channel-select"></select>
+          </div>
+          <div class="field">
+            <label for="exposure">曝光</label>
+            <div class="range-row">
+              <input type="range" id="exposure" min="-4" max="4" step="0.1" value="0">
+              <output id="exposure-value">0.0 EV</output>
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="subnormal-toggle" checked> 高亮次正规数
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>像素检查器</h2></div>
+        <div class="inspector" id="inspector"><span class="dim">将指针移到图像上查看各通道数值与位模式。</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>修复 NaN / Inf</h2></div>
+        <div class="control-group">
+          <p class="dim" style="margin:0;font-size:12px">以未修复原快照的同通道 4 邻有限像素均值替换；四邻全非有限时置 0.0。</p>
+          <div class="btn-row">
+            <button class="action primary" id="repair-channel" type="button">修复当前通道</button>
+            <button class="action primary" id="repair-all" type="button">修复全部通道</button>
+          </div>
+          <button class="action" id="reset-repairs" type="button">还原修复前快照</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>导出</h2></div>
+        <div class="control-group">
+          <div class="btn-row">
+            <button class="action" id="exp-none" type="button">EXR · NONE</button>
+            <button class="action" id="exp-rle" type="button">EXR · RLE</button>
+          </div>
+          <button class="action" id="exp-zips" type="button">EXR · ZIPS（重编码不缩减时回退原始块）</button>
+          <button class="action" id="exp-json" type="button">审计 JSON</button>
+          <p class="dim" style="margin:0;font-size:11.5px">若浏览器拦截自动下载，JSON 会在下方面板生成，可手动复制。</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>/*__SAMPLES__*/</script>
+<script>/*__CORE__*/</script>
+<script>/*__APP__*/</script>
