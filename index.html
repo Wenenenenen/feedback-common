@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>封路改道校验台 · 逐段封闭与替代路线</title>
+  <meta name="description" content="开放世界活动封路校验：导入路网，计算基线与逐段单封费用表，点选行查看同规则改道线路与离开/回接位置。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 24 L12 14 L20 18 L28 7' fill='none' stroke='%23257de0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='4' cy='24' r='3' fill='%23257de0'/%3E%3Ccircle cx='28' cy='7' r='3' fill='%23dc3c3d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="30" height="30">
+            <path d="M4 24 L12 14 L20 18 L28 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="4" cy="24" r="3" fill="currentColor"/>
+            <circle cx="28" cy="7" r="3" fill="#dc3c3d" stroke="var(--surface)" stroke-width="1.6"/>
+          </svg>
+        </div>
+        <div>
+          <h1>封路改道校验台</h1>
+          <p class="tagline">沿主路线逐段模拟封闭 · 同规则求改道 · 离开 / 回接位置可视化</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+          <span class="theme-icon-light" aria-hidden="true">☀</span>
+          <span class="theme-icon-dark" aria-hidden="true">☾</span>
+          <span id="themeLabel">深色</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 导入与起终点 -->
+    <section class="card toolbar" aria-label="数据导入与起终点">
+      <div class="toolbar-group">
+        <label class="btn btn-primary file-btn" for="fileInput">
+          导入路网 JSON
+          <input id="fileInput" type="file" accept=".json,application/json" hidden>
+        </label>
+        <button id="loadSampleBtn" class="btn" type="button">载入内置样例</button>
+        <span id="intakeNote" class="intake-note" role="status">尚未导入数据；可直接「载入内置样例」或选择 samples/trail-closure-detours.json</span>
+      </div>
+      <div class="toolbar-group endpoints">
+        <label class="field">
+          <span>起点</span>
+          <select id="startSelect" disabled aria-label="选择起点"></select>
+        </label>
+        <span class="endpoint-arrow" aria-hidden="true">→</span>
+        <label class="field">
+          <span>终点</span>
+          <select id="endSelect" disabled aria-label="选择终点"></select>
+        </label>
+        <button id="recomputeBtn" class="btn" type="button" disabled>重新计算</button>
+      </div>
+      <div id="errorBanner" class="error-banner" hidden role="alert">
+        <strong>导入失败：</strong><span id="errorText"></span>
+      </div>
+    </section>
+
+    <!-- 指标 -->
+    <section class="stats" aria-label="计算结果概览">
+      <div class="stat tile">
+        <div class="stat-label">基线总费用</div>
+        <div class="stat-value" id="statBaselineCost">—</div>
+        <div class="stat-sub" id="statBaselineIds">尚未计算</div>
+      </div>
+      <div class="stat tile">
+        <div class="stat-label">基线路段数</div>
+        <div class="stat-value" id="statBaselineSegments">—</div>
+        <div class="stat-sub">按费用优先、编号序列字典序</div>
+      </div>
+      <div class="stat tile">
+        <div class="stat-label">单封费用表</div>
+        <div class="stat-value" id="statRows">—</div>
+        <div class="stat-sub">每行只封闭一条实体路段</div>
+      </div>
+      <div class="stat tile">
+        <div class="stat-label">封闭后不可达</div>
+        <div class="stat-value" id="statUnreachable">—</div>
+        <div class="stat-sub">断连的基线边行数</div>
+      </div>
+      <div class="stat tile">
+        <div class="stat-label">基线 + 费用表耗时</div>
+        <div class="stat-value" id="statMs">—</div>
+        <div class="stat-sub">预算 8000 ms（满额 3 万点 / 12 万路）</div>
+      </div>
+    </section>
+
+    <!-- 地图 + 费用表 -->
+    <section class="workspace">
+      <div class="card map-card">
+        <div class="card-head">
+          <h2>路网与改道图</h2>
+          <div class="map-legend" id="mapLegend" aria-label="图例">
+            <span class="legend-item"><i class="sw sw-road"></i>全部路段</span>
+            <span class="legend-item"><i class="sw sw-baseline"></i>基线路线</span>
+            <span class="legend-item"><i class="sw sw-detour"></i>改道段</span>
+            <span class="legend-item"><i class="sw sw-shared"></i>改道沿用基线</span>
+            <span class="legend-item"><i class="sw sw-closed">✕</i>被封路段</span>
+            <span class="legend-item"><i class="mk mk-leave"></i>离开基线</span>
+            <span class="legend-item"><i class="mk mk-rejoin"></i>回接基线</span>
+          </div>
+        </div>
+        <div class="map-stage" id="mapStage">
+          <canvas id="mapCanvas" aria-label="路网画布"></canvas>
+          <svg id="mapSvg" aria-hidden="true">
+            <g id="worldLayer"></g>
+            <g id="screenLayer"></g>
+          </svg>
+          <div class="map-tooltip" id="mapTooltip" hidden></div>
+          <div class="map-controls">
+            <button id="zoomInBtn" class="map-btn" type="button" aria-label="放大" title="放大">＋</button>
+            <button id="zoomOutBtn" class="map-btn" type="button" aria-label="缩小" title="缩小">－</button>
+            <button id="fitBtn" class="map-btn map-btn-text" type="button" aria-label="适配视图" title="适配视图">适配</button>
+          </div>
+          <div class="map-hint">滚轮缩放 · 拖拽平移 · 点击蓝色基线边可定位表格行</div>
+          <div class="map-empty" id="mapEmpty">导入路网后在此显示地图</div>
+        </div>
+      </div>
+
+      <div class="side-col">
+        <div class="card table-card">
+          <div class="card-head table-head">
+            <h2>逐段封闭费用表 <span class="count-pill" id="tableCount">0 行</span></h2>
+            <div class="table-tools">
+              <input id="rowSearch" class="input-search" type="search" placeholder="搜路段编号" aria-label="按路段编号筛选">
+              <select id="rowFilter" class="select-mini" aria-label="筛选行">
+                <option value="all">全部行</option>
+                <option value="reachable">可绕行</option>
+                <option value="unreachable">不可达</option>
+                <option value="selected">当前选中</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" id="tableWrap">
+            <table id="rowTable">
+              <thead>
+                <tr>
+                  <th class="col-pos">#</th>
+                  <th class="col-road">封闭的实体路段</th>
+                  <th class="col-cost">单封最短费用</th>
+                  <th class="col-delta">较基线</th>
+                  <th class="col-state">状态</th>
+                </tr>
+              </thead>
+              <tbody id="rowTbody">
+                <tr class="table-placeholder"><td colspan="5">导入数据后，这里会列出基线上的每一条路段；点击任意一行查看改道线路。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card detail-card" id="detailCard">
+          <div class="card-head">
+            <h2>选中行的改道线路</h2>
+            <span id="detailBadge" class="badge" hidden></span>
+          </div>
+          <div id="detailEmpty" class="detail-empty">
+            <div class="detail-empty-icon" aria-hidden="true">↳</div>
+            <p>点击费用表中的任意一行，<br>将在同一费用 / 字典序规则下求封闭该路段后的改道线路，<br>并在地图上标出<strong>离开</strong>与<strong>回接</strong>基线的位置。</p>
+          </div>
+          <div id="detailBody" hidden>
+            <div class="detail-summary">
+              <div class="detail-meta-grid">
+                <div><span>封闭路段</span><strong id="dClosed">—</strong></div>
+                <div><span>基线位置</span><strong id="dPos">—</strong></div>
+                <div><span>改道费用</span><strong id="dCost">—</strong></div>
+                <div><span>费用增量</span><strong id="dDelta">—</strong></div>
+              </div>
+              <div class="join-chips">
+                <div class="join-chip leave-chip">
+                  <span class="mk mk-leave"></span>
+                  <div><small>离开基线</small><strong id="dLeave">—</strong></div>
+                </div>
+                <div class="join-arrow" aria-hidden="true">⇢</div>
+                <div class="join-chip rejoin-chip">
+                  <span class="mk mk-rejoin"></span>
+                  <div><small>回接基线</small><strong id="dRejoin">—</strong></div>
+                </div>
+              </div>
+            </div>
+            <ol class="route-list" id="dRouteList" aria-label="改道经过的具体路段"></ol>
+            <p class="detail-note" id="dNote"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card method-card">
+      <h2>规则与实现说明</h2>
+      <ul>
+        <li><strong>基线选择：</strong>先取最小总费用；同费时比较从起点开始的路段编号序列字典序（数字编号按数值比较），并通过「最短距离紧边 DAG + 每步最小编号」得到与文件记录次序无关的唯一基线。</li>
+        <li><strong>单封费用表：</strong>每行只删除一个实体路段（平行路段互不影响）。批量结果由自建 Dijkstra（二叉堆）+ 双最短路树挂接 + 绕行候选区间扫描得到，未使用任何现成替代路径库；点选行时再对该删边图独立跑同一规则的字典序最短路，给出具体改道。</li>
+        <li><strong>离开 / 回接：</strong>将改道路径与基线按实体路段编号对齐，连续共用的前缀末端即离开点、连续共用的后缀起点即回接点；改道与基线完全断开时显示「不可达」。</li>
+        <li><strong>规模：</strong>支持最多 30,000 路点、120,000 条正整数费用双向路段（允许平行边）；满额链状图基线与整张费用表实测约 0.3–0.6 秒（Node/本机），预算 8 秒。</li>
+      </ul>
+      <p class="api-note">自动化接口：页面暴露 <code>window.TrailApp</code>（<code>loadData(json)</code> / <code>setEndpoints(start,end)</code> / <code>selectRowByRid(rid)</code> / <code>getResult()</code>），核心引擎为 <code>window.TrailEngine</code>。</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>封路改道校验台 · 纯原生 JS / Canvas + SVG，无外部依赖，可离线打开</span>
+  </footer>
+
+  <script src="src/engine.js"></script>
+  <script src="src/sample-data.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
