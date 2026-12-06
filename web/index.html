@@ -1,0 +1,339 @@
+<title>各向异性体素圆锥追踪工作台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 布局：控制台侧栏 + 主画布工作区，窄屏堆叠为单列 */
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel-2: #f0f2f5;
+  --fg: #16181d;
+  --fg-2: #5b6270;
+  --line: rgba(20, 24, 32, 0.12);
+  --accent: #257de0;
+  --accent-soft: rgba(37, 125, 224, 0.12);
+  --warn: #c2452d;
+  --warn-soft: rgba(194, 69, 45, 0.12);
+  --good: #0a7a1c;
+  --canvas-bg: #0d0f14;
+  --canvas-fg: #cfd6e4;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0e12;
+    --panel: #15181f;
+    --panel-2: #1c2029;
+    --fg: #e8ebf1;
+    --fg-2: #97a0af;
+    --line: rgba(255, 255, 255, 0.10);
+    --accent: #338ced;
+    --accent-soft: rgba(51, 140, 237, 0.18);
+    --warn: #eb6263;
+    --warn-soft: rgba(235, 98, 99, 0.16);
+    --good: #53c556;
+    --canvas-bg: #08090c;
+    --canvas-fg: #cfd6e4;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0c0e12;
+  --panel: #15181f;
+  --panel-2: #1c2029;
+  --fg: #e8ebf1;
+  --fg-2: #97a0af;
+  --line: rgba(255, 255, 255, 0.10);
+  --accent: #338ced;
+  --accent-soft: rgba(51, 140, 237, 0.18);
+  --warn: #eb6263;
+  --warn-soft: rgba(235, 98, 99, 0.16);
+  --good: #53c556;
+  --canvas-bg: #08090c;
+  --canvas-fg: #cfd6e4;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+.wrap { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+header.app-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
+header.app-head h1 { font-size: 21px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+header.app-head .sub { color: var(--fg-2); font-size: 13px; }
+#case-meta {
+  margin-left: auto; font-variant-numeric: tabular-nums;
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 4px 10px; border-radius: 999px; font-size: 12.5px; color: var(--fg-2);
+}
+
+.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 16px;
+}
+.sidebar { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; }
+@media (max-width: 980px) { .sidebar { position: static; } }
+.panel h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--fg-2); margin: 0 0 10px; font-weight: 650;
+}
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.field:last-child { margin-bottom: 0; }
+.field label { font-size: 12.5px; color: var(--fg-2); }
+select, input[type="range"], input[type="file"] { width: 100%; }
+select, button, textarea {
+  font: inherit; color: var(--fg);
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 9px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.55; cursor: default; }
+
+.seg { display: flex; gap: 6px; }
+.seg label {
+  flex: 1; text-align: center; padding: 7px 4px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel-2);
+  cursor: pointer; font-size: 12.5px;
+}
+.seg input { display: none; }
+.seg input:checked + span { color: #fff; }
+.seg label:has(input:checked) { background: var(--accent); border-color: var(--accent); }
+
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 5px 0; cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--warn); }
+.check small { display: block; color: var(--fg-2); font-size: 11.5px; }
+
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-row button { flex: 1 1 auto; }
+.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pill {
+  display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
+}
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+
+.metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+@media (max-width: 720px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+.metric { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
+.metric .k { font-size: 11px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.metric .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab-btn {
+  border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px 8px 0 0;
+  padding: 8px 14px; border-bottom: none; color: var(--fg-2);
+}
+.tab-btn.active { background: var(--panel); color: var(--fg); font-weight: 600; }
+.tab-panel { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 0 12px 12px 12px; padding: 16px; }
+.tab-panel.active { display: block; }
+
+.canvas-frame {
+  background: var(--canvas-bg); border-radius: 10px; padding: 10px;
+  display: flex; justify-content: center; overflow: auto;
+}
+canvas { image-rendering: pixelated; max-width: 100%; height: auto; cursor: crosshair; border-radius: 4px; }
+.muted { color: var(--fg-2); font-size: 12.5px; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+
+.legend-bar { height: 12px; border-radius: 6px; margin-top: 10px; }
+.legend-ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--fg-2); margin-top: 4px; }
+
+.swatch-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; font-size: 12px;
+}
+.swatch-btn.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+.swatch {
+  width: 14px; height: 14px; border-radius: 4px; display: inline-block;
+  border: 1px solid var(--line);
+}
+
+.cone-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.cone-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); overflow: hidden; }
+.cone-card summary {
+  display: flex; align-items: center; gap: 9px; padding: 10px 12px; cursor: pointer;
+  list-style: none; font-size: 13px;
+}
+.cone-card summary::-webkit-details-marker { display: none; }
+.cone-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.cone-name { font-weight: 600; }
+.cone-meta { margin-left: auto; color: var(--fg-2); font-size: 11.5px; text-align: right; }
+.cone-body { padding: 0 12px 12px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { color: var(--fg-2); font-weight: 600; position: sticky; top: 0; background: var(--panel-2); }
+
+.insp-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+.insp-rgb { display: flex; align-items: center; gap: 8px; }
+.minimap { margin: 12px 0 0; }
+.minimap svg { width: 100%; max-width: 360px; height: auto; background: var(--canvas-bg); border-radius: 10px; }
+.mm-grid { stroke: rgba(255,255,255,0.08); stroke-width: 1; }
+.mm-frame { fill: none; stroke: rgba(255,255,255,0.25); stroke-width: 1; }
+.mm-origin { fill: #fff; stroke: #ff5d5d; stroke-width: 2; }
+.mm-label { fill: var(--canvas-fg); font-size: 10px; font-family: ui-monospace, monospace; }
+figcaption { font-size: 11.5px; color: var(--fg-2); margin-top: 5px; }
+
+.smoke { font-size: 12.5px; padding: 9px 11px; border-radius: 8px; line-height: 1.6; }
+.smoke.ok { background: rgba(10, 122, 28, 0.10); color: var(--good); }
+.smoke.bad { background: var(--warn-soft); color: var(--warn); }
+.ok { color: var(--good); font-weight: 600; }
+.bad { color: var(--warn); font-weight: 600; }
+#error-box {
+  background: var(--warn-soft); color: var(--warn); border-radius: 8px;
+  padding: 10px 12px; font-size: 13px;
+}
+textarea { width: 100%; min-height: 160px; font-family: ui-monospace, monospace; font-size: 11px; }
+.ctl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ctl-grid .field { margin: 0; }
+input[type="range"] { accent-color: var(--accent); }
+</style>
+
+<div class="wrap">
+  <header class="app-head">
+    <h1>各向异性体素圆锥追踪工作台</h1>
+    <span class="sub">六方向预乘覆盖 Mipmap · 三线性跨层采样 · 5 锥漫反射间接光</span>
+    <span id="case-meta" class="mono"></span>
+  </header>
+
+  <div id="error-box" hidden></div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>采样模式</h2>
+        <div class="seg">
+          <label><input type="radio" name="mode" value="anisotropic" checked><span>各向异性</span></label>
+          <label><input type="radio" name="mode" value="isotropic"><span>各向同性 8 格平均</span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>故障注入（对照用）</h2>
+        <label class="check"><input type="checkbox" id="fault-swap">
+          <span>颠倒 over 前后顺序<small>方向正反写反：预乘合成的前后源互换</small></span></label>
+        <label class="check"><input type="checkbox" id="fault-clamp">
+          <span>越界采样钳位边界<small>约定要求越界归零；钳位会把边界色拉进画面</small></span></label>
+        <label class="check"><input type="checkbox" id="fault-bias">
+          <span>起步偏移置零<small>normal_bias=0：圆锥起点贴在表面内导致自遮蔽发黑</small></span></label>
+      </section>
+
+      <section class="panel">
+        <h2>用例</h2>
+        <div class="btn-row">
+          <input type="file" id="file-input" accept=".json,application/json">
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="reset-btn">恢复当前用例</button>
+          <button id="stress-btn">运行 64³ 满额压测</button>
+        </div>
+        <p class="muted" id="stress-result" hidden style="margin-bottom:0"></p>
+      </section>
+
+      <section class="panel">
+        <h2>导出</h2>
+        <button class="primary" id="export-btn" style="width:100%">导出检查 JSON（spec §5）</button>
+        <div id="export-fallback" hidden style="margin-top:8px">
+          <p class="muted">沙箱拦截了下载，复制以下文本保存为 .json：</p>
+          <textarea readonly></textarea>
+        </div>
+      </section>
+
+      <section class="panel">
+        <p class="muted" id="smoke-result" hidden style="margin:0"></p>
+      </section>
+    </aside>
+
+    <main style="display:flex;flex-direction:column;gap:14px;min-width:0">
+      <section class="panel">
+        <h2>本帧指标</h2>
+        <div class="metrics">
+          <div class="metric"><div class="k">Mipmap 构建</div><div class="v" id="metric-build">—</div></div>
+          <div class="metric"><div class="k">5 锥追踪</div><div class="v" id="metric-trace">—</div></div>
+          <div class="metric"><div class="k">平均亮度</div><div class="v" id="metric-mean">—</div></div>
+          <div class="metric"><div class="k">峰值亮度</div><div class="v" id="metric-max">—</div></div>
+          <div class="metric"><div class="k">近黑像素</div><div class="v" id="metric-black">—</div></div>
+        </div>
+        <p style="margin:10px 0 0"><span class="pill" id="fault-pill">约定实现（无故障）</span></p>
+      </section>
+
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="tab-heat">表面间接光</button>
+        <button class="tab-btn" data-tab="tab-slice">Mip 切片 / 体素编辑</button>
+        <button class="tab-btn" data-tab="tab-inspect">圆锥轨迹检查</button>
+      </nav>
+
+      <section class="tab-panel active" id="tab-heat">
+        <div class="ctl-grid">
+          <div class="field">
+            <label>显示通道</label>
+            <div class="seg">
+              <label><input type="radio" name="heat-view" value="rgb" checked><span>RGB 合成</span></label>
+              <label><input type="radio" name="heat-view" value="luminance"><span>亮度蓝阶</span></label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="exposure">曝光 ×<span id="exposure-val">1.0</span></label>
+            <input type="range" id="exposure" min="0.2" max="4" step="0.1" value="1">
+          </div>
+        </div>
+        <div class="canvas-frame" style="margin-top:12px">
+          <canvas id="heatmap-canvas"></canvas>
+        </div>
+        <div id="heatmap-legend"></div>
+        <p class="muted">点选任意像素查看该点 5 根圆锥的完整步进轨迹。行优先对应表面缓冲，null 像素渲染为背景色。</p>
+      </section>
+
+      <section class="tab-panel" id="tab-slice">
+        <div class="ctl-grid">
+          <div class="field"><label for="slice-mip">Mip 层级</label><select id="slice-mip"></select></div>
+          <div class="field"><label for="slice-dir">方向套（仅各向异性 L≥1）</label>
+            <select id="slice-dir">
+              <option value="0">+X</option><option value="1">-X</option>
+              <option value="2">+Y</option><option value="3">-Y</option>
+              <option value="4">+Z</option><option value="5">-Z</option>
+            </select>
+          </div>
+          <div class="field"><label for="slice-axis">切片轴</label>
+            <select id="slice-axis"><option value="0">X</option><option value="1" selected>Y</option><option value="2">Z</option></select>
+          </div>
+          <div class="field"><label for="slice-channel">显示通道</label>
+            <select id="slice-channel">
+              <option value="rgba" selected>预乘 RGB</option>
+              <option value="a">覆盖 α</option>
+              <option value="r">R</option><option value="g">G</option><option value="b">B</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px">
+          <label>切片坐标 <span id="slice-layer-val">1</span></label>
+          <input type="range" id="slice-layer" min="0" max="15" value="1">
+        </div>
+        <p id="slice-title" class="mono muted"></p>
+        <div class="canvas-frame"><canvas id="slice-canvas"></canvas></div>
+        <p class="muted" id="slice-readout" hidden
+          style="background:var(--panel-2);padding:8px 10px;border-radius:8px;font-family:ui-monospace,monospace"></p>
+        <h2 style="margin-top:14px">L0 体素编辑（落笔后自动重算）</h2>
+        <div class="swatch-row" id="swatch-row"></div>
+        <p class="muted">在 L0 切片上点击即可落笔或清空；增删体素后 Mipmap 与 5 锥追踪自动重建。粗层级为只读，点击查看该格 RGBA。</p>
+      </section>
+
+      <section class="tab-panel" id="tab-inspect">
+        <div id="inspector-host"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script type="module" src="src/app.js"></script>
