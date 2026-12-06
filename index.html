@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>表情修形校样台 · Pose Corrective Field</title>
+  <meta name="description" content="按 samples/pose-correctives.json 导入基础三角网格与最多 48 个标定姿势，自研有限范围核联立求解，标定精确还原，约分分数导出。" />
+  <link rel="stylesheet" href="src/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26 L12 8 L20 26 Z' fill='%233556e0'/%3E%3Cpath d='M12 8 L28 12 L20 26 Z' fill='%237c95ff'/%3E%3Ccircle cx='23' cy='7' r='3' fill='%23ffb020'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 27 L11 7 L19 27 Z" fill="#3556e0" />
+        <path d="M11 7 L29 11 L19 27 Z" fill="#7c95ff" />
+        <path d="M3 27 L19 27" stroke="#1d2b57" stroke-width="1.4" />
+        <circle cx="24" cy="6" r="3.4" fill="#ffb020" stroke="#fff" stroke-width="1.4" />
+      </svg>
+      <div class="brand-text">
+        <h1>角色表情修形校样台</h1>
+        <p>Pose Corrective Field · 有限范围核联立 · 标定精确还原 · 分数导出</p>
+      </div>
+    </div>
+
+    <div class="status-cluster" aria-live="polite">
+      <span id="sourceBadge" class="badge badge-source" title="当前数据来源">尚未加载</span>
+      <span id="solveBadge" class="badge" role="status"><i class="dot"></i><span id="solveBadgeText">初始化中…</span></span>
+      <span id="residBadge" class="badge badge-mono">标定残差 —</span>
+    </div>
+
+    <div class="header-actions">
+      <button id="importBtn" class="btn btn-ghost" type="button">导入 JSON</button>
+      <input id="fileInput" type="file" accept=".json,application/json" hidden />
+      <button id="reloadBtn" class="btn btn-ghost" type="button" title="重新读取 samples/pose-correctives.json">重载样例</button>
+      <button id="exportObjTop" class="btn btn-primary" type="button">导出 OBJ · 分数</button>
+      <button id="exportJsonTop" class="btn btn-ghost" type="button">分数 JSON</button>
+    </div>
+  </header>
+
+  <div id="alertBar" class="alert-bar" hidden role="alert">
+    <div class="alert-icon" id="alertIcon">!</div>
+    <div class="alert-body">
+      <strong id="alertTitle">方程不可逆</strong>
+      <p id="alertText"></p>
+      <div id="correlatedList" class="corr-list"></div>
+      <div id="corrRel" class="corr-rel mono"></div>
+    </div>
+    <div class="alert-actions">
+      <button id="recoverBtn" class="btn btn-warn" type="button">恢复上次有效参数</button>
+      <button id="dismissAlertBtn" class="btn btn-ghost" type="button">收起</button>
+    </div>
+  </div>
+
+  <main class="layout">
+    <!-- 左栏：控制杆 / 半径 / 诊断 -->
+    <aside class="col col-left">
+      <section class="card">
+        <h2><span class="step">1</span>当前控制量 <span class="hint">四个整数 · [-32,32] · 双杆联动</span></h2>
+        <div class="sticks">
+          <div class="stick" id="stick0" data-pair="0" tabindex="0" role="slider"
+               aria-label="控制杆 A：控制量 c0、c1" aria-valuemin="-32" aria-valuemax="32" aria-valuenow="0">
+            <div class="stick-track" id="stickTrack0"><div class="stick-knob" id="knob0"></div></div>
+            <div class="stick-label">控制杆 A · c0 / c1</div>
+            <div class="stick-values mono" id="stickVals0"></div>
+          </div>
+          <div class="stick" id="stick1" data-pair="1" tabindex="0" role="slider"
+               aria-label="控制杆 B：控制量 c2、c3" aria-valuemin="-32" aria-valuemax="32" aria-valuenow="0">
+            <div class="stick-track" id="stickTrack1"><div class="stick-knob" id="knob1"></div></div>
+            <div class="stick-label">控制杆 B · c2 / c3</div>
+            <div class="stick-values mono" id="stickVals1"></div>
+          </div>
+        </div>
+        <div id="curSliders"></div>
+        <div class="row-actions">
+          <button id="resetCurBtn" class="btn btn-ghost btn-sm" type="button">复位到文件 controls</button>
+          <span id="rangeBadge" class="range-badge"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">2</span>影响半径 R <span class="hint">共用整数 · [1,64]</span></h2>
+        <div class="slider-row">
+          <label for="radiusRange">R</label>
+          <input type="range" id="radiusRange" min="1" max="64" step="1" value="5" />
+          <input type="number" id="radiusNum" class="num-input mono" min="1" max="64" step="1" value="5"
+                 aria-label="半径 R 数值" />
+        </div>
+        <div class="formula mono">
+          D₄(a,b) = Σₖ₌₀³ (aₖ − bₖ)²　|　K(a,b) = max(0, 1 − D₄ / R²)²<br />
+          K 支撑有限：D₄ ≥ R² 时权重为 0；两杆同推时各样本核权叠加，修形自然重叠融合
+        </div>
+        <div class="kv"><span>当前落入范围的标定样本</span><b id="inRangeCount" class="mono">—</b></div>
+        <div class="kv"><span>联立矩阵 / 右端分量</span><b id="matrixInfo" class="mono">—</b></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">3</span>求解诊断</h2>
+        <div id="diagOk">
+          <div class="kv"><span>求解方式</span><b>自研秩揭示 LU · 部分主元</b></div>
+          <div class="kv"><span>标定最大还原残差</span><b id="diagResidual" class="mono">—</b></div>
+          <div class="kv"><span>消元最小主元</span><b id="diagPivot" class="mono">—</b></div>
+          <div class="kv"><span>标定姿势 / 顶点 / 输出</span><b id="diagCounts" class="mono">—</b></div>
+          <button id="injectDupBtn" class="btn btn-ghost btn-sm btn-block" type="button"
+                  style="margin-top:8px" title="把第二个标定姿势的四个控制量改成与第一个完全相同，触发秩亏">
+            注入相关样本（演示奇异处理）
+          </button>
+        </div>
+        <div id="diagBad" hidden>
+          <p id="diagBadText" style="margin:0;font-size:12.5px;color:var(--danger)"></p>
+        </div>
+      </section>
+
+      <details class="card help-card">
+        <summary>数据格式与求解约定</summary>
+        <div class="help-body">
+          <p>页面读取 <code>samples/pose-correctives.json</code>（也可用「导入 JSON」载入同构文件，最多 48 个姿势、4096 顶点）：</p>
+          <ul>
+            <li><code>vertices</code>：基础整数坐标；<code>faces</code>：三角面，顶点编号从 0 开始。</li>
+            <li>每个姿势含四个 <code>[-32,32]</code> 整数控制量与稀疏 <code>delta</code>（每项 <code>[顶点, dx, dy, dz]</code>）。</li>
+            <li>对每个顶点的每个分量，以全部姿势建 K 矩阵联立 <code>K·c = d</code>；某姿势未列出的顶点位移按 <b>0</b> 参与。</li>
+            <li>当前位移 = Σⱼ cⱼ·K(当前控制量, pⱼ)；当前姿态在所有核范围外时权重全 0，回到基础网格。</li>
+            <li>K 不可逆时列出一组相关样本并冻结上次有效结果；导出始终来自基础网格 + 最新有效位移，坐标用约分分数。</li>
+          </ul>
+        </div>
+      </details>
+    </aside>
+
+    <!-- 中栏：三维视口 + 顶点核对 -->
+    <section class="col col-center">
+      <div class="stage" id="stage">
+        <canvas id="view" aria-label="网格三维预览"></canvas>
+        <div class="vp-toolbar">
+          <button class="tool-btn active" id="toggleEdges" type="button" aria-pressed="true">线框</button>
+          <button class="tool-btn active" id="toggleGhost" type="button" aria-pressed="true">基础叠影</button>
+          <button class="tool-btn" id="toggleHeat" type="button" aria-pressed="false">位移热力</button>
+          <label class="tool-select">标定箭头
+            <select id="arrowPoseSelect" aria-label="选择显示标定位移箭头的姿势">
+              <option value="-1">关闭</option>
+            </select>
+          </label>
+          <button class="tool-btn" id="toggleAuto" type="button" aria-pressed="false">自动旋转</button>
+          <button class="tool-btn" id="resetView" type="button">复位视角</button>
+        </div>
+        <div class="vp-hint">左键拖拽旋转 · Shift / 右键拖拽平移 · 滚轮缩放 · 单击顶点核对 · 双击复位</div>
+        <div class="heat-legend" id="heatLegend" hidden>
+          位移幅度
+          <div class="bar"></div>
+          <div class="ends"><span>0</span><span id="heatMaxLabel">max</span></div>
+        </div>
+      </div>
+
+      <section class="card inspector-card">
+        <div class="inspector-head">
+          <h2><span class="step" style="background:var(--teal);color:#fff">✓</span>顶点核对 <span class="hint">三维预览与导出共用同一最新有效解</span></h2>
+          <label>顶点
+            <select id="vertexSelect" aria-label="选择核对顶点"></select>
+          </label>
+        </div>
+        <div class="inspector-grid">
+          <div class="item">
+            <span class="k">基础坐标（整数）</span>
+            <b id="vBase" class="mono">—</b>
+          </div>
+          <div class="item">
+            <span class="k">当前坐标 · 约分分数（与导出一致）<span id="frozenTag" class="frozen-tag" hidden>已冻结为上次有效结果</span></span>
+            <b id="vCoordFrac" class="mono frac">—</b>
+          </div>
+          <div class="item">
+            <span class="k">当前坐标 · 小数（预览浮点）</span>
+            <b id="vCoordDec" class="mono">—</b>
+          </div>
+          <div class="item">
+            <span class="k">位移 Δ · 约分分数</span>
+            <b id="vDispFrac" class="mono frac accent">—</b>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- 右栏：标定姿势编辑 + 导出 -->
+    <aside class="col col-right">
+      <section class="card poses-card">
+        <h2><span class="step">4</span>标定姿势与样本位移 <span class="hint" id="poseCount">0 / 48</span></h2>
+        <div class="pose-table-wrap">
+          <table class="pose-table">
+            <thead>
+              <tr>
+                <th>#</th><th>id</th><th>四个控制量（可编辑）</th><th>Δ</th><th>标定还原残差</th>
+              </tr>
+            </thead>
+            <tbody id="poseTbody"></tbody>
+          </table>
+        </div>
+        <div class="pose-editor">
+          <div class="pose-editor-head">
+            <h3 id="editorTitle">编辑位移项</h3>
+            <span style="display:flex;gap:6px">
+              <button id="addPoseBtn" class="btn btn-ghost btn-sm" type="button">＋ 添加姿势</button>
+              <button id="deletePoseBtn" class="btn btn-danger-ghost btn-sm" type="button">删除该姿势</button>
+            </span>
+          </div>
+          <div class="delta-head">
+            <span>稀疏位移项 [顶点编号, dx, dy, dz]（整数；漏填顶点按 0 联立）</span>
+            <button id="addDeltaBtn" class="btn btn-ghost btn-sm" type="button">＋ 位移项</button>
+          </div>
+          <div class="delta-list" id="deltaList"></div>
+        </div>
+      </section>
+
+      <section class="card export-card">
+        <h2><span class="step">5</span>导出与分数核对</h2>
+        <p class="export-note">
+          导出网格 = 基础网格 + <b>最新有效位移</b>；坐标写为约分分数 <code>p/q</code>
+          （分母为 1 时写整数）。方程奇异期间，导出自动使用<b>上次有效结果</b>。
+        </p>
+        <div class="export-actions">
+          <button id="exportObjBtn" class="btn btn-primary btn-block" type="button">下载 OBJ（分数坐标）</button>
+          <button id="exportJsonBtn" class="btn btn-ghost btn-block" type="button">下载 JSON（分数坐标 + 位移）</button>
+        </div>
+        <div class="frac-preview-head">
+          <span>前 6 个顶点分数坐标预览</span><span id="fracState" class="hint"></span>
+        </div>
+        <pre id="fracPreview" class="frac-preview mono">等待求解…</pre>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="src/sample-fallback.js"></script>
+  <script src="src/field.js"></script>
+  <script src="src/view3d.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
