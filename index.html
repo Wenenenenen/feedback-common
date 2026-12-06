@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23257de0'/%3E%3Cpath d='M3 12h2.2l1.6-5 3.2 11 2.4-8 1.8 4H21' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>掩蔽与子带比特分配核对台 · masking-bit-auditor</title>
+  <script>
+    // 尽早确定主题，避免闪烁
+    (function () {
+      try {
+        var saved = localStorage.getItem('mba-theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 12h2.2l1.6-5 3.2 11 2.4-8 1.8 4H21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="brand-text">
+        <h1>音频心理声学掩蔽 · 32 子带比特分配核对台</h1>
+        <p class="subtitle">分段邻域音调峰 / 线性功率三线合并与消耗标记 / 0.5&nbsp;Bark 邻近删减 / 扩展函数功率域阈值 / 含首次头开销的逐轮 MNR 升档 —— 严格按 <code>samples/spec.md</code>，纯本地手写实现</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="theme-toggle" class="btn ghost" type="button" aria-pressed="false">
+        <span id="theme-icon" aria-hidden="true">🌙</span><span id="theme-label">深色</span>
+      </button>
+      <button id="copy-json-btn" class="btn ghost" type="button" disabled>复制 JSON</button>
+      <button id="export-audit-btn" class="btn ghost" type="button" disabled>导出审计明细</button>
+      <button id="export-json-btn" class="btn primary" type="button" disabled>⬇ 导出核对 JSON</button>
+    </div>
+  </header>
+
+  <!-- 输入与全局参数 -->
+  <section class="card control-card" aria-label="输入与控制">
+    <div class="control-grid">
+      <div class="control-group file-group" id="dropzone" tabindex="0" role="group" aria-label="WAV 文件导入（可拖放）">
+        <input type="file" id="wav-file-input" accept=".wav,audio/wav" hidden>
+        <div class="file-buttons">
+          <button id="wav-pick-btn" class="btn" type="button">选择 WAV…</button>
+          <button id="sample-load-btn" class="btn ghost" type="button">重新载入内置样例</button>
+        </div>
+        <div class="file-meta">
+          <div id="file-info" class="file-info">内置样例初始化中…</div>
+          <div id="status-text" class="status-text" role="status" aria-live="polite">正在加载内置样例并分析…</div>
+        </div>
+      </div>
+
+      <div class="control-group budget-group">
+        <label class="ctrl-label" for="budget-range">每帧比特预算 <strong id="budget-value" class="budget-value">1024</strong> bit</label>
+        <div class="budget-row">
+          <input type="range" id="budget-range" min="0" max="4096" step="1" value="1024" aria-label="每帧比特预算滑块">
+          <input type="number" id="budget-number" class="budget-number" min="0" max="100000" step="1" value="1024" aria-label="每帧比特预算数值">
+        </div>
+        <div class="preset-row" role="group" aria-label="预算快捷值">
+          <button class="chip" type="button" data-budget="256">256</button>
+          <button class="chip" type="button" data-budget="512">512</button>
+          <button class="chip active" type="button" data-budget="1024">1024</button>
+          <button class="chip" type="button" data-budget="2048">2048</button>
+          <button class="chip" type="button" data-budget="3392">满档 3392</button>
+        </div>
+      </div>
+
+      <div class="control-group params-group">
+        <span class="ctrl-label">规格配置 <code>params.json</code>（可替换）</span>
+        <div class="params-row">
+          <input type="file" id="params-file-input" accept=".json,application/json" hidden>
+          <button id="params-pick-btn" class="btn ghost" type="button">替换 params.json</button>
+          <button id="params-reset-btn" class="btn ghost" type="button">恢复内置参数</button>
+        </div>
+        <div id="params-info" class="params-info">fft 512 · hop 256 · 头开销 10 · 每子带帧 12 样点 · 8 个档位</div>
+      </div>
+    </div>
+    <div id="error-banner" class="error-banner" hidden></div>
+  </section>
+
+  <!-- 整轨时间轴 -->
+  <section class="card timeline-card" aria-label="整轨帧时间轴">
+    <div class="timeline-head">
+      <label class="ctrl-label" for="frame-range">帧定位</label>
+      <span id="frame-label" class="frame-label">帧 0 / 0 · t = 0.000 s</span>
+      <div class="frame-nav">
+        <button id="frame-prev" class="btn tiny" type="button" aria-label="上一帧">←</button>
+        <input type="range" id="frame-range" min="0" max="0" step="1" value="0" aria-label="帧选择滑块">
+        <button id="frame-next" class="btn tiny" type="button" aria-label="下一帧">→</button>
+      </div>
+      <span class="timeline-hint">点击/拖动总览条跳转；总览柱高=各帧已用比特</span>
+    </div>
+    <canvas id="timeline-canvas" class="timeline-canvas" role="img" aria-label="整轨各帧比特用量时间轴，点击可跳转帧"></canvas>
+  </section>
+
+  <!-- 统计瓦片 -->
+  <section class="tiles" aria-label="当前帧统计">
+    <div class="tile">
+      <div class="tile-label">当前帧</div>
+      <div class="tile-value" id="tile-frame">–</div>
+      <div class="tile-sub" id="tile-frame-time">等待分析</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">活跃掩蔽源</div>
+      <div class="tile-value" id="tile-maskers">–</div>
+      <div class="tile-sub" id="tile-maskers-split">音调 0 · 非音调 0</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">本帧比特用量</div>
+      <div class="tile-value"><span id="tile-used">–</span><span class="tile-unit">/ <span id="tile-budget">1024</span></span></div>
+      <div class="tile-sub" id="tile-rem">剩余 – bit</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">最终最小 MNR</div>
+      <div class="tile-value" id="tile-min-mnr">–</div>
+      <div class="tile-sub" id="tile-mnr-state">–</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">升档轮次</div>
+      <div class="tile-value" id="tile-rounds">–</div>
+      <div class="tile-sub" id="tile-header-rounds">含首次头开销 0 次</div>
+    </div>
+  </section>
+
+  <!-- 频谱 · 掩蔽曲线 · 源标记（全宽） -->
+  <section class="card chart-card">
+      <div class="card-head wrap">
+        <div class="card-title-block">
+          <h2>频谱 · 全局掩蔽阈值曲线 · 源标记</h2>
+          <p class="card-desc">蓝线 P[k] 功率谱；橙线 LTg（听阈+全部存活源功率域合成）；灰虚线 LTQ。紫三角=音调峰（三线线性功率合并，k−1/k/k+1 已消耗）；青圆=临界带余线合并的非音调源（几何中心）。</p>
+        </div>
+        <div class="scale-toggle" role="group" aria-label="频谱横轴尺度">
+          <button class="seg active" type="button" data-xscale="bark">Bark 尺度</button>
+          <button class="seg" type="button" data-xscale="hz">频率 Hz</button>
+        </div>
+      </div>
+      <div class="legend" id="spectrum-legend">
+        <label class="legend-item"><input type="checkbox" id="lg-P" checked><span class="lg-swatch" style="--sw:var(--c-p)"></span>功率谱 P</label>
+        <label class="legend-item"><input type="checkbox" id="lg-LTg" checked><span class="lg-swatch line" style="--sw:var(--c-ltg)"></span>全局阈值 LTg</label>
+        <label class="legend-item"><input type="checkbox" id="lg-LTQ" checked><span class="lg-swatch dash" style="--sw:var(--c-ltq)"></span>绝对听阈 LTQ</label>
+        <span class="legend-item"><span class="mk tri" style="--sw:var(--c-tonal)"></span>音调源 T@k</span>
+        <span class="legend-item"><span class="mk cir" style="--sw:var(--c-nontonal)"></span>非音调源 N@k</span>
+        <label class="legend-item"><input type="checkbox" id="lg-removed"><span class="mk hollow"></span>已剔除候选</label>
+        <span class="legend-note">悬停查看数值 · 点击标记定位源表行 · 行悬停高亮标记</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="spectrum-canvas" role="img" aria-label="功率谱、听阈、全局掩蔽阈值与掩蔽源标记图"></canvas>
+        <div id="spectrum-tooltip" class="chart-tooltip" hidden></div>
+      </div>
+      <div class="chart-foot" id="spectrum-foot"></div>
+  </section>
+
+  <!-- 本帧掩蔽源清单与开关（全宽表格） -->
+  <section class="card masker-card">
+      <div class="card-head">
+        <div class="card-title-block">
+          <h2>本帧掩蔽源清单与开关</h2>
+          <p class="card-desc">开关对应 §4 听阈过滤阶段的手动禁用；每次切换都从原始候选重跑删减、LTg、SMR 与分配。被邻近淘汰的源，在较强邻源被关闭后会重新参与。</p>
+        </div>
+        <button id="masker-reset-btn" class="btn tiny" type="button">重置本帧开关</button>
+      </div>
+      <div class="table-wrap masker-table-wrap">
+        <table class="data-table" id="masker-table">
+          <thead>
+            <tr>
+              <th class="col-switch">启用</th>
+              <th>类型</th>
+              <th class="num">k</th>
+              <th class="num">频率</th>
+              <th class="num">Bark</th>
+              <th class="num">spl / dB</th>
+              <th class="num">LTQ / dB</th>
+              <th>状态 / 依据</th>
+            </tr>
+          </thead>
+          <tbody id="masker-tbody"></tbody>
+        </table>
+      </div>
+  </section>
+
+  <!-- 子带 SMR / 分配 -->
+  <section class="grid-sub">
+    <div class="card chart-card">
+      <div class="card-head">
+        <div class="card-title-block">
+          <h2>32 子带 SMR、档位 SNR 与比特分配</h2>
+          <p class="card-desc">上：蓝柱 SMR = max<sub>k∈sb</sub> P[k] − min<sub>k∈sb</sub> LTg[k]；紫点线为当前档 SNR；柱点连线绿色=MNR≥0（档位 SNR 盖住 SMR），红色=MNR&lt;0。下：各子带分配比特数（颜色按档位序号的蓝色阶）。</p>
+        </div>
+      </div>
+      <div class="canvas-wrap smr-wrap">
+        <canvas id="smr-canvas" role="img" aria-label="32 子带 SMR 柱状图与分配档位 SNR 曲线"></canvas>
+        <div id="smr-tooltip" class="chart-tooltip" hidden></div>
+      </div>
+      <div class="canvas-wrap bits-wrap">
+        <canvas id="bits-canvas" role="img" aria-label="32 子带分配比特数柱状图"></canvas>
+        <div id="bits-tooltip" class="chart-tooltip" hidden></div>
+      </div>
+    </div>
+
+    <div class="card alloc-card">
+      <div class="card-head">
+        <div class="card-title-block">
+          <h2>子带分配明细（当前帧）</h2>
+          <p class="card-desc">cost 为升到下一档的增量：<code>(bits<sub>b</sub>−bits<sub>a</sub>)×12</code>，且仅当 a 为 0 档时加收 <code>header_bits=10</code>。悬停行高亮左图，点击行筛选轮次表。</p>
+        </div>
+      </div>
+      <div class="table-wrap alloc-table-wrap">
+        <table class="data-table compact" id="alloc-table">
+          <thead>
+            <tr>
+              <th class="num">sb</th><th>k 范围</th><th class="num">SMR</th>
+              <th class="num">档</th><th class="num">bits</th><th class="num">SNR</th>
+              <th class="num">MNR</th><th class="num">已花</th><th class="num">下档 cost</th>
+            </tr>
+          </thead>
+          <tbody id="alloc-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 轮次 trace + 公式 -->
+  <section class="grid-bottom">
+    <div class="card trace-card">
+      <div class="card-head">
+        <div class="card-title-block">
+          <h2>逐轮升档核对（当前帧）</h2>
+          <p class="card-desc">每轮在所有“未到最高档且下一档 cost≤剩余预算”的子带中，选择当前 MNR 最小者（|ΔMNR|≤1e-12 取小 sb）；负担不起全局最小 MNR 的子带不会导致提前结束。</p>
+        </div>
+        <div class="trace-filter">
+          <label for="trace-filter" class="ctrl-label">筛选</label>
+          <select id="trace-filter" class="select">
+            <option value="all">全部轮次</option>
+            <option value="header">仅首次升档（含头开销）</option>
+            <option value="sb">仅选中子带</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap trace-table-wrap">
+        <table class="data-table compact" id="trace-table">
+          <thead>
+            <tr>
+              <th class="num">轮</th><th class="num">sb</th><th>档位变化</th>
+              <th class="num">增量 cost</th><th class="num">头开销</th>
+              <th class="num">升前 MNR</th><th class="num">升前余量</th>
+            </tr>
+          </thead>
+          <tbody id="trace-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card formula-card">
+      <h2>公式与约定速查</h2>
+      <details open>
+        <summary>§2 功率谱（512 点周期 Hann，hop 256，末帧补零）</summary>
+        <pre>w[n] = 0.5·(1 − cos(2πn/512))
+X[k] = Σ (x[n]·w[n])·e^(−j2πkn/512)
+P[k] = max(−200, 96 + 10·log10(|X[k]|²/512² + 1e-30))</pre>
+      </details>
+      <details>
+        <summary>§3 音调峰与三线合并</summary>
+        <pre>k=3..249 升序；局部峰 P[k]&gt;P[k−1]、P[k]≥P[k+1]
+邻域：k≤62 → ±2；63..126 → ±{2,3}；≥127 → ±{2..6}
+且对所有偏移 j 有 P[k]−P[k+j] ≥ 7 dB
+P_tm = 10·log10(Σ_{l=k−1..k+1} 10^(P[l]/10))
+置 consumed[k−1,k,k+1]=true
+非音调：每临界带收集未消耗线 U，
+P_nm = 10·log10(Σ_{k∈U} 10^(P[k]/10))
+k̄ = clamp(floor(exp(mean ln k)+0.5), low, high)</pre>
+      </details>
+      <details>
+        <summary>§4 删减顺序（顺序敏感）</summary>
+        <pre>1) 手动禁用源与 spl &lt; ltq[index] 者剔除
+2) 剩余源按 (index 升序, tonal 优先) 排序
+3) 反复取最靠前的相邻对满足
+   bark[b] − bark[a] &lt; 0.5
+   保留 spl 更大者；|Δspl|≤1e-12 取小 index；
+   仍相同保留 tonal；立即删除较弱者并重新扫描
+   （已删源不能再淘汰后续源）</pre>
+      </details>
+      <details>
+        <summary>§5 扩展函数与 SMR（功率域叠加）</summary>
+        <pre>dz = bark[i] − bark[j]，仅 −3 ≤ dz &lt; 8 有贡献
+av(tonal)     = −1.525 − 0.275·bark[j] − 4.5
+av(non_tonal) = −1.525 − 0.175·bark[j] − 0.5
+vf:
+ [−3,−1) 17(dz+1) − (0.4·spl_j+6)
+ [−1, 0) (0.4·spl_j+6)·dz
+ [ 0, 1) −17·dz
+ [ 1, 8) −(dz−1)(17−0.15·spl_j) − 17
+T(i,j) = spl_j + av + vf
+LTg[i] = 10·log10(10^(ltq[i]/10) + Σ_j 10^(T(i,j)/10))
+SMR[sb] = max P[k] − min LTg[k], k∈sb（32 带）</pre>
+      </details>
+      <details>
+        <summary>§6 迭代分配与 §7 导出</summary>
+        <pre>idx[sb]=0；rem=budget
+每轮：可升级且 cost≤rem 的子带中选
+  MNR[sb] = alloc_table[idx[sb]].snr − SMR[sb] 最小者
+  （|ΔMNR|≤1e-12 取小 sb），升一档并扣减 cost
+cost(a→b) = (bits[b]−bits[a])·12
+           + (header_bits=10 若 bits[a]==0)
+导出：sample_rate, frame_count, frame_bit_budget,
+frames[]{ frame_index, maskers[]{index,spl,type},
+  smr[32], alloc_level[32], bits_used, bits_remaining, min_mnr }</pre>
+      </details>
+      <div class="api-note">
+        自动化核对接口：页面暴露 <code>window.MBAEngine</code>（纯引擎，Node 亦可 require）与
+        <code>window.MBAApp.getExportJSON()</code>（当前预算/开关下的 §7 JSON）。
+        仓库 <code>tests/</code> 含 Python 独立参考对拍与 Playwright 冒烟。
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>masking-bit-auditor · 无外部 CDN / 无现成心理声学或音频编码库 · FFT 为自写基-2 迭代实现 · 全部计算在本地浏览器完成</span>
+    <span id="perf-info" class="perf-info"></span>
+  </footer>
+</div>
+
+<script src="assets/default-params.js"></script>
+<script src="assets/sample-wav.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/charts.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
