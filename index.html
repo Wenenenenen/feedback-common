@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>波导校音审计台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* 布局：顶栏 + 工具栏 + 双栏网格（左配置 / 右逐帧检查与波形），窄屏单列 */
+:root {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f4f6f9;
+  --line: #d7dde6;
+  --fg: #17202c;
+  --fg-dim: #5a6675;
+  --accent: #b45309;        /* 铜：管乐 */
+  --accent-soft: #fdeccf;
+  --incident: #1d4ed8;      /* 入射 蓝 */
+  --reflect: #be123c;       /* 反送 红 */
+  --pressure: #047857;      /* 压力 绿 */
+  --warn: #b91c1c;
+  --warn-bg: #fdeaea;
+  --ok: #15803d;
+  --shadow: 0 1px 2px rgba(23,32,44,.06), 0 4px 16px rgba(23,32,44,.06);
+  --radius: 12px;
+  --font-display: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+  --font-body: 'Inter', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Noto Sans Mono CJK SC', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #10151d;
+    --surface: #181f2a;
+    --surface-2: #1f2734;
+    --line: #2c3747;
+    --fg: #e6ebf2;
+    --fg-dim: #98a3b3;
+    --accent: #f0b35e;
+    --accent-soft: #3a2a12;
+    --incident: #7aa2ff;
+    --reflect: #ff7a93;
+    --pressure: #4fd1a5;
+    --warn: #ff8585;
+    --warn-bg: #3a1d1d;
+    --ok: #6ee7a0;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10151d; --surface: #181f2a; --surface-2: #1f2734; --line: #2c3747;
+  --fg: #e6ebf2; --fg-dim: #98a3b3; --accent: #f0b35e; --accent-soft: #3a2a12;
+  --incident: #7aa2ff; --reflect: #ff7a93; --pressure: #4fd1a5;
+  --warn: #ff8585; --warn-bg: #3a1d1d; --ok: #6ee7a0;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 20px 48px; display: flex; flex-direction: column; gap: 16px; }
+
+header.app { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header.app h1 { font-family: var(--font-display); font-size: 22px; margin: 0; letter-spacing: .2px; }
+header.app .sub { color: var(--fg-dim); font-size: 13px; }
+header.app .spacer { flex: 1; }
+.theme-btn { background: var(--surface-2); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+.theme-btn:hover { border-color: var(--accent); }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.panel > .hd { padding: 12px 16px 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.panel > .hd h2 { font-family: var(--font-display); font-size: 15px; margin: 0; }
+.panel > .hd .hint { color: var(--fg-dim); font-size: 12px; }
+.panel > .bd { padding: 14px 16px 16px; }
+
+.grid { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button, .btn {
+  font: inherit; font-weight: 500; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--fg); padding: 7px 14px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] button.primary { color: #1b1205; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #1b1205; } }
+button.ghost { background: transparent; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input, select {
+  font: inherit; color: var(--fg); background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%;
+}
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+label.fld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-dim); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tile { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.tile .k { font-size: 11px; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .08em; }
+.tile .v { font-family: var(--font-mono); font-size: 17px; font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 11px; color: var(--fg-dim); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; background: var(--surface-2); position: sticky; top: 0; }
+td.lbl, th.lbl { text-align: left; }
+td.num, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: none; }
+td input { padding: 4px 6px; font-family: var(--font-mono); font-size: 12px; text-align: right; }
+td input.w-sm { width: 74px; }
+.row-del { padding: 3px 8px; font-size: 12px; color: var(--warn); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.pill.open { background: color-mix(in srgb, var(--pressure) 14%, transparent); color: var(--pressure); }
+.pill.closed { background: color-mix(in srgb, var(--reflect) 14%, transparent); color: var(--reflect); }
+.pill.dirty { background: var(--accent-soft); color: var(--accent); }
+
+.errbox { background: var(--warn-bg); border: 1px solid var(--warn); color: var(--warn); border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+.errbox ul { margin: 6px 0 0; padding-left: 18px; }
+.okbox { color: var(--ok); font-size: 12.5px; }
+
+.drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 12px; text-align: center; color: var(--fg-dim); font-size: 12.5px; cursor: pointer; }
+.drop.drag { border-color: var(--accent); background: var(--accent-soft); }
+
+canvas { width: 100%; display: block; border-radius: 8px; background: var(--surface-2); touch-action: none; }
+.chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--fg-dim); margin-top: 8px; }
+.chart-legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+.scrub-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.frame-num { font-family: var(--font-mono); font-weight: 600; min-width: 110px; }
+.mini { font-size: 12px; padding: 5px 10px; }
+
+.audio-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+select.listen { width: auto; font-family: var(--font-mono); }
+
+footer.foot { color: var(--fg-dim); font-size: 12px; line-height: 1.7; }
+footer.foot code { font-family: var(--font-mono); background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+mark.ev { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 3px; }
+.hidden { display: none !important; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.muted { color: var(--fg-dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="app">
+    <h1>波导校音审计台</h1>
+    <span class="sub">整数管节点波导 · 48 kHz 单声道 · 每帧先拨阀后收波 · 关口在途波原幅折回</span>
+    <span class="spacer"></span>
+    <button class="theme-btn" id="themeBtn" type="button">切换主题</button>
+  </header>
+
+  <section class="panel">
+    <div class="bd toolbar">
+      <button class="primary" id="runBtn" type="button">重新演算</button>
+      <button id="importBtn" type="button">导入 JSON</button>
+      <button class="ghost" id="sampleBtn" type="button">恢复样本</button>
+      <input type="file" id="fileInput" accept=".json,application/json" class="hidden">
+      <span class="muted" id="runStatus">未演算</span>
+    </div>
+    <div class="bd" style="padding-top:0">
+      <div class="drop" id="dropZone">拖入 tube-junction.json，或点击选择文件；也可直接把 JSON 文本粘贴到页面任意位置</div>
+      <div class="errbox hidden" id="errBox" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <!-- 左栏：模型与配置 -->
+    <div class="col">
+      <section class="panel">
+        <div class="hd"><h2>模型概况</h2><span class="hint">只读；管体参数在 JSON 中修改后重新导入</span></div>
+        <div class="bd"><div class="tiles" id="tiles"></div></div>
+      </section>
+
+      <section class="panel">
+        <div class="hd"><h2>阀门事件</h2><span class="hint">[帧, 管号, 端号, 开1关0]</span><span class="pill dirty hidden" id="evDirty">未演算</span></div>
+        <div class="bd stack">
+          <div class="table-scroll">
+            <table id="evTable">
+              <thead><tr><th class="lbl">帧</th><th>管号</th><th>端</th><th>开/关</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="row"><button class="mini" id="addEv" type="button">+ 事件</button>
+            <span class="muted">同帧多条按表内顺序执行（即文件顺序）</span></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="hd"><h2>激励注入</h2><span class="hint">[帧, 节点, 整数]，同帧同点相加</span><span class="pill dirty hidden" id="injDirty">未演算</span></div>
+        <div class="bd stack">
+          <div class="table-scroll">
+            <table id="injTable">
+              <thead><tr><th class="lbl">帧</th><th>节点</th><th>整数激励</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <button class="mini" id="addInj" type="button">+ 注入</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右栏：结果、逐帧、波形 -->
+    <div class="col">
+      <section class="panel">
+        <div class="hd"><h2>测点与导出</h2></div>
+        <div class="bd stack">
+          <div class="row">
+            <label class="fld" style="flex-direction:row;align-items:center;gap:8px">
+              <span>测点节点</span>
+              <select class="listen" id="listenSel"></select>
+            </label>
+            <button id="playBtn" type="button" disabled>▶ 试听</button>
+            <button id="stopBtn" type="button" disabled>■ 停止</button>
+            <button id="wavBtn" type="button" disabled>导出 PCM16 WAV</button>
+          </div>
+          <div class="muted" id="wavInfo"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="hd"><h2>全程压力波形</h2><span class="hint">测点节点，点击或拖动定位帧</span></div>
+        <div class="bd stack">
+          <div style="position:relative">
+            <canvas id="overview" height="180"></canvas>
+            <canvas id="overviewHead" height="180" style="position:absolute;inset:0;background:transparent;pointer-events:none"></canvas>
+          </div>
+          <div class="chart-legend">
+            <span><span class="sw" style="background:var(--pressure)"></span>节点压力 p</span>
+            <span><span class="sw" style="background:var(--accent)"></span>阀门事件</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="hd">
+          <h2>逐帧检查</h2>
+          <span class="hint mono" id="frameReadout"></span>
+        </div>
+        <div class="bd stack">
+          <div class="scrub-row">
+            <button class="mini" id="prevEv" type="button">上一事件</button>
+            <input type="range" id="frameScrub" min="0" step="1" value="0">
+            <button class="mini" id="nextEv" type="button">下一事件</button>
+            <span class="frame-num" id="frameLabel">f 0</span>
+          </div>
+          <div class="row">
+            <label class="fld" style="flex-direction:row;align-items:center;gap:8px">
+              <span>放大窗口选管端</span>
+              <select class="listen" id="endSel"></select>
+            </label>
+          </div>
+          <canvas id="zoom" height="200"></canvas>
+          <div class="chart-legend">
+            <span><span class="sw" style="background:var(--incident)"></span>入射 a（到达波）</span>
+            <span><span class="sw" style="background:var(--reflect)"></span>反送 b</span>
+            <span><span class="sw" style="background:var(--pressure)"></span>节点压力 p</span>
+          </div>
+          <div class="table-scroll">
+            <table id="frameTable">
+              <thead><tr>
+                <th class="lbl">管·端 → 节点</th><th>入射 a</th><th>阀态</th><th>反送 b</th><th>节点压力 p</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-scroll">
+            <table id="nodeTable">
+              <thead><tr><th class="lbl">节点</th><th>本帧激励 exc</th><th>压力 p（已夹 ±2²³）</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <footer class="foot panel"><div class="bd">
+    演算规则：每帧先按事件表顺序拨阀，再收取本帧到达波；<code>p = exc + round(2·Σg·a / Σg)</code> 只计同帧开口，半值远离零，空和为 0；
+    开口反送 <code>b = p − a</code>，关口 <code>b = a</code> 原幅折回，在途波不会因关阀被清空；发出波经 <code>delay</code> 帧到另一端。
+    先夹节点压力、再夹管内波，各至 ±2²³；测点送 PCM16 时再夹至 −32768..32767。上限 24 管 / 480000 帧（10 秒）。
+  </div></footer>
+</div>
+
+<script src="./engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  const TE = window.TubeEngine;
+  const SAMPLE = {"约定":["48kHz单声道；nodes从0起编号，每管的ends为两个不同节点，delay至少1帧，g为正整数导纳。两向管内波初始为0。","每帧按events文件顺序更新port，再收取此帧到达波。命令为[帧,管号,端号,开1关0]；所有端口初始开。","节点压力p=exc+round(2*sum(g*a)/sum(g))，只纳入该节点开口，空和项为0；exc来自injections的[帧,节点,整数]并同帧相加。","开口反送p−a，关口反送a，发出波delay帧后从另一端到达。半值远离零。先夹节点压力，再用该压力算反送并夹管内波，两次各夹至±2^23。测点送PCM16时再夹限。"],"nodes":3,"tubes":[{"ends":[0,1],"delay":63,"g":2},{"ends":[1,2],"delay":79,"g":1}],"frames":12000,"listen":1,"injections":[[0,0,6000]],"events":[[110,1,1,0],[430,1,1,1]]};
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    runBtn: $('runBtn'), importBtn: $('importBtn'), sampleBtn: $('sampleBtn'), fileInput: $('fileInput'),
+    runStatus: $('runStatus'), drop: $('dropZone'), err: $('errBox'), tiles: $('tiles'),
+    evTable: $('evTable'), evDirty: $('evDirty'), addEv: $('addEv'),
+    injTable: $('injTable'), injDirty: $('injDirty'), addInj: $('addInj'),
+    listenSel: $('listenSel'), playBtn: $('playBtn'), stopBtn: $('stopBtn'), wavBtn: $('wavBtn'), wavInfo: $('wavInfo'),
+    overview: $('overview'), overviewHead: $('overviewHead'), scrub: $('frameScrub'), frameLabel: $('frameLabel'), frameReadout: $('frameReadout'),
+    prevEv: $('prevEv'), nextEv: $('nextEv'), endSel: $('endSel'), zoom: $('zoom'),
+    frameTable: $('frameTable'), nodeTable: $('nodeTable'), themeBtn: $('themeBtn')
+  };
+
+  let model = JSON.parse(JSON.stringify(SAMPLE)); // 编辑中的模型
+  let result = null;        // 最近一次成功演算
+  let currentFrame = 0;
+  let dirty = false;
+  let audioCtx = null, sourceNode = null;
+
+  // ---------- 主题 ----------
+  try {
+    const t = localStorage.getItem('tja-theme');
+    if (t) document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+  els.themeBtn.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('tja-theme', next); } catch (e) {}
+    if (result) { drawOverview(); drawZoom(); }
+  });
+
+  // ---------- 工具 ----------
+  function fmtTime(f) {
+    return (f / TE.SAMPLE_RATE).toFixed(4) + ' s';
+  }
+
+  function setError(msgs) {
+    if (!msgs || !msgs.length) { els.err.classList.add('hidden'); els.err.innerHTML = ''; return; }
+    els.err.classList.remove('hidden');
+    els.err.innerHTML = '演算被拦截，请先修正：<ul>' +
+      msgs.map(m => '<li>' + escapeHtml(m) + '</li>').join('') + '</ul>';
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function setDirty(d) {
+    dirty = d;
+    els.evDirty.classList.toggle('hidden', !d);
+    els.injDirty.classList.toggle('hidden', !d);
+    els.runBtn.textContent = d ? '重新演算（配置已改）' : '重新演算';
+  }
+
+  // ---------- 概况磁贴 ----------
+  function renderTiles() {
+    const t = els.tiles;
+    t.innerHTML = '';
+    const items = [
+      ['节点数', model.nodes], ['管数', model.tubes.length + ' / 24'],
+      ['总帧数', model.frames], ['时长', fmtTime(model.frames)],
+      ['阀门事件', model.events.length], ['激励条数', model.injections.length],
+      ['测点节点', model.listen]
+    ];
+    items.forEach(([k, v]) => {
+      const d = document.createElement('div'); d.className = 'tile';
+      d.innerHTML = '<div class="k"></div><div class="v"></div>';
+      d.querySelector('.k').textContent = k; d.querySelector('.v').textContent = v;
+      t.appendChild(d);
+    });
+  }
+
+  // ---------- 事件 / 注入 可编辑表 ----------
+  function makeCellInput(val, small) {
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.value = val; if (small) inp.className = 'w-sm';
+    return inp;
+  }
+  function renderEventTable() {
+    const tb = els.evTable.querySelector('tbody'); tb.innerHTML = '';
+    model.events.forEach((ev, i) => {
+      const tr = document.createElement('tr');
+      const cells = [0, 1, 2, 3].map(idx => {
+        const td = document.createElement('td');
+        const inp = makeCellInput(ev[idx], true);
+        inp.addEventListener('input', () => { ev[idx] = parseInt(inp.value, 10); setDirty(true); });
+        td.appendChild(inp); return td;
+      });
+      const del = document.createElement('td');
+      const b = document.createElement('button'); b.className = 'row-del'; b.type = 'button'; b.textContent = '删';
+      b.addEventListener('click', () => { model.events.splice(i, 1); renderEventTable(); setDirty(true); });
+      del.appendChild(b);
+      tr.append(...cells, del); tb.appendChild(tr);
+    });
+  }
+  function renderInjTable() {
+    const tb = els.injTable.querySelector('tbody'); tb.innerHTML = '';
+    model.injections.forEach((inj, i) => {
+      const tr = document.createElement('tr');
+      const cells = [0, 1, 2].map(idx => {
+        const td = document.createElement('td');
+        const inp = makeCellInput(inj[idx], true);
+        inp.addEventListener('input', () => { inj[idx] = parseInt(inp.value, 10); setDirty(true); });
+        td.appendChild(inp); return td;
+      });
+      const del = document.createElement('td');
+      const b = document.createElement('button'); b.className = 'row-del'; b.type = 'button'; b.textContent = '删';
+      b.addEventListener('click', () => { model.injections.splice(i, 1); renderInjTable(); setDirty(true); });
+      del.appendChild(b);
+      tr.append(...cells, del); tb.appendChild(tr);
+    });
+  }
+  els.addEv.addEventListener('click', () => {
+    model.events.push([Math.min(currentFrame, model.frames - 1), 0, 0, 0]);
+    renderEventTable(); setDirty(true);
+  });
+  els.addInj.addEventListener('click', () => {
+    model.injections.push([Math.min(currentFrame, model.frames - 1), 0, 1000]);
+    renderInjTable(); setDirty(true);
+  });
+
+  // ---------- 演算 ----------
+  function runSim() {
+    stopAudio();
+    const check = TE.validateModel(model);
+    if (check.errors.length) { setError(check.errors); els.runStatus.textContent = '校验失败'; return; }
+    setError(null);
+    try {
+      result = TE.simulate(model);
+    } catch (e) { setError([e.message]); return; }
+    currentFrame = Math.min(currentFrame, result.frames - 1);
+    els.scrub.max = result.frames - 1;
+    els.scrub.value = currentFrame;
+    fillSelectors();
+    renderFrame(); drawOverview(); updateOverviewHead(); drawZoom();
+    els.playBtn.disabled = false; els.stopBtn.disabled = false; els.wavBtn.disabled = false;
+    els.runStatus.textContent = '已演算 ' + result.frames.toLocaleString() + ' 帧 · ' + fmtTime(result.frames);
+    els.wavInfo.textContent = '';
+    setDirty(false);
+    try { localStorage.setItem('tja-model', JSON.stringify(model)); } catch (e) {}
+  }
+  els.runBtn.addEventListener('click', runSim);
+
+  function fillSelectors() {
+    const prevListen = parseInt(els.listenSel.value, 10);
+    els.listenSel.innerHTML = '';
+    for (let n = 0; n < result.nodes; n++) {
+      const o = document.createElement('option'); o.value = n; o.textContent = '节点 ' + n;
+      els.listenSel.appendChild(o);
+    }
+    els.listenSel.value = (Number.isInteger(prevListen) && prevListen < result.nodes) ? prevListen : model.listen;
+
+    const prevEnd = els.endSel.value;
+    els.endSel.innerHTML = '';
+    result.tubes.forEach((t, ti) => {
+      [0, 1].forEach(e => {
+        const o = document.createElement('option');
+        o.value = ti + '-' + e;
+        o.textContent = '管' + ti + '·端' + e + ' → 节点' + t.ends[e] + '（g=' + t.g + ', delay=' + t.delay + '）';
+        els.endSel.appendChild(o);
+      });
+    });
+    if (prevEnd && [...els.endSel.options].some(o => o.value === prevEnd)) els.endSel.value = prevEnd;
+  }
+  els.listenSel.addEventListener('change', () => {
+    model.listen = parseInt(els.listenSel.value, 10);
+    drawOverview(); updateOverviewHead(); renderFrame();
+    try { localStorage.setItem('tja-model', JSON.stringify(model)); } catch (e) {}
+  });
+  els.endSel.addEventListener('change', () => drawZoom());
+
+  // ---------- 逐帧 ----------
+  function renderFrame() {
+    if (!result) return;
+    const f = currentFrame;
+    els.frameLabel.textContent = 'f ' + f;
+    els.frameReadout.textContent = '帧 ' + f + ' / ' + (result.frames - 1) + ' · ' + fmtTime(f);
+
+    const ftb = els.frameTable.querySelector('tbody'); ftb.innerHTML = '';
+    result.tubes.forEach((t, ti) => {
+      [0, 1].forEach(e => {
+        const a = result.arrivals[ti][e][f];
+        const open = result.isOpen(ti, e, f);
+        const b = result.reflected(ti, e, f);
+        const p = result.pressure[t.ends[e]][f];
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td class="lbl"></td><td class="num"></td><td></td><td class="num"></td><td class="num"></td>';
+        tr.children[0].textContent = '管' + ti + '·端' + e + ' → 节点' + t.ends[e];
+        tr.children[1].textContent = a;
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + (open ? 'open' : 'closed');
+        pill.textContent = open ? '开' : '关（原幅折回）';
+        tr.children[2].appendChild(pill);
+        tr.children[3].textContent = b;
+        tr.children[4].textContent = p;
+        ftb.appendChild(tr);
+      });
+    });
+
+    const ntb = els.nodeTable.querySelector('tbody'); ntb.innerHTML = '';
+    for (let n = 0; n < result.nodes; n++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td class="lbl"></td><td class="num"></td><td class="num"></td>';
+      tr.children[0].textContent = '节点 ' + n + (n === model.listen ? '（测点）' : '');
+      tr.children[1].textContent = result.excAt(n, f);
+      tr.children[2].textContent = result.pressure[n][f];
+      ntb.appendChild(tr);
+    }
+  }
+
+  els.scrub.addEventListener('input', () => {
+    currentFrame = parseInt(els.scrub.value, 10);
+    renderFrame(); drawZoom(); updateOverviewHead();
+  });
+  function eventFrames() {
+    return [...new Set(model.events.map(e => e[0]))].sort((a, b) => a - b);
+  }
+  els.prevEv.addEventListener('click', () => {
+    const fs = eventFrames().filter(x => x < currentFrame);
+    if (fs.length) { currentFrame = fs[fs.length - 1]; syncScrub(); }
+  });
+  els.nextEv.addEventListener('click', () => {
+    const fs = eventFrames().filter(x => x > currentFrame);
+    if (fs.length) { currentFrame = fs[0]; syncScrub(); }
+  });
+  function syncScrub() { els.scrub.value = currentFrame; renderFrame(); drawZoom(); updateOverviewHead(); }
+
+  // ---------- Canvas ----------
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function setupCanvas(cv) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth || cv.parentElement.clientWidth;
+    const h = parseInt(cv.getAttribute('height'), 10);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+  function drawGrid(ctx, w, h, fg, line) {
+    ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.globalAlpha = .6;
+    for (let i = 1; i < 4; i++) {
+      const y = (h * i) / 4;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawOverview() {
+    if (!result) return;
+    const { ctx, w, h } = setupCanvas(els.overview);
+    const node = parseInt(els.listenSel.value, 10);
+    const data = result.pressure[node];
+    const F = result.frames;
+    drawGrid(ctx, w, h, cssVar('--fg-dim'), cssVar('--line'));
+    let maxAbs = 1;
+    for (let i = 0; i < F; i++) maxAbs = Math.max(maxAbs, Math.abs(data[i]));
+    const mid = h / 2, amp = h / 2 - 8;
+    const xOf = f => (f / Math.max(1, F - 1)) * w;
+
+    // 阀门事件竖线
+    ctx.strokeStyle = cssVar('--accent'); ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    eventFrames().forEach(f => {
+      const x = xOf(f);
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // 压力折线（逐像素 min/max 聚合，保证长波形不丢峰）
+    ctx.strokeStyle = cssVar('--pressure'); ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    const pxPerFrame = w / F;
+    if (pxPerFrame >= 1) {
+      for (let f = 0; f < F; f++) {
+        const x = xOf(f), y = mid - (data[f] / maxAbs) * amp;
+        f === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+    } else {
+      const framesPerPx = Math.ceil(F / w);
+      for (let x = 0; x < w; x++) {
+        const s = x * framesPerPx, e = Math.min(F, s + framesPerPx);
+        let mn = data[s], mx = data[s];
+        for (let f = s + 1; f < e; f++) { mn = Math.min(mn, data[f]); mx = Math.max(mx, data[f]); }
+        ctx.moveTo(x, mid - (mx / maxAbs) * amp);
+        ctx.lineTo(x, mid - (mn / maxAbs) * amp);
+      }
+    }
+    ctx.stroke();
+
+    // 零轴
+    ctx.strokeStyle = cssVar('--fg-dim'); ctx.globalAlpha = .5;
+    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // 量程标注
+    ctx.fillStyle = cssVar('--fg-dim'); ctx.font = '10px ' + cssVar('--font-mono');
+    ctx.fillText('±' + maxAbs.toLocaleString(), 4, 12);
+  }
+  // 播放头在独立透明层，拖动时只重画这一层
+  function updateOverviewHead() {
+    if (!result) return;
+    const { ctx, w, h } = setupCanvas(els.overviewHead);
+    ctx.clearRect(0, 0, w, h);
+    const x = (currentFrame / Math.max(1, result.frames - 1)) * w;
+    ctx.strokeStyle = cssVar('--fg'); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    ctx.fillStyle = cssVar('--accent');
+    ctx.beginPath(); ctx.arc(x, h / 2, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // 概览图点击/拖动定位
+  function seekFromEvent(ev) {
+    const rect = els.overview.getBoundingClientRect();
+    const x = Math.min(rect.width, Math.max(0, ev.clientX - rect.left));
+    currentFrame = Math.round((x / rect.width) * (result.frames - 1));
+    syncScrub();
+  }
+  let dragging = false;
+  els.overview.addEventListener('pointerdown', e => { if (!result) return; dragging = true; els.overview.setPointerCapture(e.pointerId); seekFromEvent(e); });
+  els.overview.addEventListener('pointermove', e => { if (dragging) seekFromEvent(e); });
+  els.overview.addEventListener('pointerup', () => { dragging = false; });
+
+  const ZOOM_HALF = 100; // 每侧帧数
+  function drawZoom() {
+    if (!result) return;
+    const { ctx, w, h } = setupCanvas(els.zoom);
+    const [ti, e] = els.endSel.value.split('-').map(Number);
+    const node = result.tubes[ti].ends[e];
+    const F = result.frames;
+    const f0 = Math.max(0, currentFrame - ZOOM_HALF);
+    const f1 = Math.min(F - 1, currentFrame + ZOOM_HALF);
+    drawGrid(ctx, w, h, cssVar('--fg-dim'), cssVar('--line'));
+
+    let maxAbs = 1;
+    for (let f = f0; f <= f1; f++) {
+      maxAbs = Math.max(maxAbs, Math.abs(result.arrivals[ti][e][f]),
+        Math.abs(result.reflected(ti, e, f)), Math.abs(result.pressure[node][f]));
+    }
+    const mid = h / 2, amp = h / 2 - 10;
+    const xOf = f => ((f - f0) / Math.max(1, f1 - f0)) * w;
+    const yOf = v => mid - (v / maxAbs) * amp;
+
+    function series(getter, color) {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.beginPath();
+      for (let f = f0; f <= f1; f++) {
+        const x = xOf(f), y = yOf(getter(f));
+        f === f0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    series(f => result.arrivals[ti][e][f], cssVar('--incident'));
+    series(f => result.reflected(ti, e, f), cssVar('--reflect'));
+    series(f => result.pressure[node][f], cssVar('--pressure'));
+
+    // 阀门切换竖线（只画本端口）
+    ctx.strokeStyle = cssVar('--accent'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    result.portEvents[ti][e].forEach(pe => {
+      if (pe.f >= f0 && pe.f <= f1) {
+        const x = xOf(pe.f);
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+    });
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = cssVar('--fg-dim'); ctx.globalAlpha = .5;
+    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke(); ctx.globalAlpha = 1;
+
+    // 当前帧游标
+    const hx = xOf(currentFrame);
+    ctx.strokeStyle = cssVar('--fg'); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, h); ctx.stroke();
+
+    ctx.fillStyle = cssVar('--fg-dim'); ctx.font = '10px ' + cssVar('--font-mono');
+    ctx.fillText('f ' + f0 + ' … ' + f1 + '  ±' + maxAbs.toLocaleString(), 4, 12);
+  }
+
+  window.addEventListener('resize', () => { if (result) { drawOverview(); updateOverviewHead(); drawZoom(); } });
+
+  // ---------- 试听 / WAV ----------
+  function currentPcm() { return result.pcm16(parseInt(els.listenSel.value, 10)); }
+  function pcmToFloat32(pcm) {
+    const out = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+    return out;
+  }
+  function stopAudio() {
+    if (sourceNode) { try { sourceNode.stop(); } catch (e) {} sourceNode = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+    els.playBtn.textContent = '▶ 试听';
+  }
+  els.playBtn.addEventListener('click', async () => {
+    if (!result) return;
+    if (audioCtx) { stopAudio(); return; }
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+    const pcm = currentPcm();
+    const buf = audioCtx.createBuffer(1, pcm.length, TE.SAMPLE_RATE);
+    buf.copyToChannel(pcmToFloat32(pcm), 0);
+    sourceNode = audioCtx.createBufferSource();
+    sourceNode.buffer = buf;
+    sourceNode.connect(audioCtx.destination);
+    const startCtxTime = audioCtx.currentTime;
+    const startFrame = currentFrame;
+    sourceNode.start(0, startFrame / TE.SAMPLE_RATE);
+    els.playBtn.textContent = '■ 播放中（点此停）';
+    // 播放头跟随
+    let raf;
+    const tick = () => {
+      if (!audioCtx) return;
+      const f = Math.min(result.frames - 1, startFrame + Math.floor((audioCtx.currentTime - startCtxTime) * TE.SAMPLE_RATE));
+      currentFrame = f; syncScrub();
+      if (f >= result.frames - 1) { stopAudio(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    sourceNode.onended = () => { cancelAnimationFrame(raf); if (audioCtx) stopAudio(); };
+  });
+  els.stopBtn.addEventListener('click', stopAudio);
+
+  els.wavBtn.addEventListener('click', () => {
+    if (!result) return;
+    const node = parseInt(els.listenSel.value, 10);
+    const pcm = currentPcm();
+    const wav = TE.buildWav(pcm);
+    const blob = new Blob([wav], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const name = 'listen-node' + node + '-' + result.frames + 'f.pcm16.wav';
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    els.wavInfo.textContent = '已生成 ' + name + '（' + wav.length.toLocaleString() + ' 字节，48 kHz 单声道 PCM16）。'
+      + '若浏览器未弹出下载，可用试听确认声音，或从控制台取 Blob。';
+  });
+
+  // ---------- 导入 ----------
+  function loadModelText(text) {
+    let obj;
+    try { obj = JSON.parse(text); }
+    catch (e) { setError(['JSON 解析失败：' + e.message]); return; }
+    const check = TE.validateModel(obj);
+    if (check.errors.length) { setError(check.errors); return; }
+    setError(null);
+    model = obj;
+    if (!Array.isArray(model.events)) model.events = [];
+    if (!Array.isArray(model.injections)) model.injections = [];
+    currentFrame = 0;
+    renderTiles(); renderEventTable(); renderInjTable();
+    runSim();
+  }
+  els.importBtn.addEventListener('click', () => els.fileInput.click());
+  els.drop.addEventListener('click', () => els.fileInput.click());
+  els.fileInput.addEventListener('change', () => {
+    const f = els.fileInput.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => loadModelText(rd.result);
+    rd.readAsText(f);
+    els.fileInput.value = '';
+  });
+  ['dragover', 'dragenter'].forEach(ev => els.drop.addEventListener(ev, e => { e.preventDefault(); els.drop.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => els.drop.addEventListener(ev, e => { e.preventDefault(); els.drop.classList.remove('drag'); }));
+  els.drop.addEventListener('drop', e => {
+    const f = e.dataTransfer.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => loadModelText(rd.result);
+    rd.readAsText(f);
+  });
+  document.addEventListener('paste', e => {
+    const txt = e.clipboardData && e.clipboardData.getData('text');
+    if (txt && txt.trim().startsWith('{')) loadModelText(txt);
+  });
+  els.sampleBtn.addEventListener('click', () => {
+    model = JSON.parse(JSON.stringify(SAMPLE)); currentFrame = 0;
+    renderTiles(); renderEventTable(); renderInjTable(); runSim();
+  });
+
+  // ---------- 启动：优先 localStorage 草稿，其次内置样本 ----------
+  (function boot() {
+    let restored = null;
+    try { restored = localStorage.getItem('tja-model'); } catch (e) {}
+    if (restored) {
+      try {
+        const cand = JSON.parse(restored);
+        if (TE.validateModel(cand).errors.length === 0) model = cand;
+      } catch (e) {}
+    }
+    renderTiles(); renderEventTable(); renderInjTable();
+    runSim();
+  })();
+})();
+</script>
+</body>
+</html>
