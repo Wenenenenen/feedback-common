@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>随参考相位去嗡校音台 · Hum Coherent Subtractor</title>
+  <meta name="description" content="按参考电源逐帧相位与包内 16 行基表，对锁相段独立联合拟合直流与最多三组谐波，相干扣除嗡声；支持波形对照、试听与同源 PCM16 导出。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231f6fd0'/%3E%3Cpath d='M2.5 12h2.6l1.9-6.5 3.6 13 2.7-8.5 1.7 2H21.5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-case-ready="0">
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M2 12h3l2-7 4 14 3-10 2 3h6"/>
+          </svg>
+        </span>
+        <div>
+          <h1>随参考相位去嗡校音台</h1>
+          <p class="tagline">逐帧参考相位 · 锁相段独立联合拟合 · 只扣谐波项 · 无现成去嗡接口</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="format-badge">8 kHz · 单声道 · PCM16 · ≤ 60 s</span>
+        <button type="button" id="themeToggle" class="btn btn-ghost" aria-label="切换明暗主题" title="切换明暗主题">
+          <span id="themeIcon" aria-hidden="true">◐</span>
+          <span id="themeLabel">主题</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 载入 -->
+    <section class="card load-card" aria-labelledby="loadTitle">
+      <h2 id="loadTitle" class="card-title">1 · 载入校音包</h2>
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button"
+           aria-label="拖入 hum-phase-cases.zip，或点击选择 ZIP / WAV + reference.json">
+        <div class="drop-inner">
+          <svg class="drop-icon" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V4m0 0L7 9m5-5 5 5"/>
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          <p class="drop-text">把 <code>hum-phase-cases.zip</code> 拖到这里，或 <button type="button" class="link-btn" id="pickFilesBtn">点击选择文件</button></p>
+          <p class="drop-hint">支持单个 ZIP（内含 transfer.wav 与 reference.json），也可多选 <code>.wav</code> 与 <code>reference.json</code>；页面打开时会自动尝试载入仓库内 <code>samples/hum-phase-cases.zip</code></p>
+          <input type="file" id="fileInput" multiple accept=".zip,.wav,.json,audio/wav,audio/x-wav,application/json" hidden>
+        </div>
+      </div>
+      <div class="load-row">
+        <button type="button" id="loadSampleBtn" class="btn btn-primary">载入包内样例 hum-phase-cases.zip</button>
+        <div class="case-meta" id="caseMeta" aria-live="polite">尚未载入案例</div>
+      </div>
+      <div id="errorBox" class="error-box" hidden role="alert">
+        <strong>处理失败：</strong><span id="errorDetail"></span>
+      </div>
+      <div id="statusText" class="status-line" aria-live="polite"></div>
+    </section>
+
+    <!-- 参数 -->
+    <section class="card" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle" class="card-title">2 · 拟合设置</h2>
+      <div class="settings-row">
+        <label class="field">
+          <span class="field-label">每段联合拟合的谐波组数 H（基表前 2H 列 + 直流列，最多 3 组）</span>
+          <select id="harmonicsSelect" class="select">
+            <option value="1">H = 1（h1 余弦 + 正弦）</option>
+            <option value="2" selected>H = 2（h1 + h2）</option>
+            <option value="3">H = 3（h1 + h2 + h3）</option>
+          </select>
+        </label>
+        <div class="settings-note" id="harmonicsNote">包内 <code>reference.json</code> 声明 <code>harmonics = 2</code>，已按约定取前 4 个谐波列。切换 H 会对所有锁相段重新独立拟合并重建导出。</div>
+      </div>
+      <div class="legend-row" aria-hidden="true">
+        <span class="legend-item"><i class="swatch swatch-orig"></i>原音波形</span>
+        <span class="legend-item"><i class="swatch swatch-res"></i>残差（去嗡后）</span>
+        <span class="legend-item"><i class="swatch swatch-ok"></i>锁相段·拟合唯一</span>
+        <span class="legend-item"><i class="swatch swatch-bad"></i>锁相段·无解保留</span>
+        <span class="legend-item"><i class="swatch swatch-cal"></i>标定区间（顶部条）</span>
+        <span class="legend-item"><i class="swatch swatch-fade"></i>淡变边界</span>
+      </div>
+    </section>
+
+    <!-- 段报告 -->
+    <section class="card" aria-labelledby="segTitle">
+      <h2 id="segTitle" class="card-title">3 · 锁相段独立拟合报告 <span class="title-count" id="segCount"></span></h2>
+      <div id="segmentList" class="segment-list">
+        <p class="placeholder-text">载入案例后，这里会逐段显示标定区间、秩/列数、拟合系数与无解标记。</p>
+      </div>
+    </section>
+
+    <!-- 波形 -->
+    <section class="card" aria-labelledby="waveTitle">
+      <h2 id="waveTitle" class="card-title">4 · 波形对照（两图共用同一 PCM 码纵轴）</h2>
+      <div class="wave-panel">
+        <div class="wave-head">
+          <h3 class="wave-name"><i class="dot dot-orig"></i>原音波形 <span class="wave-sub">原始 PCM16 码，未改动</span></h3>
+          <div class="wave-stats" id="origStats">—</div>
+        </div>
+        <div class="canvas-wrap" id="wrapOriginal">
+          <canvas id="waveOriginal" aria-label="原音波形图，含锁相段与标定区间叠加；点击可跳转试听"></canvas>
+        </div>
+      </div>
+      <div class="wave-panel">
+        <div class="wave-head">
+          <h3 class="wave-name"><i class="dot dot-res"></i>残差波形 <span class="wave-sub">谐波项相干扣除 + 段端点淡变，单次半整数远离零舍入并限幅</span></h3>
+          <div class="wave-stats" id="resStats">—</div>
+        </div>
+        <div class="canvas-wrap" id="wrapResidual">
+          <canvas id="waveResidual" aria-label="残差（处理后）波形图；点击可跳转试听"></canvas>
+        </div>
+      </div>
+      <div class="hover-readout" id="hoverReadout">移动鼠标查看逐帧读数；点击波形可把试听跳转到该帧。</div>
+    </section>
+
+    <!-- 试听与导出 -->
+    <section class="card transport-card" aria-labelledby="transportTitle">
+      <h2 id="transportTitle" class="card-title">5 · 试听与导出</h2>
+      <div class="transport-row">
+        <div class="listen-group">
+          <button type="button" id="listenOriginal" class="btn btn-secondary" disabled>▶ 试听原音</button>
+          <button type="button" id="listenResidual" class="btn btn-primary" disabled>▶ 试听残差（去嗡后）</button>
+          <span class="ab-hint" id="abHint">载入案例后可 A/B 对照</span>
+        </div>
+        <audio id="compareAudio" class="compare-audio" controls preload="auto"></audio>
+      </div>
+      <div class="export-row">
+        <button type="button" id="exportBtn" class="btn btn-export" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></svg>
+          导出处理后录音 WAV（PCM16 · 8 kHz · 单声道）
+        </button>
+        <span class="export-note" id="exportNote">导出的就是上方残差波形与“试听残差”使用的同一份 Int16 结果。</span>
+      </div>
+    </section>
+
+    <!-- 方法约定 -->
+    <section class="card method-card">
+      <details>
+        <summary>处理约定（与包内 <code>约定.txt</code> 一致）与实现说明</summary>
+        <div class="method-body">
+          <ul>
+            <li>WAV 为 8 kHz 单声道 PCM16，最多 60 秒（480000 帧）；<code>phase</code> 与录音等长，逐帧取 0..15 索引选择 <code>basis</code> 一行。</li>
+            <li>基表 16×6 为 ×256 定点的谐波余弦/正弦列（h1..h3 交替）；取前 <code>2×harmonics</code> 列并另加全 1 直流列，构成每段独立的联合设计矩阵。</li>
+            <li>以该段各标定区间<strong>并集</strong>中的原始样本等权最小化平方误差；区间均为整帧左闭右开且位于段内，重叠/相邻只计一次；标定缺省为空时用整段。</li>
+            <li>每个锁相段独立拟合；设计矩阵秩不足、方程无唯一解时，该段在报告中标记为“无解”，<strong>整段原样保留</strong>。</li>
+            <li>扣除只使用拟合出的谐波项；直流系数参与联合拟合以避免偏置，但不进入扣除。</li>
+            <li>段内帧权重：<code>fade=0</code> 时 <code>w=1</code>；否则 <code>w = min(1, (n-start)/fade, (end-1-n)/fade)</code>，即按到较近端点的帧距线性淡入淡出。</li>
+            <li>段外未锁相帧原样通过。扣除与拟合全程使用 BigInt 精确有理数，只在最后一次舍入：半整数远离零，再限幅到 [-32768, 32767]。</li>
+            <li>页面不调用任何浏览器/系统内置去嗡或陷波接口；最小二乘（正规方程 + 精确分数消元）与波形渲染均为本仓库自带代码。</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <footer class="site-footer">
+      <span>hum-coherent-subtractor · 纯原生 HTML/CSS/JS，无运行时依赖 · 核心算法可在 Node 中 <code>require('js/hum-core.js')</code> 复测</span>
+    </footer>
+  </main>
+
+  <script src="js/hum-core.js"></script>
+  <script src="js/zipio.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
