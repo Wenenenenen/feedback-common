@@ -1,0 +1,472 @@
+<title>图块重编核对台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+/* ============================================================
+   图块重编核对台 — 设计令牌
+   布局：顶栏 / 状态栏 / 工具条 / 主区（左画布 + 右编辑栏）
+   语义色：蓝=选中补画  琥珀=补画框  青=必重编  红=锁与冲突
+   ============================================================ */
+:root{
+  --bg:#f4f6fa; --bg-elev:#ffffff; --bg-sunken:#eaeef5; --bg-canvas:#dfe5ee;
+  --fg:#1b2433; --fg-2:#46536a; --fg-3:#74809a;
+  --line:#c9d2e0; --line-strong:#9aa7bd;
+  --accent:#2f6fdd; --accent-ink:#1f4ea8; --accent-soft:#e3ecfd;
+  --mark:#a87e0c; --mark-soft:#f6ecd2; --mark-line:#7c5d09;
+  --reenc:#12856f; --reenc-soft:#dcf2ec; --reenc-line:#0d6151;
+  --danger:#c0392b; --danger-soft:#fbe3e0; --danger-line:#912a1f;
+  --ok:#12856f;
+  --on-solid:#ffffff; --scrim:rgba(10,15,25,.5);
+  --radius:10px; --radius-sm:7px;
+  --font-display:"Space Grotesk","Noto Sans SC",system-ui,sans-serif;
+  --font-body:"Inter","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  --font-mono:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;
+  --shadow:0 1px 2px rgba(20,30,50,.08),0 4px 16px rgba(20,30,50,.07);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#14181f; --bg-elev:#1d232d; --bg-sunken:#171c24; --bg-canvas:#10141b;
+    --fg:#e6ebf4; --fg-2:#aeb9cb; --fg-3:#77829a;
+    --line:#2c3542; --line-strong:#455063;
+    --accent:#5b8def; --accent-ink:#9dbbf6; --accent-soft:#1e2c47;
+    --mark:#b98d28; --mark-soft:#332a15; --mark-line:#d8b25c;
+    --reenc:#2aa990; --reenc-soft:#12322c; --reenc-line:#5ccbb4;
+    --danger:#d4545f; --danger-soft:#3a1d1f; --danger-line:#ef8b93;
+    --ok:#2aa990;
+    --on-solid:#0e1420; --scrim:rgba(0,0,0,.62);
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#14181f; --bg-elev:#1d232d; --bg-sunken:#171c24; --bg-canvas:#10141b;
+  --fg:#e6ebf4; --fg-2:#aeb9cb; --fg-3:#77829a;
+  --line:#2c3542; --line-strong:#455063;
+  --accent:#5b8def; --accent-ink:#9dbbf6; --accent-soft:#1e2c47;
+  --mark:#b98d28; --mark-soft:#332a15; --mark-line:#d8b25c;
+  --reenc:#2aa990; --reenc-soft:#12322c; --reenc-line:#5ccbb4;
+  --danger:#d4545f; --danger-soft:#3a1d1f; --danger-line:#ef8b93;
+  --ok:#2aa990;
+  --on-solid:#0e1420; --scrim:rgba(0,0,0,.62);
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font-family:var(--font-body); font-size:14px; line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding-block:14px 12px;
+}
+.brand{display:flex;align-items:baseline;gap:10px;min-width:0}
+.brand h1{font-size:19px;letter-spacing:.2px;white-space:nowrap}
+.brand .sub{color:var(--fg-3);font-size:12.5px;white-space:nowrap}
+.topbar .spacer{flex:1}
+.icon-btn{
+  border:1px solid var(--line);background:var(--bg-elev);color:var(--fg-2);
+  border-radius:var(--radius-sm);padding:7px 11px;display:inline-flex;align-items:center;gap:7px;
+}
+.icon-btn:hover{border-color:var(--line-strong);color:var(--fg)}
+.primary-btn{
+  border:1px solid var(--accent);background:var(--accent);color:var(--on-solid);font-weight:600;
+  border-radius:var(--radius-sm);padding:8px 14px;display:inline-flex;align-items:center;gap:7px;
+}
+.primary-btn:hover{filter:brightness(1.06)}
+.primary-btn:disabled,.icon-btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.ghost-danger{color:var(--danger);border-color:var(--line)}
+.ghost-danger:hover{border-color:var(--danger);background:var(--danger-soft)}
+
+/* ---------- 状态条 ---------- */
+.statbar{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:12px;
+}
+.stat{
+  background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius);
+  padding:10px 12px;min-width:0;
+}
+.stat .k{font-size:11.5px;color:var(--fg-3);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .v{font-family:var(--font-mono);font-size:20px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.stat .v.small{font-size:15px}
+.stat.accent .v{color:var(--accent-ink)}
+.stat.reenc .v{color:var(--reenc)}
+.stat.danger .v{color:var(--danger)}
+.stat.mark .v{color:var(--mark)}
+
+/* ---------- 工具条 ---------- */
+.toolbar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius);
+  padding:10px 12px;margin-bottom:12px;
+}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden}
+.seg button{
+  border:0;background:var(--bg-elev);color:var(--fg-2);padding:7px 12px;
+  border-right:1px solid var(--line);display:inline-flex;align-items:center;gap:6px;
+}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.toolbar .label{font-size:12px;color:var(--fg-3);margin-right:-4px}
+.frame-nav{display:inline-flex;align-items:center;gap:8px}
+.frame-nav input[type=range]{width:150px;accent-color:var(--accent)}
+.frame-nav .frame-id{font-family:var(--font-mono);font-weight:600;min-width:64px;text-align:center}
+.hint{font-size:12px;color:var(--fg-3)}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid rgba(0,0,0,.15)}
+
+/* ---------- 主区布局 ---------- */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}
+.panel{
+  background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.canvas-panel{padding:0;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.canvas-head{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:10px 14px;border-bottom:1px solid var(--line);
+}
+.canvas-head h2{font-size:14px}
+.canvas-head .spacer{flex:1}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--fg-2)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.canvas-scroll{
+  position:relative;overflow:auto;background:var(--bg-canvas);
+  min-height:340px;max-height:62vh;
+}
+#tileCanvas{display:block;cursor:crosshair}
+.minimap-wrap{
+  border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:12px;align-items:center;
+  background:var(--bg-sunken);
+}
+#minimap{border:1px solid var(--line);border-radius:5px;background:var(--bg-elev);cursor:pointer;display:block}
+.minimap-wrap .mm-hint{font-size:11.5px;color:var(--fg-3)}
+.frame-summary{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--fg-2);margin-left:auto}
+.frame-summary b{font-family:var(--font-mono)}
+
+/* 悬浮信息卡 */
+#tooltip{
+  position:fixed;z-index:60;pointer-events:none;max-width:280px;
+  background:var(--bg-elev);border:1px solid var(--line-strong);border-radius:var(--radius-sm);
+  box-shadow:var(--shadow);padding:9px 11px;font-size:12.5px;display:none;
+}
+#tooltip .tt-title{font-family:var(--font-mono);font-weight:700;margin-bottom:4px}
+#tooltip .tt-row{display:flex;justify-content:space-between;gap:14px;color:var(--fg-2)}
+#tooltip .tt-row b{color:var(--fg);font-family:var(--font-mono)}
+
+/* ---------- 右侧编辑栏 ---------- */
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.side .panel{padding:13px 14px}
+.side h3{font-size:13px;letter-spacing:.04em;display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.side h3 .count{
+  margin-left:auto;font-family:var(--font-mono);font-size:12px;font-weight:500;
+  background:var(--bg-sunken);border:1px solid var(--line);border-radius:99px;padding:1px 9px;color:var(--fg-2);
+}
+.list{display:flex;flex-direction:column;gap:7px;max-height:230px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.list::-webkit-scrollbar{width:8px}
+.list::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:8px}
+.row-card{
+  border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;
+  display:flex;align-items:center;gap:9px;background:var(--bg-elev);min-width:0;
+}
+.row-card:hover{border-color:var(--line-strong)}
+.row-card .rc-main{min-width:0;flex:1}
+.row-card .rc-title{font-family:var(--font-mono);font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-card .rc-sub{font-size:11.5px;color:var(--fg-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-card button{
+  border:1px solid var(--line);background:var(--bg-elev);border-radius:6px;
+  width:26px;height:26px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--fg-2);
+}
+.row-card button:hover{border-color:var(--danger);color:var(--danger);background:var(--danger-soft)}
+.pill{font-size:10.5px;border-radius:99px;padding:1px 8px;font-weight:600;white-space:nowrap}
+.pill.mark{background:var(--mark-soft);color:var(--mark);border:1px solid var(--mark)}
+.pill.lock{background:var(--danger-soft);color:var(--danger);border:1px solid var(--danger)}
+.pill.reenc{background:var(--reenc-soft);color:var(--reenc);border:1px solid var(--reenc)}
+.pill.imported{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent)}
+.empty-note{font-size:12.5px;color:var(--fg-3);padding:6px 2px}
+.import-badge{font-size:10.5px;color:var(--fg-3)}
+
+/* 手动画框表单 */
+.coord-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:8px}
+.coord-grid label{font-size:11px;color:var(--fg-3);display:flex;flex-direction:column;gap:3px}
+.coord-grid input{
+  width:100%;border:1px solid var(--line);border-radius:6px;background:var(--bg-sunken);
+  padding:6px 8px;font-family:var(--font-mono);font-size:12.5px;
+}
+.coord-grid input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+.form-actions{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.small-btn{
+  border:1px solid var(--line);background:var(--bg-elev);border-radius:6px;padding:6px 11px;font-size:12.5px;color:var(--fg-2);
+}
+.small-btn:hover{border-color:var(--line-strong);color:var(--fg)}
+.small-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-solid);font-weight:600}
+
+/* 冲突面板 */
+.conflict-banner{
+  border:1px solid var(--danger);background:var(--danger-soft);color:var(--danger);
+  border-radius:var(--radius);padding:10px 12px;font-size:13px;font-weight:600;
+  display:flex;align-items:center;gap:9px;margin-bottom:10px;
+}
+.conflict-banner .spacer{flex:1}
+.conflict-banner button{
+  border:1px solid var(--danger);background:transparent;color:var(--danger);
+  border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;
+}
+.conflict-banner button:hover{background:var(--danger);color:var(--on-solid)}
+.ok-banner{
+  border:1px solid var(--ok);background:var(--reenc-soft);color:var(--reenc);
+  border-radius:var(--radius);padding:10px 12px;font-size:13px;font-weight:600;
+  display:flex;align-items:center;gap:9px;margin-bottom:10px;
+}
+
+/* 弹层 */
+.modal-back{
+  position:fixed;inset:0;background:var(--scrim);z-index:80;
+  display:flex;align-items:center;justify-content:center;padding:20px;
+}
+.modal{
+  background:var(--bg-elev);border:1px solid var(--line-strong);border-radius:14px;
+  box-shadow:var(--shadow);width:min(760px,100%);max-height:86vh;display:flex;flex-direction:column;
+}
+.modal-head{display:flex;align-items:center;gap:10px;padding:15px 18px;border-bottom:1px solid var(--line)}
+.modal-head h2{font-size:16px}
+.modal-head .spacer{flex:1}
+.modal-body{padding:16px 18px;overflow-y:auto;min-width:0}
+.modal-foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chain-block{border:1px solid var(--line);border-radius:var(--radius-sm);padding:11px 13px;margin-bottom:12px;min-width:0}
+.chain-block .cb-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px}
+.chain-flow{display:flex;align-items:center;gap:0;flex-wrap:wrap;font-family:var(--font-mono);font-size:12.5px;min-width:0}
+.chain-node{
+  border:1px solid var(--line-strong);border-radius:7px;padding:4px 9px;background:var(--bg-sunken);
+  white-space:nowrap;font-weight:600;
+}
+.chain-node.seed{border-color:var(--mark);background:var(--mark-soft);color:var(--mark)}
+.chain-node.target{border-color:var(--danger);background:var(--danger-soft);color:var(--danger)}
+.chain-edge{display:inline-flex;flex-direction:column;align-items:center;padding:0 5px;color:var(--fg-3);font-size:10px;line-height:1.15}
+.chain-edge .arr{font-family:var(--font-mono);font-size:13px;color:var(--fg-2)}
+.chain-detail{font-size:11.5px;color:var(--fg-3);margin-top:7px}
+textarea.export-box{
+  width:100%;min-height:260px;resize:vertical;
+  border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);
+  font-family:var(--font-mono);font-size:12px;padding:11px;line-height:1.5;
+}
+textarea.export-box:focus{outline:2px solid var(--accent);outline-offset:-1px}
+
+/* 导入区 / 空状态 */
+.dropzone{
+  border:2px dashed var(--line-strong);border-radius:var(--radius);
+  padding:34px 22px;text-align:center;background:var(--bg-elev);
+}
+.dropzone.drag{border-color:var(--accent);background:var(--accent-soft)}
+.dropzone h2{font-size:17px;margin-bottom:7px}
+.dropzone p{color:var(--fg-3);font-size:13px;margin:4px 0 16px}
+.dropzone .dz-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#fileInput{display:none}
+.error-box{
+  border:1px solid var(--danger);background:var(--danger-soft);color:var(--danger-line,var(--danger));
+  border-radius:var(--radius-sm);padding:10px 13px;font-size:12.5px;margin-top:14px;text-align:left;
+  white-space:pre-wrap;font-family:var(--font-mono);
+}
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:90;
+  background:var(--fg);color:var(--bg);border-radius:99px;padding:9px 18px;font-size:13px;
+  box-shadow:var(--shadow);opacity:0;transition:opacity .18s,translate .18s;pointer-events:none;
+}
+.toast.show{opacity:1;translate:0 -6px}
+.toast.err{background:var(--danger);color:var(--on-solid)}
+
+/* 表格（帧内清单） */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius-sm)}
+table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:420px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--fg-3);background:var(--bg-sunken);position:sticky;top:0}
+td.mono,th.mono{font-family:var(--font-mono)}
+tbody tr:hover{background:var(--bg-sunken)}
+td .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px;vertical-align:middle}
+.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--bg-elev);border-radius:99px;padding:5px 13px;font-size:12.5px;color:var(--fg-2)}
+.tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-solid);font-weight:600}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:980px){
+  .main{grid-template-columns:1fr}
+  .statbar{grid-template-columns:repeat(3,1fr)}
+}
+@media (max-width:520px){
+  .statbar{grid-template-columns:repeat(2,1fr)}
+  .frame-nav input[type=range]{width:110px}
+  .brand .sub{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+
+<!-- ================= 导入页 ================= -->
+<div id="importScreen">
+  <div class="topbar">
+    <div class="brand">
+      <h1>图块重编核对台</h1>
+      <span class="sub">局部修补 · 最小重编码集合 · 锁冲突取证</span>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="themeBtnA" type="button">切换主题</button>
+  </div>
+  <div class="dropzone" id="dropzone">
+    <h2>导入图块工程文件</h2>
+    <p>拖入或选择 <code>tile-reencode.json</code> 样式文件；图块、引用、组成员关系合计不超过 30 万项</p>
+    <div class="dz-actions">
+      <button class="primary-btn" id="pickFileBtn" type="button">选择 JSON 文件</button>
+      <button class="icon-btn" id="loadSampleBtn" type="button">载入内置样本</button>
+    </div>
+    <input type="file" id="fileInput" accept=".json,application/json">
+    <div class="error-box" id="importError" hidden></div>
+  </div>
+</div>
+
+<!-- ================= 工作台 ================= -->
+<div id="appScreen" hidden>
+  <div class="topbar">
+    <div class="brand">
+      <h1>图块重编核对台</h1>
+      <span class="sub" id="datasetName">未命名工程</span>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="themeBtnB" type="button">切换主题</button>
+    <button class="icon-btn" id="reimportBtn" type="button">重新导入</button>
+    <button class="primary-btn" id="exportBtn" type="button">导出重编清单</button>
+  </div>
+
+  <div class="statbar">
+    <div class="stat"><div class="k">图块</div><div class="v" id="statTiles">0</div></div>
+    <div class="stat"><div class="k">引用对</div><div class="v" id="statRefs">0</div></div>
+    <div class="stat mark"><div class="k">补画框</div><div class="v" id="statMarks">0</div></div>
+    <div class="stat accent"><div class="k">命中图块</div><div class="v" id="statHit">0</div></div>
+    <div class="stat reenc"><div class="k">必重编集合</div><div class="v" id="statReenc">0</div></div>
+    <div class="stat danger"><div class="k">锁冲突</div><div class="v" id="statConflict">0</div></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="label">工具</span>
+    <div class="seg" role="group" aria-label="画布工具">
+      <button type="button" data-tool="select" aria-pressed="true">选择/查看</button>
+      <button type="button" data-tool="mark" aria-pressed="false">框选补画框</button>
+      <button type="button" data-tool="lock" aria-pressed="false">点选加锁</button>
+    </div>
+    <div class="frame-nav">
+      <button class="icon-btn" id="prevFrame" type="button" aria-label="上一帧">‹</button>
+      <input type="range" id="frameRange" min="0" max="0" value="0" aria-label="帧选择">
+      <button class="icon-btn" id="nextFrame" type="button" aria-label="下一帧">›</button>
+      <span class="frame-id">帧 <span id="frameLabel">0</span></span>
+    </div>
+    <span class="hint" id="toolHint">点击图块查看详情；可切换到框选或加锁工具。</span>
+  </div>
+
+  <div class="main">
+    <!-- 左：帧画布 -->
+    <section class="panel canvas-panel">
+      <div class="canvas-head">
+        <h2>帧内图块网格</h2>
+        <div class="spacer"></div>
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--reenc)"></i>必重编</span>
+          <span><i class="swatch" style="background:var(--mark)"></i>补画命中</span>
+          <span><i class="swatch" style="background:var(--accent)"></i>当前选中</span>
+          <span><i class="swatch" style="background:var(--danger)"></i>锁/冲突</span>
+        </div>
+      </div>
+      <div class="canvas-scroll" id="canvasScroll">
+        <canvas id="tileCanvas"></canvas>
+      </div>
+      <div class="minimap-wrap">
+        <canvas id="minimap" width="180" height="56" title="帧缩略导航，点击跳转"></canvas>
+        <div class="mm-hint">缩略导航：点击或拖动跳转帧</div>
+        <div class="frame-summary">
+          <span>本帧图块 <b id="fsTiles">0</b></span>
+          <span>必重编 <b id="fsReenc" style="color:var(--reenc)">0</b></span>
+          <span>命中 <b id="fsHit" style="color:var(--mark)">0</b></span>
+          <span>锁 <b id="fsLock" style="color:var(--danger)">0</b></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右：编辑栏 -->
+    <aside class="side">
+      <div class="panel" id="conflictPanel">
+        <div class="ok-banner" id="okBanner">无锁冲突，可导出重编清单。</div>
+        <div id="conflictContent" hidden>
+          <div class="conflict-banner">
+            <span>检出 <b id="conflictCount">0</b> 个锁冲突</span>
+            <span class="spacer"></span>
+            <button type="button" id="showChainBtn">查看最短证据链</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>半开补画框 <span class="count" id="markCountPill">0</span></h3>
+        <ul class="list" id="markList"></ul>
+        <div class="empty-note" id="markEmpty">暂无补画框。用画布上的「框选补画框」工具拖出，或在下方手填半开坐标。</div>
+        <details style="margin-top:10px">
+          <summary class="hint" style="cursor:pointer">手动输入补画框坐标</summary>
+          <div class="coord-grid">
+            <label>起帧<input type="number" id="mF0" min="0" value="0"></label>
+            <label>止帧(开)<input type="number" id="mF1" min="1" value="1"></label>
+            <label></label>
+            <label>x0<input type="number" id="mX0" min="0" value="0"></label>
+            <label>y0<input type="number" id="mY0" min="0" value="0"></label>
+            <label></label>
+            <label>x1(开)<input type="number" id="mX1" min="1" value="1"></label>
+            <label>y1(开)<input type="number" id="mY1" min="1" value="1"></label>
+          </div>
+          <div class="form-actions">
+            <button class="small-btn primary" id="addMarkFormBtn" type="button">添加补画框</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="panel">
+        <h3>必留原码图块锁 <span class="count" id="lockCountPill">0</span></h3>
+        <ul class="list" id="lockList"></ul>
+        <div class="empty-note" id="lockEmpty">暂无图块锁。用「点选加锁」工具点画布图块，或输入图块编号后添加。</div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <input type="number" id="lockIdInput" min="0" placeholder="图块编号"
+                 style="flex:1;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--bg-sunken);padding:7px 9px;font-family:var(--font-mono)">
+          <button class="small-btn primary" id="addLockBtn" type="button">加锁</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>当前帧重编范围</h3>
+        <div class="tabs" id="frameTabs">
+          <button type="button" data-tab="reenc" aria-pressed="true">必重编</button>
+          <button type="button" data-tab="all" aria-pressed="false">本帧全部</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>编号</th><th>格位 (x,y)</th><th>组</th><th>状态</th></tr></thead>
+            <tbody id="frameTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+<div id="modalHost"></div>
+<div class="toast" id="toast"></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
