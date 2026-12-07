@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>唱片刻纹 · 间距试排</title>
+<script>
+  // 首屏前确定主题，避免闪烁
+  (function () {
+    try {
+      var t = localStorage.getItem("gcp-theme");
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+    } catch (e) { document.documentElement.dataset.theme = "dark"; }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="drag-overlay" id="dragOverlay" hidden>
+  <div class="drag-overlay-inner">
+    <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3zm-1 4v6l5 3 1-1.7-4-2.3V7h-2z"/></svg>
+    <p>松开鼠标，导入 JSON 排样文件</p>
+  </div>
+</div>
+
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="38" height="38">
+          <circle cx="20" cy="20" r="18.5" fill="#0d0d11" stroke="var(--line-strong)" stroke-width="1.2"/>
+          <circle cx="20" cy="20" r="14" fill="none" stroke="var(--groove)" stroke-width="1.4" opacity=".85"/>
+          <circle cx="20" cy="20" r="10.5" fill="none" stroke="var(--groove)" stroke-width="1.1" opacity=".6"/>
+          <circle cx="20" cy="20" r="7" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+          <circle cx="20" cy="20" r="2.4" fill="var(--accent)"/>
+        </svg>
+      </span>
+      <div>
+        <h1>唱片刻纹 · 间距试排</h1>
+        <p class="tagline">强拍后沟槽逐圈逼近 —— 按差分约束求<strong>总中心半径最小</strong>的整数排法</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-ghost" id="themeToggle" aria-label="切换明暗主题" title="切换明暗主题">
+        <svg class="icon icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1zm0 17a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zM4.2 4.2a1 1 0 0 1 1.4 0l1.4 1.4a1 1 0 1 1-1.4 1.4L4.2 5.6a1 1 0 0 1 0-1.4zm12.8 12.8a1 1 0 0 1 1.4 0l1.4 1.4a1 1 0 0 1-1.4 1.4l-1.4-1.4a1 1 0 0 1 0-1.4zM2 12a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1zm17 0a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2h-2a1 1 0 0 1-1-1zM4.2 19.8a1 1 0 0 1 0-1.4l1.4-1.4a1 1 0 1 1 1.4 1.4l-1.4 1.4a1 1 0 0 1-1.4 0zm12.8-12.8a1 1 0 0 1 0-1.4l1.4-1.4a1 1 0 1 1 1.4 1.4l-1.4 1.4a1 1 0 0 1-1.4 0z"/></svg>
+        <span class="theme-label">主题</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- 控制区 -->
+  <section class="control-grid" aria-label="数据与求解控制">
+    <article class="card card-data">
+      <h2 class="card-title"><span class="card-index">1</span>导入排样数据</h2>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="importBtn">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 3l5 5-1.4 1.4L13 6.8V16h-2V6.8L8.4 9.4 7 8l5-5zM5 19h14v2H5v-2z"/></svg>
+          导入 JSON
+        </button>
+        <button type="button" class="btn btn-ghost" id="sampleBtn">载入示例</button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint">支持 <code>samples/groove-clearance.json</code> 格式：最多 6000 个扇位，每圈 2–256 位；也可将文件拖入页面。</p>
+      <dl class="meta-grid" id="metaGrid">
+        <div><dt>文件</dt><dd id="metaFile">未导入</dd></div>
+        <div><dt>扇位 N</dt><dd id="metaN">—</dd></div>
+        <div><dt>每圈 K</dt><dd id="metaK">—</dd></div>
+        <div><dt>圈数</dt><dd id="metaTurns">—</dd></div>
+        <div><dt>盘面半径</dt><dd id="metaDisc">—</dd></div>
+        <div><dt>文件间距</dt><dd id="metaGap0">—</dd></div>
+      </dl>
+      <ul class="error-list" id="importErrors" hidden aria-live="assertive"></ul>
+    </article>
+
+    <article class="card card-params">
+      <h2 class="card-title"><span class="card-index">2</span>间距与中心半径锁定</h2>
+      <label class="field">
+        <span class="field-label">同方位相邻圈最小间隙 <code>gap</code></span>
+        <span class="input-suffix">
+          <input type="number" id="gapInput" min="0" max="1000000" step="1" value="5" inputmode="numeric" aria-describedby="gapHint">
+          <em>半径单位</em>
+        </span>
+      </label>
+      <p class="hint" id="gapHint">修改后自动重新求最优排法；间距为非负整数。</p>
+      <div class="lock-summary" id="lockSummary">尚未导入数据。</div>
+      <div class="btn-row btn-row-wrap">
+        <button type="button" class="btn btn-ghost btn-sm" id="unlockAllBtn" disabled>全部解锁</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="resetLocksBtn" disabled>恢复文件锁定</button>
+      </div>
+      <p class="hint">在右侧检查器中可对任意扇位锁定中心半径（取当前解或指定整数），或解除锁定。</p>
+    </article>
+
+    <article class="card card-result" aria-live="polite">
+      <h2 class="card-title"><span class="card-index">3</span>求解结果</h2>
+      <div class="status-badge" id="statusBadge" data-state="idle">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="statusText">等待导入数据</span>
+      </div>
+      <div class="hero-stats" id="heroStats" hidden>
+        <div class="hero-main">
+          <span class="hero-label">总中心半径 Σ r（最小）</span>
+          <span class="hero-value" id="sumValue">—</span>
+        </div>
+        <div class="hero-sub">
+          <span>中心半径 <b id="rangeValue">—</b></span>
+          <span>求解耗时 <b id="msValue">—</b></span>
+          <span>约束边 <b id="edgeValue">—</b></span>
+        </div>
+      </div>
+      <div class="reason-box" id="reasonBox" hidden></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-gold" id="exportBtn" disabled>
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3 1.4 1.4-5.7 5.7-5.7-5.7 1.4-1.4L11 13.6V4a1 1 0 0 1 1-1zM5 19h14v2H5z"/></svg>
+          导出排法 JSON
+        </button>
+        <button type="button" class="btn btn-ghost" id="copyBtn" disabled>复制数组</button>
+      </div>
+      <p class="hint" id="exportHint">有解后导出按输入顺序排列的中心半径整数数组。</p>
+    </article>
+  </section>
+
+  <!-- 工作区 -->
+  <section class="work-grid">
+    <div class="viz-col">
+      <article class="card">
+        <div class="card-head-row">
+          <h2 class="card-title">盘面轮盘 <span class="title-note">俯视示意 · 半径按比例映射</span></h2>
+          <div class="legend" aria-hidden="true">
+            <span class="legend-item"><i class="swatch sw-groove"></i>沟槽带</span>
+            <span class="legend-item"><i class="swatch sw-select"></i>选中扇位</span>
+            <span class="legend-item"><i class="swatch sw-neighbor"></i>同方位上圈</span>
+            <span class="legend-item"><i class="swatch sw-ok"></i>间隙达标</span>
+            <span class="legend-item"><i class="swatch sw-bad"></i>间隙不足</span>
+          </div>
+        </div>
+        <div class="wheel-toolbar">
+          <div class="seg" role="group" aria-label="轮盘径向映射方式">
+            <button type="button" class="seg-btn is-active" data-scale="disc" aria-pressed="true">盘面全域</button>
+            <button type="button" class="seg-btn" data-scale="fit" aria-pressed="false">适配排法范围</button>
+          </div>
+          <span class="toolbar-note" id="scaleNote">按盘面允许半径 [inner, outer] 等比映射</span>
+        </div>
+        <div class="canvas-frame" id="wheelFrame">
+          <canvas id="wheelCanvas" tabindex="0" role="img"
+            aria-label="唱片刻纹轮盘图：每个扇位是一段环形沟槽带，点击或用左右方向键选择扇位"></canvas>
+          <div class="canvas-tooltip" id="wheelTooltip" hidden></div>
+          <div class="canvas-empty" id="wheelEmpty">导入或载入示例后在此显示轮盘</div>
+        </div>
+        <p class="hint canvas-hint">点击任意沟槽扇位查看中心 / 两边半径与上圈间隙；画布获得焦点后可用 ← → 逐位移动、Home / End 跳转首尾。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head-row">
+          <h2 class="card-title">中心半径剖面 <span class="title-note">按播放顺序（盘外 → 盘内）</span></h2>
+        </div>
+        <div class="profile-frame">
+          <canvas id="profileCanvas" role="img" aria-label="中心半径随播放顺序变化的步线图，点击可选择对应扇位"></canvas>
+        </div>
+        <p class="hint canvas-hint">金色菱形为锁定中心半径；竖线为当前选中扇位。点击剖面同样可定位扇位。</p>
+      </article>
+
+      <details class="card table-card" id="tableDetails">
+        <summary class="card-title summary-title">扇位数据表 <span class="title-note" id="tableCount"></span></summary>
+        <div class="table-wrap">
+          <table id="sectorTable">
+            <caption class="sr-only">全部扇位的中心半径、两边半径、与上圈间隙及锁定状态</caption>
+            <thead>
+              <tr>
+                <th scope="col">编号</th>
+                <th scope="col">圈·位</th>
+                <th scope="col">中心 r</th>
+                <th scope="col">内边 r+lo</th>
+                <th scope="col">外边 r+hi</th>
+                <th scope="col">与上圈间隙</th>
+                <th scope="col">锁定</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <aside class="inspector-col">
+      <article class="card inspector-card" id="inspectorCard" aria-live="polite">
+        <h2 class="card-title">扇位检查器</h2>
+        <div class="jump-row">
+          <label class="jump-field">
+            <span>跳转编号</span>
+            <input type="number" id="jumpInput" min="0" step="1" placeholder="0">
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm" id="jumpBtn">定位</button>
+          <span class="jump-spacer"></span>
+          <button type="button" class="btn btn-ghost btn-icon" id="prevBtn" aria-label="上一个扇位" title="上一个扇位">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.5 5l-7 7 7 7 1.4-1.4L11.3 12l5.6-5.6z"/></svg>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon" id="nextBtn" aria-label="下一个扇位" title="下一个扇位">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8.5 5l7 7-7 7-1.4-1.4L12.7 12 7.1 6.4z"/></svg>
+          </button>
+        </div>
+        <div id="inspectorBody">
+          <p class="inspector-empty">尚未选择扇位。点击轮盘中的任意沟槽段，或使用上方编号跳转。</p>
+        </div>
+      </article>
+
+      <article class="card algo-card">
+        <h2 class="card-title">排法是怎么求出来的</h2>
+        <p>把每个约束写成整数差分不等式 <code>r[v] − r[u] ≥ w</code>，构成有向加权图：</p>
+        <ul class="formula-list">
+          <li>盘面两边限：<code>inner ≤ r[i]+lo[i]</code>，<code>r[i]+hi[i] ≤ outer</code></li>
+          <li>播放不增：<code>r[i] ≥ r[i+1]</code></li>
+          <li>收量上限：<code>r[i] − r[i+1] ≤ inwardLimit[i]</code></li>
+          <li>同方位邻圈：<code>(r[i]+lo[i]) − (r[i+K]+hi[i+K]) ≥ gap</code></li>
+          <li>锁定：<code>r[i] = lock</code></li>
+        </ul>
+        <p>以虚拟源的最长路求<strong>逐分量最小</strong>整数中心半径（SPFA 加速，Bellman-Ford 权威校验正环）：该向量本身满足全部上界时即为 <strong>Σr 最小</strong>的最优排法；出现正环或传播值顶破上界则判定无解。</p>
+        <p class="hint">全部求解代码为手写差分约束算法，未使用任何现成优化器或求解库。导出文件即按输入顺序排列的中心半径整数数组。</p>
+      </article>
+    </aside>
+  </section>
+
+  <footer class="site-footer">
+    <span>唱片刻纹间距试排 · 纯前端静态页面 · 数据仅在本机浏览器内计算</span>
+  </footer>
+</main>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+<div class="sr-only" id="liveRegion" aria-live="polite"></div>
+
+<script src="js/solver.js"></script>
+<script src="js/sample-data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
