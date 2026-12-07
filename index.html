@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微动放大 · 坏点与切镜保护</title>
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --panel: #ffffff;
+    --ink: #24231f;
+    --muted: #6f6c64;
+    --line: #ddd9d0;
+    --accent: #1f6f54;
+    --accent-ink: #ffffff;
+    --warn: #b4432f;
+    --missing: #d633ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  main { padding: 16px 20px 40px; max-width: 1180px; margin: 0 auto; }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  section h2 { margin: 0 0 10px; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  label.param { display: flex; align-items: center; gap: 6px; }
+  label.param span { color: var(--muted); }
+  input[type=number] {
+    width: 72px; padding: 4px 6px;
+    border: 1px solid var(--line); border-radius: 6px; font: inherit;
+  }
+  button {
+    padding: 6px 16px; border: 1px solid var(--accent); border-radius: 6px;
+    background: var(--accent); color: var(--accent-ink); font: inherit; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .status { color: var(--muted); font-size: 13px; }
+  .status b { color: var(--ink); }
+  .error { color: var(--warn); font-size: 13px; }
+  .frames-nav input[type=range] { flex: 1; min-width: 160px; }
+  .cut-badge {
+    display: inline-block; padding: 0 8px; border-radius: 10px;
+    background: #efe6d4; color: #7a5b16; font-size: 12px;
+  }
+  .compare { display: flex; flex-wrap: wrap; gap: 18px; }
+  .view { flex: 1 1 320px; min-width: 0; }
+  .view h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: normal; }
+  .canvas-wrap {
+    border: 1px solid var(--line); border-radius: 6px; background: #111;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 120px; overflow: hidden;
+  }
+  canvas { image-rendering: pixelated; cursor: crosshair; display: block; }
+  table.info { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.info th, table.info td {
+    border: 1px solid var(--line); padding: 4px 10px; text-align: left;
+  }
+  table.info th { background: #faf9f6; color: var(--muted); font-weight: normal; white-space: nowrap; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .missing-swatch {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    background: var(--missing); vertical-align: -1px; margin: 0 2px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>展品短片微动放大</h1>
+  <p>逐帧 3×3 有效邻域背景差值 · 短长时窗不跨切镜与坏点 · 增量限幅后叠回原码，仅最后舍入</p>
+</header>
+<main>
+  <section>
+    <h2>1 · 导入底片包</h2>
+    <div class="row">
+      <input type="file" id="file" accept=".json,application/json">
+      <button class="ghost" id="loadSample" type="button">载入内置样片</button>
+      <span class="status" id="importStatus">尚未导入。</span>
+    </div>
+    <div class="error" id="importError"></div>
+    <div class="hint">包格式同 samples/motion-band.json：w/h、frames（pixels 为逐行 8 位灰度，null 为缺测，cut 开新镜头）。累计像素上限 400 万。</div>
+  </section>
+
+  <section>
+    <h2>2 · 参数与重算</h2>
+    <div class="row">
+      <label class="param"><span>短半径</span><input type="number" id="pShort" min="0" max="64" step="1" value="0"></label>
+      <label class="param"><span>长半径</span><input type="number" id="pLong" min="0" max="64" step="1" value="4"></label>
+      <label class="param"><span>增益</span><input type="number" id="pGain" min="0" max="8" step="1" value="2"></label>
+      <label class="param"><span>限幅</span><input type="number" id="pCap" min="0" max="255" step="1" value="32"></label>
+      <button id="recompute" type="button" disabled>重算</button>
+      <button class="ghost" id="download" type="button" disabled>下载结果 JSON</button>
+      <span class="status" id="computeStatus"></span>
+    </div>
+    <div class="error" id="paramError"></div>
+  </section>
+
+  <section>
+    <h2>3 · 逐帧对照</h2>
+    <div class="row frames-nav">
+      <button class="ghost" id="prev" type="button" disabled>‹ 上一帧</button>
+      <input type="range" id="frameSlider" min="0" max="0" value="0" disabled>
+      <button class="ghost" id="next" type="button" disabled>下一帧 ›</button>
+      <button class="ghost" id="play" type="button" disabled>播放</button>
+      <span class="status">第 <b id="frameNo">–</b> / <b id="frameTotal">–</b> 帧</span>
+      <span class="cut-badge" id="cutBadge" hidden>切镜 · 新镜头</span>
+    </div>
+    <div class="compare" style="margin-top:12px">
+      <div class="view">
+        <h3>原片</h3>
+        <div class="canvas-wrap"><canvas id="cvSrc" width="1" height="1"></canvas></div>
+      </div>
+      <div class="view">
+        <h3>放大后</h3>
+        <div class="canvas-wrap"><canvas id="cvOut" width="1" height="1"></canvas></div>
+      </div>
+    </div>
+    <div class="hint">缺测像素显示为 <span class="missing-swatch"></span> 品红。点击任一画面查看该点的窗口与增量。</div>
+  </section>
+
+  <section>
+    <h2>4 · 像素详情</h2>
+    <div id="pixelInfo" class="status">尚未选择像素。</div>
+  </section>
+</main>
+
+<script src="motion-band.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = {
+    ctx: null,        // MotionBand.load 结果
+    out: null,        // 最近一次重算的 Uint8Array
+    frame: 0,
+    picked: null,     // {x, y}
+    playing: false,
+    playTimer: null
+  };
+
+  // ---------- 导入 ----------
+  function importPackage(pkg, sourceName) {
+    var err = $('importError');
+    err.textContent = '';
+    try {
+      var ctx = MotionBand.load(pkg);
+      state.ctx = ctx;
+      state.out = null;
+      state.frame = 0;
+      state.picked = null;
+      var nulls = 0, shots = 0;
+      for (var i = 0; i < ctx.total; i++) if (!ctx.valid[i]) nulls++;
+      for (var f = 0; f < ctx.F; f++) if (ctx.cut[f]) shots++;
+      $('importStatus').innerHTML = '已导入 <b>' + sourceName + '</b>：' +
+        '<b>' + ctx.F + '</b> 帧 · ' + ctx.w + '×' + ctx.h +
+        ' · 累计 <b>' + ctx.total.toLocaleString() + '</b> 像素' +
+        ' · 缺测 <b>' + nulls.toLocaleString() + '</b> 点 · <b>' + shots + '</b> 个镜头';
+      // 用包内参数做初始值（非法则留给重算校验报错）
+      var p = ctx.params || {};
+      if (Number.isInteger(p.short)) $('pShort').value = p.short;
+      if (Number.isInteger(p.long)) $('pLong').value = p.long;
+      if (Number.isInteger(p.gain)) $('pGain').value = p.gain;
+      if (Number.isInteger(p.cap)) $('pCap').value = p.cap;
+      $('recompute').disabled = false;
+      $('frameSlider').disabled = false;
+      $('frameSlider').max = ctx.F - 1;
+      $('prev').disabled = $('next').disabled = $('play').disabled = false;
+      recompute();
+    } catch (e) {
+      err.textContent = '导入失败：' + e.message;
+      $('importStatus').textContent = '尚未导入。';
+    }
+  }
+
+  $('file').addEventListener('change', function (ev) {
+    var file = ev.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try { importPackage(JSON.parse(reader.result), file.name); }
+      catch (e) { $('importError').textContent = '导入失败：JSON 解析错误（' + e.message + '）'; }
+    };
+    reader.readAsText(file);
+  });
+
+  $('loadSample').addEventListener('click', function () {
+    $('importError').textContent = '';
+    fetch('samples/motion-band.json').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (pkg) {
+      importPackage(pkg, 'samples/motion-band.json');
+    }).catch(function () {
+      $('importError').textContent = '无法直接读取 samples/motion-band.json（file:// 下浏览器会拦截），请用上方文件选择器导入该文件。';
+    });
+  });
+
+  // ---------- 参数与重算 ----------
+  function readParams() {
+    return {
+      short: Number($('pShort').value),
+      long: Number($('pLong').value),
+      gain: Number($('pGain').value),
+      cap: Number($('pCap').value)
+    };
+  }
+
+  function recompute() {
+    if (!state.ctx) return;
+    var err = $('paramError');
+    err.textContent = '';
+    var params = readParams();
+    try {
+      MotionBand.checkParams(params);
+    } catch (e) {
+      err.textContent = e.message;
+      return;
+    }
+    var t0 = performance.now();
+    var res = MotionBand.compute(state.ctx, params);
+    var wall = performance.now() - t0;
+    state.out = res.out;
+    $('computeStatus').innerHTML = '本次重算耗时 <b>' + wall.toFixed(0) + ' ms</b>' +
+      (wall > 6000 ? '（超过 6 秒目标！）' : '');
+    $('download').disabled = false;
+    renderFrame();
+    renderPixelInfo();
+  }
+  $('recompute').addEventListener('click', recompute);
+
+  $('download').addEventListener('click', function () {
+    if (!state.ctx || !state.out) return;
+    var obj = MotionBand.toJSON(state.ctx, readParams(), state.out);
+    var blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'motion-band-result.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  // ---------- 帧导航 ----------
+  function setFrame(f) {
+    if (!state.ctx) return;
+    state.frame = Math.max(0, Math.min(state.ctx.F - 1, f));
+    $('frameSlider').value = state.frame;
+    renderFrame();
+    renderPixelInfo();
+  }
+  $('prev').addEventListener('click', function () { setFrame(state.frame - 1); });
+  $('next').addEventListener('click', function () { setFrame(state.frame + 1); });
+  $('frameSlider').addEventListener('input', function () { setFrame(Number(this.value)); });
+  $('play').addEventListener('click', function () {
+    if (state.playing) {
+      clearInterval(state.playTimer);
+      state.playing = false;
+      this.textContent = '播放';
+    } else {
+      state.playing = true;
+      this.textContent = '暂停';
+      state.playTimer = setInterval(function () {
+        setFrame((state.frame + 1) % state.ctx.F);
+      }, 120);
+    }
+  });
+
+  // ---------- 渲染 ----------
+  var MISSING = [214, 51, 255];
+  function drawFrame(canvas, pixels, useOut) {
+    var ctx = state.ctx;
+    var w = ctx.w, h = ctx.h;
+    canvas.width = w; canvas.height = h;
+    var g = canvas.getContext('2d');
+    var img = g.createImageData(w, h);
+    var base = state.frame * ctx.N;
+    for (var i = 0; i < ctx.N; i++) {
+      var o = i * 4, idx = base + i;
+      if (!ctx.valid[idx]) {
+        img.data[o] = MISSING[0]; img.data[o + 1] = MISSING[1]; img.data[o + 2] = MISSING[2];
+      } else {
+        var v = useOut ? state.out[idx] : ctx.data[idx];
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+      }
+      img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    // 选中像素十字标
+    if (state.picked) {
+      g.strokeStyle = '#ff8c00';
+      g.lineWidth = Math.max(1, Math.min(w, h) / 120);
+      g.strokeRect(state.picked.x - 1.5, state.picked.y - 1.5, 4, 4);
+    }
+    // 显示尺寸：放大到便于查看，保持像素感
+    var scale = Math.max(1, Math.min(16, Math.floor(420 / Math.max(w, h)) || 1));
+    canvas.style.width = (w * scale) + 'px';
+    canvas.style.height = (h * scale) + 'px';
+  }
+
+  function renderFrame() {
+    var ctx = state.ctx;
+    if (!ctx) return;
+    $('frameNo').textContent = state.frame + 1;
+    $('frameTotal').textContent = ctx.F;
+    $('cutBadge').hidden = !ctx.cut[state.frame];
+    drawFrame($('cvSrc'), null, false);
+    if (state.out) drawFrame($('cvOut'), null, true);
+  }
+
+  function pickFrom(ev) {
+    if (!state.ctx) return;
+    var canvas = ev.currentTarget;
+    var r = canvas.getBoundingClientRect();
+    var x = Math.floor((ev.clientX - r.left) / r.width * state.ctx.w);
+    var y = Math.floor((ev.clientY - r.top) / r.height * state.ctx.h);
+    if (x < 0 || y < 0 || x >= state.ctx.w || y >= state.ctx.h) return;
+    state.picked = { x: x, y: y };
+    renderFrame();
+    renderPixelInfo();
+  }
+  $('cvSrc').addEventListener('click', pickFrom);
+  $('cvOut').addEventListener('click', pickFrom);
+
+  function fmt(v, digits) {
+    return (typeof v === 'number' && !Number.isInteger(v)) ? v.toFixed(digits == null ? 4 : digits) : String(v);
+  }
+
+  function renderPixelInfo() {
+    var box = $('pixelInfo');
+    if (!state.ctx || !state.picked) {
+      box.textContent = '尚未选择像素。';
+      return;
+    }
+    var p = state.picked;
+    var info = MotionBand.inspect(state.ctx, readParams(), state.frame, p.y * state.ctx.w + p.x);
+    if (info.missing) {
+      box.innerHTML = '第 <b>' + (state.frame + 1) + '</b> 帧 (' + p.x + ', ' + p.y +
+        ')：<b style="color:var(--missing)">缺测</b>，输出仍为缺测。';
+      return;
+    }
+    function winRow(name, w) {
+      return '<tr><th>' + name + '</th><td>第 ' + (w.from + 1) + '–' + (w.to + 1) + ' 帧（共 ' + w.count +
+        ' 帧）</td><td>差值均值 ' + fmt(w.mean) + '</td></tr>';
+    }
+    box.innerHTML = '<table class="info">' +
+      '<tr><th>位置</th><td colspan="2">第 ' + (info.frame + 1) + ' 帧 · (' + info.x + ', ' + info.y + ')</td></tr>' +
+      '<tr><th>原码</th><td colspan="2">' + info.original + '</td></tr>' +
+      '<tr><th>3×3 背景</th><td colspan="2">' + info.bgCount + ' 个有效点，均值 ' + fmt(info.background) +
+        '，差值 ' + fmt(info.diff) + '</td></tr>' +
+      '<tr><th>连续有效区间</th><td colspan="2">第 ' + (info.runFrom + 1) + '–' + (info.runTo + 1) +
+        ' 帧（镜头内、无缺测）</td></tr>' +
+      winRow('短窗（半径 ' + readParams().short + '）', info.shortWin) +
+      winRow('长窗（半径 ' + readParams().long + '）', info.longWin) +
+      '<tr><th>增量</th><td colspan="2">原始 ' + fmt(info.incRaw) +
+        ' → 限幅后 ' + fmt(info.incClamped) + '</td></tr>' +
+      '<tr><th>输出码</th><td colspan="2"><b>' + info.out + '</b></td></tr>' +
+      '</table>';
+  }
+})();
+</script>
+</body>
+</html>
