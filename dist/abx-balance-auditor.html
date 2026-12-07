@@ -1,0 +1,2347 @@
+<title>ABX 平衡审计</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* 布局：实验台 —— 左侧试次台账，右侧常驻听音台，下方精确结果。 */
+  :root {
+    --bg: #eceee9;
+    --surface: #fdfefc;
+    --surface-2: #f1f4ef;
+    --ink: #131a17;
+    --ink-soft: #2c3733;
+    --muted: #5b6861;
+    --rule: #d7ddd7;
+    --rule-strong: #aeb9b2;
+    --accent: #0b6567;
+    --accent-strong: #084c50;
+    --accent-soft: #dceaea;
+    --bar: #0b6567;
+    --bar-weak: #b4c0b9;
+    --critical: #a03026;
+    --critical-soft: #fae8e5;
+    --good: #196a3f;
+    --good-soft: #e2efe7;
+    --sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+    --maxw: 1120px;
+    --radius: 8px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1110;
+      --surface: #151b19;
+      --surface-2: #1a221f;
+      --ink: #e8ede8;
+      --ink-soft: #c5cec7;
+      --muted: #97a39b;
+      --rule: #29322e;
+      --rule-strong: #3e4943;
+      --accent: #5fc9ca;
+      --accent-strong: #8bdcdd;
+      --accent-soft: #17302f;
+      --bar: #4fb9bb;
+      --bar-weak: #4c5a53;
+      --critical: #f0938a;
+      --critical-soft: #331e1b;
+      --good: #7fd2a0;
+      --good-soft: #17291f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1110;
+    --surface: #151b19;
+    --surface-2: #1a221f;
+    --ink: #e8ede8;
+    --ink-soft: #c5cec7;
+    --muted: #97a39b;
+    --rule: #29322e;
+    --rule-strong: #3e4943;
+    --accent: #5fc9ca;
+    --accent-strong: #8bdcdd;
+    --accent-soft: #17302f;
+    --bar: #4fb9bb;
+    --bar-weak: #4c5a53;
+    --critical: #f0938a;
+    --critical-soft: #331e1b;
+    --good: #7fd2a0;
+    --good-soft: #17291f;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0 56px;
+  }
+  h1, h2, h3 { text-wrap: balance; margin: 0; }
+  a { color: var(--accent); }
+  button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--mono); }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+
+  /* ---- 页头 ---- */
+  .masthead {
+    border-bottom: 1px solid var(--rule-strong);
+    padding-block: 36px 26px;
+  }
+  .masthead .inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .masthead h1 {
+    font-size: clamp(30px, 4.6vw, 44px);
+    font-weight: 600;
+    letter-spacing: -.015em;
+    line-height: 1.08;
+    margin-block: 8px 10px;
+  }
+  .lede {
+    max-width: 56ch;
+    color: var(--ink-soft);
+    font-size: 14.5px;
+    margin: 0;
+  }
+  .stamp {
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    min-width: 216px;
+    display: grid;
+    gap: 4px;
+  }
+  .stamp .srow {
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .stamp .srow span:first-child { color: var(--muted); }
+  .stamp .status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    margin-top: 2px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; }
+  .dot.bad { background: var(--critical); }
+  .dot.idle { background: var(--muted); }
+
+  /* ---- 记录条 ---- */
+  .recordbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding-block: 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .recordbar .label { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .recordbar .spacer { flex: 1 1 40px; }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color .12s ease, background .12s ease, color .12s ease;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.quiet:hover { color: var(--accent); background: var(--accent-soft); }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  :root[data-theme="dark"] .btn.primary, :root:not([data-theme="light"]) .btn.primary { color: #08110f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #08110f; } }
+  .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: inherit; }
+  .file-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+
+  .loader {
+    display: none;
+    padding-block: 6px 2px;
+    gap: 10px;
+    flex-direction: column;
+  }
+  .loader.open { display: flex; }
+  .loader textarea {
+    width: 100%;
+    min-height: 120px;
+    resize: vertical;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .loader .lrow { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+  .loader .hint { font-size: 12.5px; color: var(--muted); }
+
+  /* ---- 主区 ---- */
+  .board {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(268px, .85fr);
+    gap: 26px;
+    padding-top: 22px;
+  }
+  @media (max-width: 860px) {
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .console-col { order: -1; }
+  }
+
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 16px;
+    margin-bottom: 12px;
+  }
+  .section-head h2 { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  .section-head .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* ---- 批次与试次台账 ---- */
+  .flatools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--surface-2);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin-bottom: 12px;
+  }
+  .flatools label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+
+  .ledger { display: grid; gap: 14px; }
+  .batch {
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .batch-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    padding: 9px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .batch-head .id { font-family: var(--mono); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+  .batch-head .facts { font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .batch-head .facts b { color: var(--ink-soft); font-weight: 500; }
+  .batch-head .flag {
+    font-size: 11.5px;
+    color: var(--critical);
+    background: var(--critical-soft);
+    border: 1px solid var(--critical);
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-family: var(--mono);
+  }
+  .batch-head .spacer { flex: 1 1 auto; }
+  .batch-head .count { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .batch-head .count b { color: var(--accent); font-weight: 600; }
+
+  .rows { transition: opacity .15s ease; }
+  .cols {
+    display: grid;
+    grid-template-columns: 17px 3.6ch 2.2ch auto 1fr auto;
+    gap: 4px 10px;
+    padding: 4px 14px 3px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .08em;
+    color: var(--muted);
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .cols .sp { }
+  @media (max-width: 400px) {
+    .cols { grid-template-columns: 17px 2.4ch auto auto; padding-inline: 10px; }
+    .cols span:nth-child(3) { display: none; }
+  }
+  .rows.off { opacity: .5; }
+  .row {
+    display: grid;
+    grid-template-columns: 17px 3.6ch 1.8ch auto 1fr auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--rule);
+    font-size: 13.5px;
+    min-width: 0;
+  }
+  .row:first-child { border-top: none; }
+  .row:hover { background: var(--surface-2); }
+  .row.current { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
+  .row .idx { font-family: var(--mono); font-size: 11.5px; color: var(--muted); text-align: left; font-variant-numeric: tabular-nums; }
+  .truth {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    width: 1.8ch;
+    text-align: center;
+    color: var(--ink);
+  }
+  .truth.masked { color: var(--rule-strong); }
+  .ans { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 5px; overflow: hidden; }
+  .ans button {
+    appearance: none;
+    border: 0;
+    background: var(--surface);
+    padding: 2px 9px;
+    min-width: 34px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    cursor: pointer;
+    color: var(--ink-soft);
+  }
+  .ans button + button { border-left: 1px solid var(--rule-strong); }
+  .ans button:hover { background: var(--accent-soft); color: var(--accent); }
+  .ans button.on { background: var(--accent); color: #fff; }
+  .ans button.on:hover { background: var(--accent-strong); color: #fff; }
+  .ans button.clear {
+    border-left: 1px solid var(--rule);
+    color: var(--muted);
+    min-width: 22px;
+    padding: 2px 5px;
+    font-size: 11.5px;
+  }
+  .row .state { font-size: 12px; color: var(--muted); justify-self: start; }
+  .row .state.hit { color: var(--good); }
+  .row .state.miss { color: var(--critical); }
+  .row .state.cancel { color: var(--muted); }
+  .row .tag {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .04em;
+    color: var(--muted);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 0 4px;
+    justify-self: end;
+  }
+  .row .tag.changed { color: var(--accent); border-color: var(--accent); }
+  .row .tag:empty { display: none; }
+  .row.hidden-row { display: none; }
+  .batch.hidden-row { display: none; }
+  .more { padding: 9px 14px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
+  @media (max-width: 400px) {
+    .row {
+      grid-template-columns: 17px 2.4ch auto auto;
+      padding-inline: 10px;
+      row-gap: 4px;
+    }
+    .row .truth { display: none; }
+    .row .tag { grid-column: 1 / -1; justify-self: start; }
+    .batch-head { padding-inline: 10px; }
+    .batch-head .count { width: 100%; }
+    .batch-table th, .batch-table td { padding-inline: 6px; }
+    .flatools > label { width: 100%; }
+    .masthead { padding-block: 24px 18px; }
+    .stamp { min-width: 0; width: 100%; }
+    .controls-row { grid-template-columns: 1fr; }
+  }
+
+  /* ---- 听音台 ---- */
+  .console {
+    position: sticky;
+    top: calc(16px + env(safe-area-inset-top, 0px));
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .console-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface-2);
+  }
+  .console-head h2 { font-size: 14px; font-weight: 600; }
+  .console-head .slot { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .console-body { padding: 14px; display: grid; gap: 12px; }
+  .console-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .console-title b { color: var(--ink); font-weight: 600; }
+  .osc {
+    display: block;
+    width: 100%;
+    height: 66px;
+    background: var(--surface-2);
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+  }
+  .wave-meta {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    letter-spacing: .02em;
+    margin-top: -6px;
+  }
+  .control { display: grid; gap: 5px; }
+  .control .caption { font-size: 11.5px; color: var(--muted); }
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--rule-strong);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 7px 4px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--ink-soft);
+    min-width: 0;
+  }
+  .seg button + button { border-left: 1px solid var(--rule-strong); }
+  .seg button:hover { background: var(--accent-soft); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .seg button.on:hover { background: var(--accent-strong); }
+  #seg-score { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .controls-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btns2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .console-foot {
+    border-top: 1px solid var(--rule);
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .console-foot .progress { font-family: var(--mono); font-size: 11.5px; }
+  .console-foot .progress b { color: var(--ink); }
+
+  /* ---- 结果 ---- */
+  .results { margin-top: 30px; }
+  .result-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 18px;
+    margin-top: 14px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .result-grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .panel {
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .verdict { display: grid; gap: 4px; }
+  .verdict .num {
+    font-size: clamp(34px, 5vw, 46px);
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -.02em;
+    font-variant-numeric: proportional-nums;
+  }
+  .verdict .num small { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .bigfrac {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--ink-soft);
+    word-break: break-all;
+    margin-block: 10px 4px;
+    max-height: 12.6em;
+    overflow-y: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    background: var(--surface-2);
+  }
+  .stats { display: grid; gap: 0; }
+  .stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    padding-block: 8px;
+    border-top: 1px solid var(--rule);
+    font-size: 13.5px;
+  }
+  .stat:first-child { border-top: 0; }
+  .stat .k { color: var(--muted); }
+  .stat .v { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .stat .v.big { font-size: 15px; font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .note b { color: var(--ink-soft); font-weight: 500; }
+
+  .spread-head {
+    display: flex; flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px 14px;
+    margin-bottom: 6px;
+  }
+  .spread-head h3 { font-size: 14.5px; font-weight: 600; }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); }
+  .legend-row .key { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .swatch.obs { background: var(--bar); }
+  .swatch.ge { background: var(--bar-weak); opacity: .5; }
+
+  .chart-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .chart-holder { position: relative; }
+  .chart-wrap table { border-collapse: collapse; }
+  .chart-empty {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 190px; border: 1px dashed var(--rule-strong); border-radius: 6px;
+    color: var(--muted); font-size: 13px; padding: 16px; text-align: center;
+  }
+
+  .tableview { margin-top: 10px; }
+  .tableview[hidden] { display: none; }
+  .tableview .cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .score-table-wrap { max-height: 216px; overflow: auto; border: 1px solid var(--rule); border-radius: 5px; }
+  .score-table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+  .score-table th, .score-table td { padding: 4px 9px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .score-table th { position: sticky; top: 0; background: var(--surface-2); font-weight: 500; color: var(--muted); }
+  .score-table td.frac { word-break: break-all; color: var(--ink-soft); }
+  .score-table tr.ge td { background: var(--accent-soft); }
+  .score-table tr.obs td:first-child { font-weight: 600; color: var(--accent); }
+
+  .decision {
+    margin-top: 14px;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface-2);
+    color: var(--ink-soft);
+  }
+  .decision.flagged { border-color: var(--critical); background: var(--critical-soft); color: var(--critical); }
+  .decision.suspicious { border-color: var(--bar-weak); }
+  .decision.notsuspicious { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+
+  /* ---- 错误表与批次明细 ---- */
+  .errors { display: grid; gap: 8px; margin-top: 14px; }
+  .error {
+    border: 1px solid var(--critical);
+    background: var(--critical-soft);
+    border-radius: 6px;
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--critical);
+    line-height: 1.5;
+  }
+  .error .bid { font-family: var(--mono); font-weight: 600; }
+
+  .batch-table-wrap { overflow-x: auto; margin-top: 14px; max-width: 100%; }
+  .batch-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  .batch-table th, .batch-table td { padding: 6px 10px; text-align: right; white-space: nowrap; }
+  .batch-table th {
+    font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--muted);
+    letter-spacing: .05em; border-bottom: 1px solid var(--rule-strong); text-align: right;
+  }
+  .batch-table th:first-child, .batch-table td:first-child { text-align: left; }
+  .batch-table td { border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+  .batch-table td:first-child { font-family: var(--mono); }
+  .batch-table td.mono { font-family: var(--mono); }
+  .batch-table tr.flag td { color: var(--critical); background: var(--critical-soft); }
+
+  .export {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule);
+  }
+  .csv-box {
+    width: 100%;
+    min-height: 130px;
+    resize: vertical;
+    background: var(--surface-2);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 10px 12px;
+    margin-top: 10px;
+    white-space: pre;
+    overflow: auto;
+  }
+  .copy-hint { font-size: 12px; color: var(--muted); }
+
+  .procedure { margin-top: 28px; border-top: 1px solid var(--rule-strong); padding-top: 18px; }
+  .procedure h2 { font-size: 14px; margin-bottom: 8px; }
+  .procedure p { font-size: 12.5px; color: var(--muted); max-width: 76ch; margin: 0 0 6px; }
+  .procedure p code { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+  .audit-foot { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 16px; margin-top: 12px; border-top: 1px solid var(--rule); font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="shell">
+  <header class="masthead">
+    <div class="inner">
+      <div>
+        <div class="eyebrow">Exact allocation audit · 精确分配审计</div>
+        <h1>ABX 平衡审计</h1>
+        <p class="lede">按每批预设的 A 数量做等概率随机分配，清算计入后的实得分，并把整条命中数分布与「不低于实得分」的精确分数算到底。</p>
+      </div>
+      <div class="stamp" id="stamp" aria-live="polite">
+        <div class="srow"><span>记录</span><span id="stamp-name">—</span></div>
+        <div class="srow"><span>批次 / 槽位</span><span id="stamp-shape">—</span></div>
+        <div class="srow"><span>计分 / 作答</span><span id="stamp-scored">—</span></div>
+        <div class="status"><span class="dot idle" id="stamp-dot"></span><span id="stamp-status">等待记录</span></div>
+      </div>
+    </div>
+  </header>
+
+
+  <section class="recordbar" aria-label="记录与录音">
+    <span class="label">记录来源</span>
+    <button class="btn" id="btn-sample" type="button">载入示例记录</button>
+    <button class="btn" id="btn-open" type="button">打开 JSON…</button>
+    <input class="file-hidden" id="file-record" type="file" accept=".json,application/json">
+    <button class="btn" id="btn-paste" type="button" aria-expanded="false" aria-controls="loader">粘贴记录…</button>
+    <span class="spacer"></span>
+    <button class="btn quiet" id="btn-truth" type="button" aria-pressed="false">隐藏真值（盲听）</button>
+  </section>
+
+  <div id="loader" class="loader" hidden>
+    <textarea id="paste-box" spellcheck="false" aria-label="记录 JSON" placeholder='{"batches":[{"id":"p1","aCount":2,"trials":[{"truth":"A","guess":"A","fixed":false}, …]}]}'></textarea>
+    <div class="lrow">
+      <button class="btn primary" id="paste-load" type="button">解析并载入</button>
+      <button class="btn quiet" id="paste-cancel" type="button">取消</button>
+      <span class="hint" id="paste-msg">字段：batches[].id、aCount、trials[].truth / guess / fixed；guess 可为 A、B 或 null。</span>
+    </div>
+  </div>
+
+  <main class="board">
+    <div class="ledger-col">
+      <div class="section-head">
+        <h2>试次台账</h2>
+        <span class="meta" id="ledger-meta">—</span>
+      </div>
+      <div class="flatools" role="group" aria-label="台账视图">
+        <label><input type="checkbox" id="opt-only-scored"> 只看计分试次</label>
+        <label><input type="checkbox" id="opt-only-current"> 只看当前槽位</label>
+        <label><input type="checkbox" id="opt-scan"> 播放时逐个试次跳转</label>
+      </div>
+      <div id="ledger" class="ledger"></div>
+    </div>
+
+    <aside class="console-col">
+      <div class="console">
+        <div class="console-head">
+          <h2>听音台</h2>
+          <span class="slot" id="console-slot">槽位 —</span>
+        </div>
+        <div class="console-body">
+          <div class="console-title">试次 <b id="console-batch">—</b> <span id="console-index"></span></div>
+          <canvas class="osc" id="osc" aria-hidden="true"></canvas>
+          <div class="wave-meta" id="wave-meta">—</div>
+          <div class="control">
+            <span class="caption">播哪一轨</span>
+            <div class="seg" id="seg-play" role="group" aria-label="选择播放 A、B 或当次 X">
+              <button type="button" data-play="A">A</button>
+              <button type="button" data-play="B">B</button>
+              <button type="button" data-play="X">X</button>
+            </div>
+          </div>
+          <div class="controls-row">
+            <div class="control">
+              <span class="caption">作答</span>
+              <div class="seg" id="seg-answer" role="group" aria-label="作答">
+                <button type="button" data-answer="A">A</button>
+                <button type="button" data-answer="B">B</button>
+                <button type="button" data-answer="clear">清除</button>
+              </div>
+            </div>
+            <div class="control">
+              <span class="caption">计分</span>
+              <div class="seg" id="seg-score" role="group" aria-label="是否计分">
+                <button type="button" data-score="on">计分</button>
+                <button type="button" data-score="off">不计分</button>
+                <span></span>
+              </div>
+            </div>
+          </div>
+          <div class="btns2">
+            <button class="btn" id="btn-prev" type="button">上一个</button>
+            <button class="btn primary" id="btn-next" type="button">下一个</button>
+          </div>
+          <div class="note" id="console-note">真值藏在 X 轨里；听不清就留空。不计分的槽位仍占用该批的 A 名额。<br><span style="font-family:var(--mono);font-size:11.5px">键盘：A / B 作答，空格播 X，← / → 换槽位</span></div>
+        </div>
+        <div class="console-foot">
+          <span class="progress" id="console-progress">—</span>
+          <span id="console-tag"></span>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="results" id="results" aria-labelledby="results-title">
+    <div class="section-head">
+      <h2 id="results-title">精确结果</h2>
+      <span class="meta" id="results-meta">—</span>
+    </div>
+
+    <div id="errors" class="errors" hidden></div>
+
+    <div class="result-grid">
+      <div class="panel">
+        <div class="stats" id="stat-grid">
+          <div class="stat"><span class="k">计入且作答试次</span><span class="v big" id="v-E">—</span></div>
+          <div class="stat"><span class="k">实得分（与记录真值一致）</span><span class="v big" id="v-obs">—</span></div>
+          <div class="stat"><span class="k">预设 A 合计 / 槽位合计</span><span class="v" id="v-NK">—</span></div>
+          <div class="stat"><span class="k">分配方案总数（分母）</span><span class="v" id="v-denom">—</span></div>
+        </div>
+        <div class="note" id="denom-note"></div>
+
+        <div class="verdict" style="margin-top:16px">
+          <div class="eyebrow">P(命中总数 ≥ 实得分)</div>
+          <div class="num" id="v-ge">—</div>
+          <div class="bigfrac" id="v-ge-frac">—</div>
+        </div>
+        <div class="decision" id="decision">等待记录。</div>
+        <div class="note">判定只说“命中是否显得偏高”：≥ 实得分的精确概率低于 5% 时标为可疑；5% 只是常用提醒线，不是检验结论，统计上仍由你按自己的预注册标准取舍。</div>
+      </div>
+
+      <div class="panel">
+        <div class="spread-head">
+          <h3>命中数分布</h3>
+          <div class="legend-row">
+            <span class="key"><span class="swatch obs"></span>该分数的概率</span>
+            <span class="key"><span class="swatch ge"></span>≥ 实得分区间</span>
+          </div>
+        </div>
+        <div id="chart" class="chart-wrap">
+          <div class="chart-empty">载入记录后显示 0 到已计入且作答数的每个分数及其精确概率。</div>
+        </div>
+        <div class="note" id="chart-note"></div>
+        <div class="tableview" id="tableview" hidden>
+          <div class="cap">
+            <span class="eyebrow">分数表 · 全部概率</span>
+            <button class="btn quiet" id="btn-table" type="button" aria-expanded="true">收起</button>
+          </div>
+          <div class="score-table-wrap">
+            <table class="score-table" id="score-table">
+              <thead><tr><th scope="col">得分</th><th scope="col">概率（约分）</th><th scope="col">近似</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <button class="btn quiet" id="btn-table-toggle" type="button" aria-expanded="false" style="margin-top:10px">显示分数表</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:18px">
+      <div class="spread-head">
+        <h3>各批分配空间</h3>
+        <span class="meta" id="batch-caption" style="font-family:var(--mono);font-size:11.5px;color:var(--muted)">非 fixed 槽位 · A 名额 · 单批分母</span>
+      </div>
+      <div class="batch-table-wrap">
+        <table class="batch-table" id="batch-table">
+          <thead>
+            <tr>
+              <th scope="col">批次</th>
+              <th scope="col">槽位</th>
+              <th scope="col">预设 A</th>
+              <th scope="col">fixed</th>
+              <th scope="col">非 fixed</th>
+              <th scope="col">非 fixed 中的 A 名额</th>
+              <th scope="col">计入作答</th>
+              <th scope="col">单批分母</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="export">
+      <button class="btn primary" id="btn-copy" type="button">复制 CSV</button>
+      <span class="copy-hint" id="copy-hint">列：score、probability、probability_ge_actual；概率为约分分数，不可达写 0/1。点“复制 CSV”取走全文。</span>
+      <textarea class="csv-box mono" id="csv-box" readonly spellcheck="false" aria-label="导出的 CSV" rows="8" hidden></textarea>
+    </div>
+  </section>
+
+  <section class="procedure">
+    <h2>计算约定</h2>
+    <p><b>分配。</b>每批在全部非 fixed 槽位里等概率地指定恰好 aCount −（fixed 中为 A 的个数）个槽位为 A，其余为 B；fixed 槽位始终保持记录真值，分配相互独立。取消计分、未作答和 fixed 槽位照样占名额，分母为各批 <code>C(非 fixed 槽位, 非 fixed 的 A 名额)</code> 的乘积。</p>
+    <p><b>计分。</b>实际分只数「计分、已作答、且猜中记录真值」的试次；猜错或留空不加分，也不改变分母。</p>
+    <p><b>分布。</b>逐批把 C(m₁,a)·C(m₂,b)·C(m₃,c) 归到命中数上（m₁ 猜 A、m₂ 猜 B、m₃ 不产生得分），再用大整数卷积合成总分布；表中只列 0 到已计入且作答数，每个分数都是约分分数，不可达处写 <code>0/1</code>。</p>
+    <p><b>P 值。</b>「不低于实得分」的概率等于 ≥ 实得分的方案数之和除以总方案数，同样以约分分数导出，没有调用任何现成检验函数。</p>
+    <p><b>拒绝计算。</b>记录真值里 A 的数量与某批预设 aCount 不一致时，标出该批并拒绝计算全部结果，不给出概率。</p>
+    <div class="audit-foot">
+      <span id="foot-version">ABX 平衡审计 · 大整数精确计算</span>
+      <span>上限 1200 个槽位</span>
+      <span>分布与 P 值均为有理数，按 gcd 约分</span>
+    </div>
+  </section>
+</div>
+
+<audio id="audio-A" preload="auto" src="data:audio/wav;base64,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"></audio>
+<audio id="audio-B" preload="auto" src="data:audio/wav;base64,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"></audio>
+<script>
+"use strict";
+// 精确平衡审计：只负责数学，不依赖任何统计检验函数或第三方库。
+//
+// 模型（与 samples/abx-balance-cases.zip 中的约定一致）：
+//   * 每批在非 fixed 槽位中随机指定恰好 aCount 个槽位为 A，其余为 B。
+//   * fixed 槽位在枚举时始终保持其记录真值，不参与随机分配。
+//   * 取消计分或未作答的槽位**依旧占用**分配名额，只是不进入实际分。
+//   * 实际分 = 计分且作答、猜对记录真值的试次数。
+//   * 各批的分配相互独立，故命中数分布为各批分布的卷积，分母为各批
+//     C(非 fixed 槽位数, 非 fixed 且为 A 的名额) 的乘积。
+
+const MAX_SLOTS = 1200;
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function labelOf(b, i) {
+  if (isObj(b) && typeof b.id === 'string' && b.id.trim()) return b.id.trim();
+  return `第 ${i + 1} 批`;
+}
+
+function validateRecords(obj) {
+  const errors = [];
+  if (!isObj(obj) || !Array.isArray(obj.batches)) {
+    return { batches: [], errors: [{ batchId: null, message: '记录必须是包含 batches 数组的 JSON 对象。' }] };
+  }
+  if (obj.batches.length === 0) {
+    return { batches: [], errors: [{ batchId: null, message: '记录中没有批次。' }] };
+  }
+  const batches = [];
+  const seen = new Set();
+  let totalSlots = 0;
+
+  obj.batches.forEach((b, bi) => {
+    const label = labelOf(b, bi);
+    if (!isObj(b)) {
+      errors.push({ batchId: label, message: `批次 ${label} 不是对象。` });
+      return;
+    }
+    if (typeof b.id === 'string' && b.id.trim()) {
+      if (seen.has(label)) errors.push({ batchId: label, message: `批次 id「${label}」重复。` });
+      seen.add(label);
+    }
+    let aCountValid = typeof b.aCount === 'number' && Number.isInteger(b.aCount) && b.aCount >= 0;
+    if (!aCountValid) {
+      errors.push({ batchId: label, message: `批次 ${label}：aCount 必须是非负整数，当前为 ${JSON.stringify(b.aCount)}。` });
+    }
+    if (!Array.isArray(b.trials)) {
+      errors.push({ batchId: label, message: `批次 ${label} 的 trials 不是数组。` });
+      return;
+    }
+    const trials = [];
+    let structural = false;
+    b.trials.forEach((t, ti) => {
+      const where = `批次 ${label} 第 ${ti + 1} 个试次`;
+      if (!isObj(t)) {
+        errors.push({ batchId: label, message: `${where}不是对象。` });
+        structural = true;
+        return;
+      }
+      let truth = null, guess = null, fixed = false;
+      if (t.truth !== 'A' && t.truth !== 'B') {
+        errors.push({ batchId: label, message: `${where}：truth 为 ${JSON.stringify(t.truth)}，只接受 A 或 B。` });
+        structural = true;
+      } else truth = t.truth;
+      if (t.guess === null || t.guess === 'A' || t.guess === 'B') guess = t.guess;
+      else {
+        errors.push({
+          batchId: label,
+          message: t.guess === undefined
+            ? `${where}：缺少 guess 字段；未作答请显式写 null。`
+            : `${where}：guess 为 ${JSON.stringify(t.guess)}，只接受 A、B 或 null。`,
+        });
+        structural = true;
+      }
+      if (t.fixed === undefined) fixed = false;
+      else if (typeof t.fixed === 'boolean') fixed = t.fixed;
+      else {
+        errors.push({ batchId: label, message: `${where}：fixed 必须为布尔值。` });
+        structural = true;
+      }
+      trials.push({ truth, guess, fixed });
+    });
+    totalSlots += b.trials.length;
+
+    if (aCountValid && !structural) {
+      const aCount = trials.filter((t) => t.truth === 'A').length;
+      if (aCount !== b.aCount) {
+        errors.push({
+          batchId: label,
+          message: `批次 ${label}：记录真值中有 ${aCount} 个 A，与预设 aCount=${b.aCount} 不符；该批的 A 名额无法由随机分配复现。`,
+        });
+      }
+    }
+    batches.push({
+      id: label,
+      index: bi,
+      aCount: aCountValid ? b.aCount : null,
+      trials,
+      n: trials.length,
+    });
+  });
+
+  if (totalSlots > MAX_SLOTS) {
+    errors.push({ batchId: null, message: `记录共 ${totalSlots} 个槽位，超过 ${MAX_SLOTS} 次的上限。` });
+  }
+  return { batches, errors };
+}
+
+// ---- 大整数与小工具 -------------------------------------------------------
+const binomCache = new Map();
+function binomRow(m) {
+  let row = binomCache.get(m);
+  if (row) return row;
+  row = new Array(m + 1);
+  row[0] = 1n;
+  for (let i = 1; i <= m; i++) row[i] = (row[i - 1] * BigInt(m - i + 1)) / BigInt(i);
+  binomCache.set(m, row);
+  return row;
+}
+
+function gcdBig(a, b) {
+  if (a < 0n) a = -a;
+  if (b < 0n) b = -b;
+  while (b) { const r = a % b; a = b; b = r; }
+  return a;
+}
+
+function frac(n, d) {
+  if (n === 0n) return '0/1';
+  if (d === 0n) throw new Error('零分母');
+  const g = gcdBig(n, d);
+  return `${n / g}/${d / g}`;
+}
+
+function bitLength(n) {
+  if (n === 0n) return 0;
+  return n.toString(2).length;
+}
+
+function ratioDouble(num, den) {
+  if (num === 0n) return 0;
+  const nb = bitLength(num), db = bitLength(den);
+  if (nb <= 1000 && db <= 1000) return Number(num) / Number(den);
+  const ns = nb > 60 ? nb - 60 : 0;
+  const ds = db > 60 ? db - 60 : 0;
+  const a = Number(num >> BigInt(ns));
+  const b = Number(den >> BigInt(ds));
+  return (a / b) * Math.pow(2, ns - ds);
+}
+
+function approxBig(n) {
+  if (n < 1000000n) return String(n);
+  const s = n.toString();
+  const digits = s.length;
+  return `${s[0]}.${s.slice(1, 4)}e${digits - 1}`;
+}
+
+// ---- 单批精确命中数分布 ---------------------------------------------------
+function batchDistribution(b, scored) {
+  const trials = b.trials;
+  let fixedA = 0, baseHits = 0, active = 0;
+  let m1 = 0, m2 = 0, m3 = 0; // 计分作答猜 A / 计分作答猜 B / 不产生得分的非 fixed 槽位
+  for (let i = 0; i < trials.length; i++) {
+    const t = trials[i];
+    const on = !!scored[i] && t.guess !== null;
+    if (on) active++;
+    if (t.fixed) {
+      if (t.truth === 'A') fixedA++;
+      if (on && t.guess === t.truth) baseHits++;
+    } else if (!on) m3++;
+    else if (t.guess === 'A') m1++;
+    else m2++;
+  }
+  const nFree = m1 + m2 + m3;
+  const kFree = b.aCount - fixedA;
+  const sizes = [m1, m2, m3];
+  const rows = [binomRow(m1), binomRow(m2), binomRow(m3)];
+  const freeCounts = new Array(m1 + m2 + 1).fill(0n);
+
+  // 两个较小的组配对枚举，第三组由 A 名额约束唯一确定。
+  const pairs = [[0, 1, 2], [0, 2, 1], [1, 2, 0]];
+  let best = pairs[0], bestProd = Infinity;
+  for (const p of pairs) {
+    const prod = (sizes[p[0]] + 1) * (sizes[p[1]] + 1);
+    if (prod < bestProd) { bestProd = prod; best = p; }
+  }
+  const [i, j, k] = best;
+
+  for (let a = 0; a <= sizes[i]; a++) {
+    const ca = rows[i][a];
+    if (ca === 0n) continue;
+    for (let bb = 0; bb <= sizes[j]; bb++) {
+      const cb = rows[j][bb];
+      if (cb === 0n) continue;
+      const c = kFree - a - bb;
+      if (c < 0 || c > sizes[k]) continue;
+      const cc = rows[k][c];
+      if (cc === 0n) continue;
+      const amt = [0, 0, 0];
+      amt[i] = a; amt[j] = bb; amt[k] = c;
+      const h = m2 + amt[0] - amt[1];
+      freeCounts[h] += ca * cb * cc;
+    }
+  }
+  const counts = new Array(baseHits + m1 + m2 + 1).fill(0n);
+  for (let h = 0; h < freeCounts.length; h++) {
+    if (freeCounts[h]) counts[baseHits + h] = freeCounts[h];
+  }
+  const rowN = binomRow(nFree);
+  const denominator = rowN[kFree];
+
+  return {
+    id: b.id,
+    n: b.n,
+    aCount: b.aCount,
+    fixedCount: trials.filter((t) => t.fixed).length,
+    fixedA,
+    freeSlots: nFree,
+    kFree,
+    active,
+    baseHits,
+    maxHits: baseHits + m1 + m2,
+    counts, // 绝对命中数 -> 分配方案数
+    denominator,
+    denomText: nFree === 0 ? 'C(0,0)=1' : `C(${nFree},${kFree})=${approxBig(denominator)}`,
+  };
+}
+
+// 单批分配空间的静态摘要（不依赖命中分布，可在拒绝状态展示）。
+function batchSpace(b, scored) {
+  const trials = b.trials;
+  let fixedA = 0, active = 0, answered = 0;
+  for (let i = 0; i < trials.length; i++) {
+    const t = trials[i];
+    if (t.fixed && t.truth === 'A') fixedA++;
+    if (!!scored[i] && t.guess !== null) active++;
+    if (!!scored[i] && t.guess !== null) answered++;
+  }
+  const freeSlots = trials.filter((t) => !t.fixed).length;
+  const kFree = (b.aCount === null ? null : b.aCount - fixedA);
+  const valid = kFree !== null && kFree >= 0 && kFree <= freeSlots;
+  const denominator = valid ? binomRow(freeSlots)[kFree] : null;
+  return { freeSlots, fixedA, kFree, valid, active, answered, denominator };
+}
+
+function analyze(batches, scoredByBatch) {
+  const perBatch = [];
+  let E = 0, N = 0, observed = 0, maxHits = 0;
+
+  for (let bi = 0; bi < batches.length; bi++) {
+    const b = batches[bi];
+    if (b.aCount === null) continue;
+    const scored = scoredByBatch?.[bi] ?? b.trials.map(() => true);
+    const d = batchDistribution(b, scored);
+    perBatch.push(d);
+    E += d.active;
+    N += b.aCount;
+    maxHits += d.maxHits;
+    for (let i = 0; i < b.trials.length; i++) {
+      const t = b.trials[i];
+      if (!!scored[i] && t.guess !== null && t.guess === t.truth) observed++;
+    }
+  }
+  if (perBatch.length === 0) {
+    return { ok: false, error: '没有可计算的批次。' };
+  }
+
+  let total = [1n];
+  let denominator = 1n;
+  for (const d of perBatch) {
+    denominator *= d.denominator;
+    const next = new Array(total.length + d.counts.length - 1).fill(0n);
+    for (let i = 0; i < total.length; i++) {
+      const a = total[i];
+      if (a === 0n) continue;
+      for (let j = 0; j < d.counts.length; j++) {
+        const c = d.counts[j];
+        if (c === 0n) continue;
+        next[i + j] += a * c;
+      }
+    }
+    total = next;
+  }
+
+  let geCount = 0n;
+  for (let h = observed; h < total.length; h++) if (total[h]) geCount += total[h];
+
+  const rows = [];
+  let longestFrac = 0;
+  for (let s = 0; s <= E; s++) {
+    const c = s < total.length ? total[s] : 0n;
+    const f = frac(c, denominator);
+    if (f.length > longestFrac) longestFrac = f.length;
+    rows.push({ score: s, count: c, fraction: f, prob: ratioDouble(c, denominator) });
+  }
+
+  const geFraction = frac(geCount, denominator);
+  const batchesInfo = perBatch.map((d) => ({
+    id: d.id,
+    n: d.n,
+    aCount: d.aCount,
+    fixedCount: d.fixedCount,
+    freeSlots: d.freeSlots,
+    kFree: d.kFree,
+    active: d.active,
+    maxHits: d.maxHits,
+    denomText: d.denomText,
+    denom: d.denominator,
+  }));
+
+  return {
+    ok: true,
+    batches: batchesInfo,
+    E, N,
+    observed,
+    denominator,
+    geCount,
+    geFraction,
+    geProb: ratioDouble(geCount, denominator),
+    rows,
+    longestFrac,
+    maxHits,
+    csv: makeCsv(rows, geFraction),
+  };
+}
+
+function makeCsv(rows, geFraction) {
+  const lines = ['score,probability,probability_ge_actual'];
+  for (const r of rows) lines.push(`${r.score},${r.fraction},${geFraction}`);
+  return lines.join('\n') + '\n';
+}
+"use strict";
+/* 界面逻辑：记录装载、台账、听音台、精确结果与导出。核心数学在 core 中。 */
+
+const SAMPLE = {"batches":[{"id":"p1","aCount":2,"trials":[{"truth":"A","guess":"A","fixed":false},{"truth":"B","guess":"A","fixed":false},{"truth":"B","guess":"B","fixed":false},{"truth":"A","guess":null,"fixed":false}]},{"id":"p2","aCount":1,"trials":[{"truth":"B","guess":"B","fixed":true},{"truth":"A","guess":"A","fixed":false},{"truth":"B","guess":"B","fixed":false}]}]};
+
+const el = (id) => document.getElementById(id);
+const fmt = (n) => Number(n).toLocaleString("zh-CN");
+
+const state = {
+  name: "内置示例 · abx-balance-cases",
+  batches: [],
+  errors: [],
+  scored: [],
+  guesses: [],
+  changed: [],
+  current: null,
+  blind: false,
+  play: "X",
+  filters: { onlyScored: false, onlyBatch: false, scan: false },
+  result: null,
+  rows: [],       // DOM refs per batch
+  headers: [],
+  wave: null,
+  playhead: null,
+  playing: null,
+  tableView: false,
+  lastTrack: "A",
+};
+
+/* ---------------- 记录 ---------------- */
+function effectiveBatches() {
+  return state.batches.map((b, bi) => ({
+    ...b,
+    trials: b.trials.map((t, ti) => ({ ...t, guess: state.guesses[bi]?.[ti] ?? null })),
+  }));
+}
+
+function loadRecord(raw, name) {
+  const v = validateRecords(raw);
+  state.name = name;
+  state.batches = v.batches;
+  state.errors = v.errors;
+  state.scored = v.batches.map((b) => b.trials.map(() => true));
+  state.guesses = v.batches.map((b) => b.trials.map((t) => t.guess));
+  state.changed = v.batches.map((b) => b.trials.map(() => false));
+  state.current = null;
+  state.play = "X";
+  stopPlayback();
+  buildLedger();
+  state.result = null;
+  if (!state.errors.length) {
+    recompute();
+    const first = findSlot(0);
+    if (first) selectSlot(first.b, first.t);
+  } else {
+    renderRefused();
+  }
+  updateChrome();
+}
+
+function findSlot(bStart) {
+  for (let b = Math.max(0, bStart); b < state.batches.length; b++) {
+    for (let t = 0; t < state.batches[b].trials.length; t++) return { b, t };
+  }
+  return null;
+}
+
+function nextSlot(dir) {
+  if (!state.batches.length) return;
+  const flat = [];
+  state.batches.forEach((b, bi) => b.trials.forEach((_, ti) => flat.push({ b: bi, t: ti })));
+  if (!flat.length) return;
+  let idx = -1;
+  if (state.current) {
+    idx = flat.findIndex((p) => p.b === state.current.b && p.t === state.current.t);
+  }
+  idx = (idx + dir + flat.length) % flat.length;
+  selectSlot(flat[idx].b, flat[idx].t);
+}
+
+function selectSlot(b, t) {
+  state.current = { b, t };
+  highlightCurrent();
+  renderConsole();
+}
+
+/* ---------------- 台账 ---------------- */
+function trialState(bi, ti) {
+  const tr = state.batches[bi].trials[ti];
+  const scored = state.scored[bi][ti];
+  const guess = state.guesses[bi][ti];
+  if (!scored) return { kind: "cancel", label: "不计分" };
+  if (guess === null) return { kind: "blank", label: "未作答" };
+  if (state.blind) return { kind: "blind", label: "已作答" };
+  if (state.batches[bi].trials[ti].truth === guess) return { kind: "hit", label: "命中" };
+  return { kind: "miss", label: "未中" };
+}
+
+function buildLedger() {
+  const ledger = el("ledger");
+  ledger.innerHTML = "";
+  state.rows = [];
+  state.headers = [];
+  if (!state.batches.length) {
+    ledger.innerHTML = '<div class="batch"><div class="more">记录中没有可显示的批次。</div></div>';
+    return;
+  }
+  state.batches.forEach((batch, bi) => {
+    const block = document.createElement("section");
+    block.className = "batch";
+    block.setAttribute("aria-label", "批次 " + batch.id);
+
+    const head = document.createElement("div");
+    head.className = "batch-head";
+    const flagged = state.errors.some((e) => e.batchId === batch.id);
+    head.innerHTML =
+      '<span class="id">' + esc(batch.id) + "</span>" +
+      '<span class="facts">' +
+      "<span>槽位 <b>" + batch.n + "</b></span>" +
+      "<span>预设 A <b>" + (batch.aCount === null ? "?" : batch.aCount) + "</b></span>" +
+      "<span>fixed <b>" + batch.trials.filter((t) => t.fixed).length + "</b></span>" +
+      "</span>" +
+      '<span class="spacer"></span>' +
+      '<span class="count" data-count></span>' +
+      (flagged ? '<span class="flag">真值与预设不符 · 拒绝计算</span>' : "");
+    block.appendChild(head);
+
+    const cols = document.createElement("div");
+    cols.className = "cols";
+    cols.setAttribute("aria-hidden", "true");
+    cols.innerHTML = "<span></span><span>#</span><span>真</span><span>作答</span><span>状态</span><span></span>";
+    block.appendChild(cols);
+
+    const rows = document.createElement("div");
+    rows.className = "rows";
+    state.rows[bi] = [];
+    batch.trials.forEach((tr, ti) => {
+      rows.appendChild(buildRow(bi, ti));
+    });
+    block.appendChild(rows);
+    ledger.appendChild(block);
+    state.headers[bi] = head;
+  });
+  refreshHeaders();
+  applyFilters();
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function buildRow(bi, ti) {
+  const tr = state.batches[bi].trials[ti];
+  const row = document.createElement("div");
+  row.className = "row";
+  row.dataset.b = bi;
+  row.dataset.t = ti;
+  row.setAttribute("tabindex", "0");
+
+  const chk = document.createElement("input");
+  chk.type = "checkbox";
+  chk.checked = state.scored[bi][ti];
+  chk.title = "计分（取消后仍占用该批 A 名额）";
+  chk.setAttribute("aria-label", "第 " + (ti + 1) + " 试次计分");
+  chk.addEventListener("change", () => setScored(bi, ti, chk.checked));
+  chk.addEventListener("click", (e) => e.stopPropagation());
+
+  const idx = document.createElement("span");
+  idx.className = "idx";
+  idx.textContent = String(ti + 1);
+
+  const truth = document.createElement("span");
+  truth.className = "truth";
+
+  const ans = document.createElement("div");
+  ans.className = "ans";
+  ["A", "B"].forEach((v) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.ans = v;
+    b.textContent = v;
+    b.setAttribute("aria-label", "第 " + (ti + 1) + " 试次答 " + v);
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setGuess(bi, ti, v);
+    });
+    ans.appendChild(b);
+  });
+  const clr = document.createElement("button");
+  clr.type = "button";
+  clr.className = "clear";
+  clr.dataset.ans = "clear";
+  clr.textContent = "×";
+  clr.title = "清除作答（记为未作答）";
+  clr.setAttribute("aria-label", "第 " + (ti + 1) + " 试次清除作答");
+  clr.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setGuess(bi, ti, null);
+  });
+  ans.appendChild(clr);
+
+  const st = document.createElement("span");
+  st.className = "state";
+  st.setAttribute("data-state", "");
+
+  const tag = document.createElement("span");
+  tag.className = "tag";
+
+  row.append(chk, idx, truth, ans, st, tag);
+  row.addEventListener("click", () => selectSlot(bi, ti));
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      selectSlot(bi, ti);
+    }
+  });
+
+  state.rows[bi][ti] = { row, chk, truth, ans, st, tag };
+  refreshRow(bi, ti);
+  return row;
+}
+
+function refreshRow(bi, ti) {
+  const refs = state.rows[bi][ti];
+  if (!refs) return;
+  const tr = state.batches[bi].trials[ti];
+  const guess = state.guesses[bi][ti];
+  refs.chk.checked = state.scored[bi][ti];
+  refs.truth.textContent = tr.truth === null ? "?" : state.blind ? "·" : tr.truth;
+  refs.truth.classList.toggle("masked", state.blind);
+  refs.ans.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("on", guess !== null && b.dataset.ans === guess);
+  });
+  const s = trialState(bi, ti);
+  refs.st.textContent = s.label;
+  refs.st.className = "state " + (s.kind === "hit" ? "hit" : s.kind === "miss" ? "miss" : s.kind === "cancel" ? "cancel" : "");
+  const tags = [];
+  if (tr.fixed) tags.push("FIXED");
+  if (state.changed[bi][ti]) tags.push("已改");
+  refs.tag.textContent = tags.join(" · ");
+  refs.tag.classList.toggle("changed", state.changed[bi][ti]);
+
+}
+
+function refreshAllRows() {
+  state.batches.forEach((b, bi) => b.trials.forEach((_, ti) => refreshRow(bi, ti)));
+  refreshHeaders();
+}
+
+function refreshHeaders() {
+  state.batches.forEach((b, bi) => {
+    const head = state.headers[bi];
+    if (!head) return;
+    const cnt = head.querySelector("[data-count]");
+    if (!cnt) return;
+    let scored = 0, answered = 0;
+    b.trials.forEach((_, ti) => {
+      if (state.scored[bi][ti]) scored++;
+      if (state.scored[bi][ti] && state.guesses[bi][ti] !== null) answered++;
+    });
+    cnt.innerHTML = "计入 <b>" + scored + "</b> · 计入且作答 <b>" + answered + "</b>";
+  });
+}
+
+function highlightCurrent() {
+  state.rows.forEach((arr, bi) => {
+    if (!arr) return;
+    arr.forEach((refs, ti) => {
+      if (!refs) return;
+      const on = state.current && state.current.b === bi && state.current.t === ti;
+      refs.row.classList.toggle("current", !!on);
+      if (on) {
+        const c = state.headers[bi]?.closest(".batch");
+        const cb = c?.closest(".ledger");
+        if (cb) {
+          const r = refs.row.getBoundingClientRect();
+          const lr = cb.getBoundingClientRect();
+          if (r.top < lr.top + 40 || r.bottom > lr.bottom - 10) refs.row.scrollIntoView({ block: "nearest" });
+        }
+      }
+    });
+  });
+}
+
+let recomputeTimer = null;
+function scheduleRecompute() {
+  clearTimeout(recomputeTimer);
+  recomputeTimer = setTimeout(() => recompute(), 140);
+}
+
+function setGuess(bi, ti, val) {
+  const orig = state.batches[bi].trials[ti].guess;
+  state.guesses[bi][ti] = val;
+  state.changed[bi][ti] = val !== orig;
+  refreshRow(bi, ti);
+  refreshHeaders();
+  if (state.current && state.current.b === bi && state.current.t === ti) renderConsole();
+  scheduleRecompute();
+}
+
+function setScored(bi, ti, on) {
+  state.scored[bi][ti] = on;
+  refreshRow(bi, ti);
+  refreshHeaders();
+  applyFilters();
+  if (state.current && state.current.b === bi && state.current.t === ti) renderConsole();
+  scheduleRecompute();
+}
+
+function applyFilters() {
+  const { onlyScored, onlyBatch } = state.filters;
+  state.rows.forEach((arr, bi) => {
+    if (!arr) return;
+    arr.forEach((refs, ti) => {
+      if (!refs) return;
+      const hideScored = onlyScored && !state.scored[bi][ti];
+      refs.row.classList.toggle("hidden-row", hideScored);
+    });
+    const block = state.headers[bi]?.closest(".batch");
+    if (block) block.classList.toggle("hidden-row", !!(onlyBatch && state.current && state.current.b !== bi));
+  });
+  // 当前批过滤时保证当前批可见
+  if (onlyBatch && state.current) {
+    const block = state.headers[state.current.b]?.closest(".batch");
+    if (block) block.classList.remove("hidden-row");
+  }
+}
+
+/* ---------------- 听音台 ---------------- */
+function currentTrial() {
+  if (!state.current) return null;
+  const { b, t } = state.current;
+  const batch = state.batches[b];
+  if (!batch) return null;
+  return { batch, bi: b, ti: t, trial: batch.trials[t] };
+}
+
+function renderConsole() {
+  const c = currentTrial();
+  el("console-slot").textContent = state.current
+    ? "槽位 " + (state.current.t + 1)
+    : "槽位 —";
+  if (!c) {
+    el("console-batch").textContent = "—";
+    el("console-index").textContent = "";
+    el("console-progress").textContent = "—";
+    return;
+  }
+  el("console-batch").textContent = c.batch.id;
+  el("console-index").textContent = "第 " + (c.ti + 1) + " 个试次 · 槽位真值 " + (state.blind ? "隐藏" : c.trial.truth ?? "未知");
+  const chance = c.trial.fixed ? "fixed · 分配中固定" : "随机分配";
+  el("console-tag").textContent = chance;
+  const guess = state.guesses[c.bi][c.ti];
+  document.querySelectorAll("#seg-answer button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.answer === guess && guess !== null);
+  });
+  document.querySelectorAll("#seg-score button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.score === (state.scored[c.bi][c.ti] ? "on" : "off"));
+  });
+  document.querySelectorAll("#seg-play button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.play === state.play);
+  });
+  const flatPos = flattenIndex();
+  const total = state.batches.reduce((s, b) => s + b.trials.length, 0);
+  el("console-progress").textContent = "试次 " + (flatPos + 1) + " / " + total;
+  updatePlayButtons();
+  drawScope(false);
+  updateWaveMeta();
+  applyFilters();
+}
+
+function updateWaveMeta() {
+  const c = currentTrial();
+  const meta = el("wave-meta");
+  if (!c) { meta.textContent = "—"; return; }
+  const files = ["audio-A", "audio-B"].map((id) => {
+    try {
+      const info = parseWav(el(id).src);
+      const khz = info.fmt ? (info.fmt.rate / 1000).toFixed(0) + " kHz" : "";
+      const bits = info.fmt ? info.fmt.bits + " bit" : "";
+      const dur = info.duration.toFixed(2) + " s";
+      return [khz, bits, dur].filter(Boolean).join(" · ") + " · " + info.samples.length + " 帧";
+    } catch (_) { return ""; }
+  });
+  meta.textContent = files[0] === files[1]
+    ? "A.wav = B.wav · " + files[0]
+    : "A.wav " + files[0] + " ／ B.wav " + files[1];
+}
+
+function flattenIndex() {
+  if (!state.current) return 0;
+  let n = 0;
+  for (let b = 0; b < state.current.b; b++) n += state.batches[b].trials.length;
+  return n + state.current.t;
+}
+
+function updatePlayButtons() {
+  const c = currentTrial();
+  const xBtn = document.querySelector('#seg-play button[data-play="X"]');
+  if (xBtn) {
+    xBtn.disabled = !c || c.trial.truth === null;
+    xBtn.title = c && c.trial.truth !== null ? "播放当次 X（真值对应的版本）" : "真值缺失，无法确定 X";
+  }
+}
+
+function playKind(kind) {
+  const c = currentTrial();
+  if (!c) return;
+  let which = kind;
+  if (kind === "X") {
+    if (c.trial.truth !== "A" && c.trial.truth !== "B") return;
+    which = c.trial.truth;
+  }
+  stopPlayback();
+  const audio = which === "A" ? el("audio-A") : el("audio-B");
+  try {
+    audio.currentTime = 0;
+  } catch (_) {}
+  state.playing = audio;
+  state.lastTrack = which;
+  const p = audio.play();
+  if (p && p.catch) p.catch(() => {});
+  drawScope(true, which);
+}
+
+function stopPlayback() {
+  ["audio-A", "audio-B"].forEach((id) => {
+    const a = el(id);
+    a.pause();
+    try { a.currentTime = 0; } catch (_) {}
+  });
+  state.playing = null;
+}
+
+document.querySelectorAll("#seg-play button").forEach((b) => {
+  b.addEventListener("click", () => {
+    state.play = b.dataset.play;
+    renderConsole();
+    playKind(b.dataset.play);
+  });
+});
+document.querySelectorAll("#seg-answer button").forEach((b) => {
+  b.addEventListener("click", () => {
+    if (!state.current) return;
+    const v = b.dataset.answer === "clear" ? null : b.dataset.answer;
+    setGuess(state.current.b, state.current.t, v);
+  });
+});
+document.querySelectorAll("#seg-score button").forEach((b) => {
+  b.addEventListener("click", () => {
+    if (!state.current) return;
+    setScored(state.current.b, state.current.t, b.dataset.score === "on");
+  });
+});
+el("btn-prev").addEventListener("click", () => nextSlot(-1));
+el("btn-next").addEventListener("click", () => nextSlot(1));
+
+["audio-A", "audio-B"].forEach((id) => {
+  const a = el(id);
+  a.addEventListener("ended", () => {
+    state.playing = null;
+    drawScope(false);
+    if (state.filters.scan) nextSlot(1);
+  });
+  a.addEventListener("timeupdate", () => {
+    if (state.playing === a) drawScope(false, id === "audio-A" ? "A" : "B", a.currentTime / (a.duration || 0.6));
+  });
+});
+
+/* ---------------- 波形（解析内嵌 WAV） ---------------- */
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function parseWav(src) {
+  if (!state.wave) state.wave = {};
+  const key = src;
+  if (state.wave[key]) return state.wave[key];
+  const b64 = src.split(",")[1] || "";
+  const bytes = base64ToBytes(b64);
+  const dv = new DataView(bytes.buffer);
+  let pos = 12;
+  let fmt = null, dataOffset = 0, dataLen = 0;
+  while (pos + 8 <= bytes.length) {
+    const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+    const size = dv.getUint32(pos + 4, true);
+    if (id === "fmt ") fmt = {
+      channels: dv.getUint16(pos + 10, true),
+      rate: dv.getUint32(pos + 12, true),
+      bits: dv.getUint16(pos + 22, true),
+    };
+    if (id === "data") { dataOffset = pos + 8; dataLen = size; }
+    pos += 8 + size + (size % 2);
+  }
+  const samples = new Float32Array(dataLen / 2);
+  let maxAbs = 1;
+  for (let i = 0; i < samples.length; i++) {
+    const v = dv.getInt16(dataOffset + i * 2, true);
+    samples[i] = v;
+    if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+  }
+  const info = { samples, maxAbs, fmt, duration: samples.length / (fmt ? fmt.rate : 8000) };
+  state.wave[key] = info;
+  return info;
+}
+
+function drawScope(active, which, progress) {
+  const canvas = el("osc");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || 260;
+  const h = canvas.clientHeight || 66;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  const rule = css.getPropertyValue("--rule").trim() || "#ddd";
+  const surface = css.getPropertyValue("--surface-2").trim() || "#f3f3f3";
+  const accent = css.getPropertyValue("--accent").trim() || "#0b6567";
+  const muted = css.getPropertyValue("--muted").trim() || "#777";
+
+  ctx.fillStyle = surface;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = rule;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, h / 2);
+  ctx.lineTo(w, h / 2);
+  ctx.stroke();
+
+  const track = active && which ? which : state.lastTrack;
+  let info = null;
+  try {
+    info = parseWav(el(track === "A" ? "audio-A" : "audio-B").src);
+  } catch (_) {}
+  if (!info) return;
+  const { samples, maxAbs } = info;
+  const mid = h / 2;
+  const amp = h * 0.42;
+  ctx.strokeStyle = active ? accent : muted;
+  ctx.lineWidth = active ? 1.6 : 1.2;
+  ctx.beginPath();
+  const cols = Math.floor(w);
+  for (let x = 0; x < cols; x++) {
+    const a = Math.floor((x / cols) * samples.length);
+    const b = Math.max(a + 1, Math.floor(((x + 1) / cols) * samples.length));
+    let lo = Infinity, hi = -Infinity;
+    for (let i = a; i < b && i < samples.length; i++) {
+      const v = samples[i];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (lo === Infinity) continue;
+    const y1 = mid - (hi / maxAbs) * amp;
+    const y2 = mid - (lo / maxAbs) * amp;
+    if (x === 0) ctx.moveTo(x, y1);
+    else ctx.lineTo(x, y1);
+    ctx.lineTo(x, Math.max(y2, y1 + 0.5));
+  }
+  ctx.stroke();
+  if (active && progress != null) {
+    const px = Math.max(0, Math.min(1, progress)) * w;
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.18;
+    ctx.fillRect(0, 0, px, h);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* ---------------- 结果 ---------------- */
+function recompute() {
+  if (state.errors.length) { renderRefused(); updateChrome(); return; }
+  const result = analyze(effectiveBatches(), state.scored);
+  if (!result.ok) { state.result = null; renderRefused(result.error); return; }
+  state.result = result;
+  renderResults(result);
+  updateChrome();
+}
+
+function renderRefused(message) {
+  state.result = null;
+  renderErrors();
+  const errBlock = el("errors");
+  if (!errBlock.hidden && !state.errors.length && message) {
+    errBlock.innerHTML = '<div class="error">' + esc(message) + "</div>";
+  }
+  const stats = ["v-E", "v-obs", "v-NK", "v-denom"];
+  stats.forEach((id) => (el(id).textContent = "—"));
+  el("v-ge").textContent = "拒绝计算";
+  el("v-ge-frac").textContent = "记录与预设不符或有结构错误，未生成任何概率。";
+  const dec = el("decision");
+  dec.className = "decision flagged";
+  dec.textContent = state.errors.length
+    ? "拒绝计算：记录真值与预设数量不一致或存在结构错误，见上方逐批说明。"
+    : "拒绝计算：" + (message || "记录无法解析。");
+  el("denom-note").textContent = "";
+  el("chart").innerHTML = '<div class="chart-empty">未计算：先修正记录中的问题。</div>';
+  el("chart-note").textContent = "";
+  el("csv-box").value = "";
+  el("csv-box").hidden = true;
+  el("copy-hint").textContent = "未生成 CSV。";
+  el("btn-copy").disabled = true;
+  el("batch-table").querySelector("tbody").innerHTML = "";
+  renderBatchTable(null);
+  const stb = el("score-table").querySelector("tbody");
+  stb.innerHTML = "";
+  el("tableview").hidden = true;
+  el("btn-table-toggle").hidden = true;
+  updateChrome();
+}
+
+function renderErrors() {
+  const block = el("errors");
+  if (!state.errors.length) { block.hidden = true; block.innerHTML = ""; return; }
+  block.hidden = false;
+  block.innerHTML = state.errors
+    .map((e) => '<div class="error">' + (e.batchId ? '<span class="bid">' + esc(e.batchId) + "</span> · " : "") + esc(e.message) + "</div>")
+    .join("");
+}
+
+function renderResults(res) {
+  renderErrors();
+  el("v-E").textContent = fmt(res.E);
+  el("v-obs").textContent = fmt(res.observed);
+  el("v-NK").textContent = fmt(res.N) + " / " + fmt(res.batches.reduce((s, b) => s + b.n, 0));
+  const denom = res.denominator;
+  el("v-denom").textContent = approxBig(denom) + "（" + denom.toString().length + " 位）";
+  const peak = res.rows.reduce((m, r) => (r.prob > res.rows[m].prob ? r.score : m), 0);
+  const peakProb = res.rows[peak].prob;
+  el("chart-note").textContent =
+    "峰值在得分 " + peak + "（p ≈ " + (peakProb < 0.001 ? peakProb.toExponential(2) : peakProb.toFixed(3)) + "）；" +
+    "实得分 " + res.observed + " 及以上的概率合计（约分分数）见左侧。";
+  el("denom-note").innerHTML =
+    "分母 = " +
+    res.batches.map((b) => "C(" + b.freeSlots + "," + b.kFree + ")").join(" × ") +
+    " = " + approxBig(denom) +
+    (res.batches.length > 1 ? "；各批独立，故各自的分母相乘。" : "。");
+
+  const pct = res.geProb <= 1 ? (res.geProb * 100).toFixed(res.geProb < 0.001 ? 3 : 1) + "%" : "—";
+  el("v-ge").innerHTML = pct + ' <small>精确分数见下</small>';
+  el("v-ge-frac").textContent = res.geFraction;
+
+  const dec = el("decision");
+  const threshold = 0.05;
+  if (res.E === 0) {
+    dec.className = "decision";
+    dec.textContent = "没有计分且作答的试次：实得分为 0，命中总数不可能超过它，概率为 1。";
+  } else if (res.geProb <= threshold) {
+    dec.className = "decision suspicious";
+    dec.textContent =
+      "实得分 " + res.observed + " / " + res.E + "。按各批预设 A 数的等概率分配，命中数不低于 " + res.observed +
+      " 的方案只占 " + pct + "，低于常用的 5% 界限；这批回答的命中偏高。";
+  } else {
+    dec.className = "decision notsuspicious";
+    dec.textContent =
+      "实得分 " + res.observed + " / " + res.E + "。命中数不低于 " + res.observed +
+      " 的概率为 " + pct + "，不低于常用的 5% 界限，与随机分配相容。";
+  }
+
+  renderChart(res);
+  renderScoreTable(res);
+  renderBatchTable(res);
+  renderCsv(res);
+  el("results-meta").textContent =
+    "分数区间 0–" + res.E + " · 实得分 " + res.observed + " · " + res.batches.length + " 批";
+}
+
+function renderScoreTable(res) {
+  const tbody = el("score-table").querySelector("tbody");
+  tbody.innerHTML = "";
+  const rows = res.rows;
+  const limit = 4000;
+  const shown = rows.slice(0, limit);
+  for (const r of shown) {
+    const tr = document.createElement("tr");
+    if (r.score >= res.observed) tr.className = "ge";
+    if (r.score === res.observed) tr.className += " obs";
+    const c1 = document.createElement("td");
+    c1.textContent = String(r.score);
+    const c2 = document.createElement("td");
+    c2.className = "frac";
+    c2.textContent = r.fraction;
+    const c3 = document.createElement("td");
+    c3.textContent = r.prob === 0 ? "0" : r.prob < 0.001 ? r.prob.toExponential(3) : r.prob.toFixed(4);
+    tr.append(c1, c2, c3);
+    tbody.appendChild(tr);
+  }
+  if (rows.length > limit) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.textContent = "…分数表在此截断，完整数据见下方 CSV。";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  el("tableview").hidden = !state.tableView;
+  el("btn-table-toggle").hidden = state.tableView;
+  el("btn-table").hidden = !state.tableView;
+}
+
+function renderCsv(res) {
+  el("csv-box").hidden = false;
+  el("btn-copy").disabled = false;
+  const lines = res.csv.split("\n");
+  el("csv-box").value = res.csv;
+  el("copy-hint").textContent =
+    "列：score、probability、probability_ge_actual；概率均为约分分数，不可达写 0/1。共 " + (lines.length - 1) + " 个分数。";
+}
+
+
+
+el("btn-copy").addEventListener("click", async () => {
+  if (!state.result) return;
+  const text = state.result.csv;
+  try {
+    await navigator.clipboard.writeText(text);
+    el("copy-hint").textContent = "已复制全部 " + (text.split("\n").length - 1) + " 行 CSV 到剪贴板。";
+  } catch (_) {
+    const box = el("csv-box");
+    box.value = text;
+    box.focus();
+    box.select();
+    el("copy-hint").textContent = "无法自动写入剪贴板，已在文本框中全选；请按 Ctrl+C 复制。";
+  }
+});
+
+function renderBatchTable(res) {
+  el("batch-caption").textContent = state.errors.length
+    ? "拒绝计算 · 分配空间照常列出，概率不给"
+    : "非 fixed 槽位 · A 名额 · 单批分母";
+  const tbody = el("batch-table").querySelector("tbody");
+  tbody.innerHTML = "";
+  state.batches.forEach((b, bi) => {
+    const tr = document.createElement("tr");
+    const flagged = state.errors.some((e) => e.batchId === b.id);
+    if (flagged) tr.className = "flag";
+    const space = batchSpace(b, state.scored[bi] || b.trials.map(() => true));
+    const cells = [
+      b.id,
+      b.n,
+      b.aCount === null ? "?" : b.aCount,
+      b.trials.filter((t) => t.fixed).length,
+      space.freeSlots,
+      space.kFree === null ? "?" : space.kFree,
+      space.active,
+      space.valid ? "C(" + space.freeSlots + "," + space.kFree + ") = " + approxBig(space.denominator) : "无效",
+    ];
+    cells.forEach((v, i) => {
+      const td = document.createElement("td");
+      td.textContent = v;
+      if (i === 1 || i > 2) td.className = "mono";
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+/* ---------------- 图表 ---------------- */
+let chartCanvas = null;
+let chartGeom = null;
+
+function renderChart(res) {
+  const host = el("chart");
+  host.innerHTML = "";
+  chartCanvas = null;
+  chartGeom = null;
+  if (!res || res.E < 0) {
+    host.innerHTML = '<div class="chart-empty">未计算。</div>';
+    return;
+  }
+  const n = res.rows.length;
+  if (n <= 1) {
+    host.innerHTML = '<div class="chart-empty">唯一分数 ' + res.rows[0].score + '，概率 ' + res.rows[0].fraction + '。</div>';
+    el("chart-note").textContent = "";
+    return;
+  }
+  const holder = document.createElement("div");
+  holder.className = "chart-holder";
+  const canvas = document.createElement("canvas");
+  canvas.style.display = "block";
+  canvas.style.width = "100%";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label",
+    "命中数 0 到 " + res.E + " 的精确概率分布，实得分 " + res.observed);
+  holder.appendChild(canvas);
+  host.appendChild(holder);
+  chartCanvas = canvas;
+
+  chartGeom = { left: 0, step: 1, hover: null };
+  const tip = document.createElement("div");
+  tip.style.cssText =
+    "position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--rule-strong);" +
+    "border-radius:5px;padding:6px 9px;font-size:11.5px;line-height:1.45;font-family:var(--mono);" +
+    "color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.10);display:none;max-width:280px;z-index:2;white-space:normal;";
+  holder.appendChild(tip);
+
+  const draw = () => drawChart(res);
+  draw();
+  const ro = new ResizeObserver(() => draw());
+  ro.observe(holder);
+
+  canvas.addEventListener("mousemove", (ev) => {
+    if (!chartGeom) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const i = chartGeom.binAtX(x);
+    if (i == null) {
+      if (chartGeom.hoverBin != null) { chartGeom.hoverBin = null; drawChart(res); }
+      tip.style.display = "none";
+      return;
+    }
+    if (chartGeom.hoverBin !== i) {
+      chartGeom.hoverBin = i;
+      drawChart(res);
+      const b = chartGeom.bins[i];
+      const label = b.start === b.end ? "得分 " + b.start : "得分 " + b.start + "–" + b.end;
+      let fracText = "";
+      if (b.start === b.end) {
+        const f = res.rows[b.start].fraction;
+        fracText = "（" + (f.length > 46 ? f.slice(0, 20) + "…" + f.slice(-20) : f) + "）";
+      }
+      tip.textContent = label + " · p = " + (b.prob === 0 ? "0" : b.prob < 0.001 ? b.prob.toExponential(3) : b.prob.toFixed(4)) + fracText;
+      tip.style.display = "block";
+      const tx = Math.min(holder.clientWidth - tip.offsetWidth - 4, Math.max(4, x + 12));
+      tip.style.left = tx + "px";
+      tip.style.top = "6px";
+    }
+  });
+  canvas.addEventListener("mouseleave", () => {
+    tip.style.display = "none";
+    if (chartGeom) { chartGeom.hoverBin = null; drawChart(res); }
+  });
+
+}
+
+function drawChart(res) {
+  const canvas = chartCanvas;
+  if (!canvas || !res) return;
+  const holder = canvas.parentElement;
+  const width = Math.max(220, holder.clientWidth);
+  const height = 214;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  canvas.style.height = height + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue("--ink").trim();
+  const muted = css.getPropertyValue("--muted").trim();
+  const rule = css.getPropertyValue("--rule").trim();
+  const bar = css.getPropertyValue("--accent").trim();
+  const wash = css.getPropertyValue("--accent-soft").trim();
+
+  const padL = 46, padR = 12, padT = 12, padB = 30;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  const n = res.rows.length;
+  const E = res.E;
+  const base = padT + plotH;
+
+  // 分数过多时按等宽分箱，保证每根柱有可读宽度；分箱只在图上，表格与 CSV 保持逐分精确。
+  const pxPerScore = plotW / Math.max(1, E);
+  const binSize = pxPerScore < 5 ? Math.ceil(5 / pxPerScore) : 1;
+  const bins = [];
+  for (let start = 0; start <= E; start += binSize) {
+    const end = Math.min(E, start + binSize - 1);
+    let prob = 0, count = 0n;
+    for (let s2 = start; s2 <= end; s2++) {
+      const r = res.rows[s2];
+      prob += r.prob;
+      count += r.count;
+    }
+    bins.push({ start, end, prob, count });
+  }
+  const maxP = Math.max(...bins.map((b) => b.prob), 1e-12);
+  const xOf = (score) => padL + (score / Math.max(1, E)) * plotW;
+  const yOf = (p) => padT + plotH - (p / maxP) * plotH;
+  const step = plotW / Math.max(1, bins.length);
+  const slotW = Math.max(1, step - (step >= 6 ? 2 : 0));
+  const hoverBin = chartGeom && chartGeom.hoverBin != null ? chartGeom.hoverBin : null;
+
+  // ≥ 实得分 wash
+  const xObs = xOf(res.observed);
+  ctx.fillStyle = wash;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(xObs, padT, padL + plotW - xObs, plotH);
+  ctx.globalAlpha = 1;
+
+  // gridlines + y labels
+  ctx.strokeStyle = rule;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (plotH * i) / 4;
+    ctx.moveTo(padL, y + 0.5);
+    ctx.lineTo(padL + plotW, y + 0.5);
+  }
+  ctx.stroke();
+
+  // baseline
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = 0.25;
+  ctx.beginPath();
+  ctx.moveTo(padL, base + 0.5);
+  ctx.lineTo(padL + plotW, base + 0.5);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // bars
+  bins.forEach((b, i) => {
+    if (b.prob <= 0) return;
+    const cx = padL + (i + 0.5) * step;
+    const top = yOf(b.prob);
+    const left = cx - slotW / 2;
+    ctx.fillStyle = bar;
+    if (step >= 6) roundTopRect(ctx, left, top, slotW, base - top, 4);
+    else ctx.fillRect(left, top, slotW, base - top);
+  });
+
+  // 实得分竖线
+  ctx.strokeStyle = bar;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(xObs, padT);
+  ctx.lineTo(xObs, base);
+  ctx.stroke();
+
+  // y 轴刻度：不同标签才写
+  ctx.fillStyle = muted;
+  ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "right";
+  let lastLabel = null;
+  for (let i = 0; i <= 4; i++) {
+    const p = (maxP * i) / 4;
+    const label = p === 0 ? "0" : p >= 0.02 ? (p * 100).toFixed(1) + "%" : p.toExponential(1);
+    const y = padT + plotH - (plotH * i) / 4;
+    if (label !== lastLabel) ctx.fillText(label, padL - 6, y + 4);
+    lastLabel = label;
+  }
+
+  // x 轴刻度
+  ctx.textAlign = "center";
+  const ticks = Math.min(6, E + 1);
+  let lastTick = -1;
+  for (let i = 0; i < ticks; i++) {
+    const s2 = Math.round((i * E) / (ticks - 1));
+    if (s2 === lastTick) continue;
+    lastTick = s2;
+    ctx.fillText(String(s2), xOf(s2), height - 10);
+  }
+  if (binSize > 1) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = muted;
+    ctx.font = '10.5px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillText("每柱 " + binSize + " 个分数", padL, padT + 10);
+  }
+
+  // 实得分标签
+  ctx.fillStyle = ink;
+  ctx.font = '600 11.5px "IBM Plex Sans", system-ui, sans-serif';
+  const labelText = "实得分 " + res.observed;
+  const tw = ctx.measureText(labelText).width;
+  ctx.textAlign = "right";
+  const lx = padL + plotW - 5;
+  const ly = padT + 13;
+  ctx.fillStyle = css.getPropertyValue("--surface").trim();
+  ctx.globalAlpha = 0.82;
+  ctx.fillRect(lx - tw - 4, ly - 11, tw + 8, 15);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = ink;
+  ctx.fillText(labelText, lx, ly);
+
+  // 悬停
+  if (hoverBin != null && bins[hoverBin] && bins[hoverBin].prob > 0) {
+    const b = bins[hoverBin];
+    const cx = padL + (hoverBin + 0.5) * step;
+    const top = yOf(b.prob);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeRect(cx - slotW / 2 - 1, top - 1, slotW + 2, base - top + 2);
+    ctx.globalAlpha = 1;
+  }
+
+  chartGeom = {
+    left: padL, step, base, bins, binSize,
+    hoverBin,
+    binAtX: (x) => {
+      const i = Math.floor((x - padL) / step);
+      return i >= 0 && i < bins.length ? i : null;
+    },
+  };
+}
+
+function roundTopRect(ctx, x, y, w, h, r) {
+  if (h < 1) return;
+  const rr = Math.min(r, w / 2, h);
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/* ---------------- 页头状态 ---------------- */
+function updateChrome() {
+  const total = state.batches.reduce((s, b) => s + b.trials.length, 0);
+  el("stamp-name").textContent = truncate(state.name, 18);
+  el("stamp-name").title = state.name;
+  el("stamp-shape").textContent = state.batches.length + " 批 / " + total + " 槽位";
+  let scored = 0, answered = 0;
+  state.batches.forEach((b, bi) => b.trials.forEach((_, ti) => {
+    if (state.scored[bi][ti]) scored++;
+    if (state.scored[bi][ti] && state.guesses[bi][ti] !== null) answered++;
+  }));
+  el("stamp-scored").textContent = scored + " / " + answered;
+  const dot = el("stamp-dot");
+  const st = el("stamp-status");
+  if (state.errors.length) {
+    dot.className = "dot bad";
+    st.textContent = "拒绝计算 · " + state.errors.length + " 处问题";
+  } else {
+    dot.className = "dot";
+    st.textContent = "精确计算就绪";
+  }
+  el("ledger-meta").textContent = state.batches.length + " 批 · " + total + " 槽位";
+  el("results-meta").textContent = state.result
+    ? "分数区间 0–" + state.result.E + " · 实得分 " + state.result.observed
+    : "未计算";
+  document.querySelectorAll(".batch-head .flag").forEach(() => {});
+}
+
+function truncate(s, n) {
+  s = String(s);
+  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+}
+
+el("btn-table-toggle").addEventListener("click", () => {
+  state.tableView = true;
+  if (state.result) renderScoreTable(state.result);
+});
+
+el("btn-table").addEventListener("click", () => {
+  state.tableView = false;
+  if (state.result) renderScoreTable(state.result);
+});
+
+/* ---------------- 记录来源 ---------------- */
+el("btn-sample").addEventListener("click", () => loadRecord(SAMPLE, "内置示例 · abx-balance-cases"));
+
+el("btn-open").addEventListener("click", () => el("file-record").click());
+el("file-record").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let raw;
+    try {
+      raw = JSON.parse(String(reader.result));
+    } catch (err) {
+      state.name = f.name;
+      state.batches = [];
+      state.errors = [{ batchId: null, message: "JSON 解析失败：" + err.message }];
+      buildLedger();
+      renderRefused();
+      updateChrome();
+      return;
+    }
+    loadRecord(raw, f.name);
+  };
+  reader.readAsText(f);
+  e.target.value = "";
+});
+
+el("btn-paste").addEventListener("click", () => {
+  const box = el("loader");
+  const open = box.hidden;
+  box.hidden = !open;
+  el("btn-paste").setAttribute("aria-expanded", String(!open));
+  if (!open) return;
+  el("paste-msg").textContent = "字段：batches[].id、aCount、trials[].truth / guess / fixed；guess 可为 A、B 或 null。";
+  el("paste-box").focus();
+});
+
+el("paste-cancel").addEventListener("click", () => {
+  el("loader").hidden = true;
+  el("btn-paste").setAttribute("aria-expanded", "false");
+});
+
+el("paste-load").addEventListener("click", () => {
+  const text = el("paste-box").value.trim();
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    el("paste-msg").textContent = "JSON 解析失败：" + err.message;
+    return;
+  }
+  el("loader").hidden = true;
+  el("btn-paste").setAttribute("aria-expanded", "false");
+  loadRecord(raw, "粘贴的记录");
+});
+
+el("btn-truth").addEventListener("click", () => {
+  state.blind = !state.blind;
+  el("btn-truth").textContent = state.blind ? "显示真值" : "隐藏真值（盲听）";
+  el("btn-truth").setAttribute("aria-pressed", String(state.blind));
+  refreshAllRows();
+  renderConsole();
+});
+
+el("opt-only-scored").addEventListener("change", (e) => {
+  state.filters.onlyScored = e.target.checked;
+  applyFilters();
+});
+el("opt-only-current").addEventListener("change", (e) => {
+  state.filters.onlyBatch = e.target.checked;
+  applyFilters();
+  if (state.filters.onlyBatch && state.current) {
+    const block = state.headers[state.current.b]?.closest(".batch");
+    if (block) block.scrollIntoView({ block: "nearest" });
+  }
+});
+el("opt-scan").addEventListener("change", (e) => {
+  state.filters.scan = e.target.checked;
+});
+
+window.addEventListener("keydown", (e) => {
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+  if (!state.current) return;
+  const k = e.key.toLowerCase();
+  if (k === "a" || k === "b") {
+    setGuess(state.current.b, state.current.t, k.toUpperCase());
+  } else if (k === "x" || k === " ") {
+    e.preventDefault();
+    state.play = "X";
+    renderConsole();
+    playKind("X");
+  } else if (e.key === "ArrowRight") {
+    nextSlot(1);
+  } else if (e.key === "ArrowLeft") {
+    nextSlot(-1);
+  }
+});
+
+window.addEventListener("resize", () => {
+  if (state.result) drawChart(state.result);
+  drawScope(false);
+});
+
+/* 初始：内置示例直接进入可操作状态 */
+loadRecord(SAMPLE, "内置示例 · abx-balance-cases");
+
+</script>
