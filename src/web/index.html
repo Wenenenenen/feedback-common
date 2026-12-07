@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>透孔微三角形分类台</title>
+<style>
+  :root {
+    --bg: #0f1218;
+    --panel: #161c26;
+    --panel-2: #1d2430;
+    --border: #2a3342;
+    --text: #e6eaf2;
+    --muted: #98a4b6;
+    --accent: #6fc3ff;
+    --blue: #5b9dff;
+    --amber: #e8a93c;
+    --violet: #b39cff;
+    --rose: #ff8296;
+    --err: #ff6b6b;
+    --ok: #52c98a;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6fa; --panel: #ffffff; --panel-2: #eff3f9;
+      --border: #d3dbe7; --text: #1b2430; --muted: #5b6676;
+      --accent: #1268b5; --blue: #2464d8; --amber: #a86b00;
+      --violet: #6a4fc4; --rose: #c83a58; --ok: #16845a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header { padding: 14px 20px 4px; }
+  header h1 { margin: 0 0 2px; font-size: 18px; letter-spacing: .01em; }
+  header p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;
+    padding: 12px 20px; border-bottom: 1px solid var(--border);
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field > span { color: var(--muted); font-size: 11.5px; letter-spacing: .03em; }
+  button, select, input[type=file]::file-selector-button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 10px; font-size: 13px;
+  }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=file] { font-size: 12px; max-width: 210px; color: var(--muted); }
+  select { min-width: 120px; }
+  .range-row { display: flex; align-items: center; gap: 8px; }
+  input[type=range] { width: 150px; accent-color: var(--accent); }
+  .range-val { font-family: var(--mono); font-size: 12px; min-width: 2.6em; color: var(--accent); }
+  .spacer { flex: 1; }
+  .stats { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; }
+  .error {
+    margin: 10px 20px 0; padding: 9px 12px; border-radius: 8px;
+    background: color-mix(in srgb, var(--err) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--err) 45%, transparent);
+    color: var(--err); font-size: 13px; white-space: pre-wrap; display: none;
+  }
+  .error.show { display: block; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+    gap: 18px; padding: 16px 20px 28px; align-items: start;
+  }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px;
+    min-width: 0;
+  }
+  .card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .card-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .card-head .hint { color: var(--muted); font-size: 11.5px; margin-left: auto; }
+  canvas { display: block; border-radius: 8px; cursor: crosshair; touch-action: none; }
+  .canvas-shell { position: relative; }
+  .view-btn {
+    position: absolute; right: 8px; top: 8px; padding: 4px 9px; font-size: 11.5px;
+    background: color-mix(in srgb, var(--panel) 82%, transparent);
+  }
+  .hover-line {
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    min-height: 1.5em; margin-top: 10px; word-break: break-all;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; border: 1px solid; }
+  .dot.t { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 22%, transparent); }
+  .dot.o { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 22%, transparent); }
+  .dot.m { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 22%, transparent); }
+  .dot.u { border-color: var(--rose); background: color-mix(in srgb, var(--rose) 22%, transparent); }
+  aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .tree-scroll { max-height: 330px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .tree-row {
+    display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px;
+    padding: 3px 8px; cursor: pointer; border-left: 3px solid transparent; white-space: nowrap;
+  }
+  .tree-row:hover { background: var(--panel-2); }
+  .tree-row.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); border-left-color: var(--accent); }
+  .tree-row .tw { width: 14px; text-align: center; color: var(--muted); flex: none; user-select: none; }
+  .tree-row .tw.leaf { visibility: hidden; }
+  .badge {
+    flex: none; display: inline-block; min-width: 20px; text-align: center;
+    border-radius: 5px; padding: 0 4px; font-weight: 700; font-size: 11px;
+    border: 1px solid currentColor;
+  }
+  .badge.T { color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); }
+  .badge.O { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
+  .badge.M { color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent); }
+  .badge.U { color: var(--rose); background: color-mix(in srgb, var(--rose) 16%, transparent); }
+  .tree-row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .tree-row .cnt { color: var(--muted); font-size: 11px; }
+  .kind-line { font-size: 13px; margin: 2px 0 8px; }
+  .kind-line b { font-family: var(--mono); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12.5px; margin-bottom: 10px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-family: var(--mono); }
+  .cell-scroll { max-height: 330px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: right; }
+  th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted); font-weight: 600; }
+  td:first-child, th:first-child { text-align: left; }
+  .op { color: var(--amber); }
+  .tr { color: var(--blue); }
+  .cell-note { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .json-out { margin-top: 10px; }
+  .json-out summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .json-out pre {
+    margin: 6px 0 0; max-height: 220px; overflow: auto;
+    font-family: var(--mono); font-size: 11.5px; background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  }
+  .tree-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+  .tree-actions button { font-size: 11.5px; padding: 3px 9px; }
+" </style>
+</head>
+<body>
+<header>
+  <h1>透孔微三角形分类台</h1>
+  <p>逐纹素 alpha · 闭三角形半开格访问 · 边中点四分分类树 · 精确整数几何，无光栅器、无外部依赖</p>
+</header>
+
+<div class="toolbar">
+  <div class="field">
+    <span>样例</span>
+    <div class="range-row">
+      <select id="sample-select" aria-label="内置样例"></select>
+    </div>
+  </div>
+  <div class="field">
+    <span>导入 JSON</span>
+    <div class="range-row">
+      <input id="file-input" type="file" accept=".json,application/json" aria-label="导入 JSON">
+    </div>
+  </div>
+  <div class="field">
+    <span>透明度阈值（α ≥ 阈值即不透明）</span>
+    <div class="range-row">
+      <input id="threshold" type="range" min="0" max="255" step="1" value="128" aria-label="透明度阈值">
+      <span id="threshold-val" class="range-val">128</span>
+    </div>
+  </div>
+  <div class="field">
+    <span>最大细分深度</span>
+    <select id="depth" aria-label="最大细分深度">
+      <option value="0">0</option><option value="1">1</option>
+      <option value="2" selected>2</option><option value="3">3</option>
+      <option value="4">4</option>
+    </select>
+  </div>
+  <div class="field">
+    <span>面</span>
+    <select id="face-select" aria-label="选择面"></select>
+  </div>
+  <div class="spacer"></div>
+  <div class="field">
+    <span>导出</span>
+    <div class="range-row">
+      <button id="export-btn" type="button">导出分类树 JSON</button>
+    </div>
+  </div>
+  <div id="stats" class="stats"></div>
+</div>
+
+<div id="error" class="error" role="alert"></div>
+
+<main>
+  <section class="card" aria-label="纹理与网格">
+    <div class="card-head">
+      <h2>纹素格与访问范围</h2>
+      <span class="hint">滚轮缩放 · 拖动平移 · 点击选面</span>
+    </div>
+    <div class="canvas-shell">
+      <canvas id="view"></canvas>
+      <button id="reset-view" type="button" class="view-btn">复位视图</button>
+    </div>
+    <div id="hover" class="hover-line">悬停查看格坐标与透明度</div>
+    <div class="legend">
+      <span><i class="dot t"></i>格：透明（α &lt; 阈值）</span>
+      <span><i class="dot o"></i>格：不透明（α ≥ 阈值）</span>
+      <span><i class="dot m"></i>M 混合节点（继续细分）</span>
+      <span><i class="dot u"></i>U 未知（到深度上限）</span>
+    </div>
+    <p class="note">
+      原格 (i, j) 为左上闭、右下开的 [i, i+1) × [j, j+1)；闭三角形的边与顶点访问到的格也计入，
+      落在 x = i+1 或 y = j+1 上的边界点归属右侧 / 上侧相邻格。纹理双轴独立重复，负坐标同样绕回。
+      子节点顺序：(a, ab, ca)、(ab, b, bc)、(ca, bc, c)、(ab, bc, ca)，双字母为边中点。
+    </p>
+  </section>
+
+  <aside>
+    <section class="card" aria-label="分类树">
+      <div class="card-head">
+        <h2>分类树</h2>
+        <span id="face-hint" class="hint"></span>
+      </div>
+      <div class="tree-actions">
+        <button id="expand-all" type="button">展开全部</button>
+        <button id="collapse-all" type="button">收起</button>
+      </div>
+      <div id="tree" class="tree-scroll"></div>
+    </section>
+
+    <section class="card" aria-label="节点明细">
+      <div class="card-head">
+        <h2>节点明细</h2>
+        <span id="node-path" class="hint"></span>
+      </div>
+      <div id="node-kind" class="kind-line"></div>
+      <dl id="node-stats" class="kv"></dl>
+      <div class="cell-scroll">
+        <table>
+          <thead>
+            <tr><th>原格 i,j</th><th>绕回 wi,wj</th><th>α</th><th>判定</th></tr>
+          </thead>
+          <tbody id="cell-body"></tbody>
+        </table>
+      </div>
+      <div id="cell-note" class="cell-note"></div>
+    </section>
+  </aside>
+</main>
+
+<script src="js/opacity-tree.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
