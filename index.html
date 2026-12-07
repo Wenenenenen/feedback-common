@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>触点校音台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1d25'/%3E%3Cg fill='%23e7b557'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3C/g%3E%3Cg stroke='%231a1d25' stroke-width='2'%3E%3Cpath d='M16 7v18M7 16h18M9.6 9.6l12.8 12.8M22.4 9.6L9.6 22.4'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%231a1d25'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<div class="app-shell">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="26" height="26" fill="none">
+          <g stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <circle cx="22" cy="24" r="13"/>
+            <path d="M22 6v5M22 37v5M4 24h5M35 24h5M9.3 11.3l3.5 3.5M31.2 33.2l3.5 3.5M34.7 11.3l-3.5 3.5M12.8 33.2l-3.5 3.5"/>
+          </g>
+          <circle cx="22" cy="24" r="4.2" fill="currentColor"/>
+          <path d="M30 24h12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="42" cy="24" r="2.6" fill="currentColor"/>
+        </svg>
+      </span>
+      <div class="brand-text" style="min-width:0">
+        <h1>触点校音台</h1>
+        <p class="brand-sub">Tonewheel Contact Reel · 帧级触点 / 预约 / 打击巡检 · 48 kHz 自合成 PCM16</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-theme" class="btn btn-icon" title="切换浅色 / 深色" aria-label="切换主题">
+        <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+        <svg id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <button id="btn-load-sample" class="btn btn-ghost">载入内置样例</button>
+      <button id="btn-import" class="btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+        导入 JSON
+      </button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+      <button id="btn-export" class="btn btn-primary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        导出完整 WAV
+      </button>
+    </div>
+  </header>
+
+  <section class="statusbar" aria-label="数据概况">
+    <span class="stat"><span class="stat-dot"></span>来源 <b id="stat-source">等待载入…</b></span>
+    <span class="stat">帧数 <b id="stat-frames">—</b></span>
+    <span class="stat">时长 <b id="stat-duration">—</b></span>
+    <span class="stat">按松事件 <b id="stat-events">—</b></span>
+    <span class="stat">键 <b id="stat-keys">—</b></span>
+    <span class="stat">音轮 <b id="stat-wheels">—</b></span>
+    <span class="stat">打击 <b id="stat-strikes">—</b></span>
+    <span class="stat">触点实例 <b id="stat-instances">—</b></span>
+  </section>
+
+  <main style="display:flex;flex-direction:column;gap:14px;min-width:0">
+
+    <!-- ===================== Reel timeline ===================== -->
+    <section class="card reel-card" aria-label="音轮卷轴时间线">
+      <div class="card-head">
+        <h2>音轮卷轴
+          <span class="hint">青线=最终 PCM 波形；顶部/底部色标=按下/松键（按键着色）；黄铜虚线=打击；阴影=截听区间；红线=当前帧</span>
+        </h2>
+        <div class="reel-tools">
+          <div class="seg-control" role="group" aria-label="画布拖动模式">
+            <button id="tool-seek" class="seg-btn is-active" type="button">拖动检视帧</button>
+            <button id="tool-range" class="seg-btn" type="button">拖动框选区间</button>
+          </div>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="timeline-canvas" aria-label="整段波形与事件时间线，可点击或拖动"></canvas>
+      </div>
+      <div class="transport">
+        <div class="frame-nav">
+          <button id="btn-frame-prev" class="btn btn-icon" type="button" title="上一帧（←，Shift 加速）" aria-label="上一帧">‹</button>
+          <input id="frame-num" class="input" type="number" min="0" value="0" aria-label="当前帧号">
+          <button id="btn-frame-next" class="btn btn-icon" type="button" title="下一帧（→，Shift 加速）" aria-label="下一帧">›</button>
+          <input id="frame-range" type="range" min="0" max="0" value="0" step="1" aria-label="帧滑块">
+          <span id="frame-time" class="timecode">00:00.000</span>
+          <button id="btn-prev-event" class="btn btn-ghost btn-sm" type="button">« 上一事件</button>
+          <button id="btn-next-event" class="btn btn-ghost btn-sm" type="button">下一事件 »</button>
+          <button id="btn-prev-strike" class="btn btn-ghost btn-sm" type="button">上一打击</button>
+          <button id="btn-next-strike" class="btn btn-ghost btn-sm" type="button">下一打击</button>
+        </div>
+        <div class="range-nav">
+          <label>截听区间
+            <input id="range-start" class="input" type="number" min="0" value="0" aria-label="截听起点帧（含）">
+            <span class="range-sep">–</span>
+            <input id="range-end" class="input" type="number" min="1" value="48000" aria-label="截听终点帧（不含）">
+            <span class="unit">帧（终点不含）· 48000 帧/秒</span>
+          </label>
+          <button id="btn-range-set-start" class="btn btn-ghost btn-sm" type="button">起点=当前帧</button>
+          <button id="btn-range-set-end" class="btn btn-ghost btn-sm" type="button">终点=当前帧</button>
+          <button id="btn-play-range" class="btn btn-primary" type="button">▶ 截听区间</button>
+          <button id="btn-play-all" class="btn" type="button">播放全曲</button>
+          <button id="btn-stop" class="btn btn-danger-ghost" type="button" disabled>■ 停止</button>
+          <label class="chk"><input type="checkbox" id="chk-loop"> 循环</label>
+          <span id="identity-badge" class="badge">截听与 WAV 同源校验待载入</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Frame-level detail ===================== -->
+    <section class="card detail-card" aria-label="当前帧附近的帧级波形">
+      <div class="card-head">
+        <h2>帧级波形
+          <span class="hint">当前帧前后各 384 采样（共 769 帧）；青=PCM，黄铜=打击脉冲；竖标：闭合 / 断开 / 作废</span>
+        </h2>
+      </div>
+      <div class="canvas-wrap detail-wrap">
+        <canvas id="detail-canvas" aria-label="当前帧附近逐采样波形"></canvas>
+      </div>
+    </section>
+
+    <!-- ===================== Inspector columns ===================== -->
+    <section class="inspector-grid">
+
+      <div class="card panel-events" aria-label="本帧事件与键状态">
+        <div class="card-head">
+          <h2>本帧事件（文件顺序）<span id="events-count" class="count-pill">0</span></h2>
+        </div>
+        <div id="frame-events" class="event-list"></div>
+        <div class="held-row">
+          <span class="label">帧后按住</span>
+          <div id="held-chips" class="chips"></div>
+        </div>
+        <div id="endings-list" class="endings" aria-label="本帧触点断开与预约作废"></div>
+      </div>
+
+      <div class="card panel-contacts" aria-label="触点与预约状态">
+        <div class="card-head">
+          <h2>触点与预约</h2>
+        </div>
+        <h3 class="table-title">闭合触点（正在参与混音）<span id="closed-count" class="count-pill">0</span></h3>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr><th>键</th><th class="num">轮</th><th class="num">增益</th><th class="num">轮值</th><th class="num">贡献</th><th class="num">闭合帧</th></tr></thead>
+            <tbody id="closed-tbody"></tbody>
+          </table>
+        </div>
+        <h3 class="table-title">待触发预约（本次按压尚未到期）<span id="pending-count" class="count-pill">0</span></h3>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr><th>键</th><th class="num">轮</th><th class="num">增益</th><th class="num">预约帧</th><th class="num">到期帧</th><th class="num">剩余帧</th></tr></thead>
+            <tbody id="pending-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card panel-mix" aria-label="打击、音轮与输出">
+        <div class="card-head">
+          <h2>打击 · 轮值 · 输出</h2>
+        </div>
+        <div id="strike-card" class="strike-card"></div>
+        <canvas id="pulse-spark" aria-label="打击脉冲包络与当前偏移"></canvas>
+        <div id="mix-card" class="mix-card"></div>
+        <div id="clip-note"></div>
+        <h3 class="table-title">音轮（当前帧公式求值）</h3>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr><th class="num">轮</th><th class="num">相位模 65536</th><th class="num">表索引</th><th class="num">表值</th><th class="num">闭合增益和</th><th class="num">贡献</th></tr></thead>
+            <tbody id="wheels-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Ledger ===================== -->
+    <section class="card ledger-card" aria-label="完整事件与触点台账">
+      <div class="card-head">
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" data-tab="events" type="button" role="tab">按键事件<span id="tab-count-events">0</span></button>
+          <button class="tab" data-tab="instances" type="button" role="tab">触点安排<span id="tab-count-instances">0</span></button>
+          <button class="tab" data-tab="strikes" type="button" role="tab">打击记录<span id="tab-count-strikes">0</span></button>
+        </div>
+        <label class="key-filter">键筛选
+          <select id="ledger-key-filter" class="input" aria-label="按键筛选台账">
+            <option value="">全部键</option>
+          </select>
+        </label>
+      </div>
+      <div id="ledger-scroll" class="ledger-scroll" data-tab="events">
+        <div id="ledger-spacer"></div>
+        <div id="ledger-rows"></div>
+      </div>
+      <p class="ledger-hint">点击任意行跳到对应帧；事件严格按文件顺序排列（同帧即处理顺序）。台账虚拟滚动，可承载 16 万次按松事件。</p>
+    </section>
+
+    <!-- ===================== Conventions ===================== -->
+    <section class="card conventions" aria-label="仿真约定说明">
+      <h2 style="margin:0 0 10px;font-size:14.5px;letter-spacing:.03em">仿真约定（导入数据的 <code>约定</code> 字段）</h2>
+      <ol>
+        <li>48 kHz 单声道，帧即采样点；每帧先按文件的同帧顺序处理 <code>events</code>，再执行到时的触点。</li>
+        <li>触点为 <code>[轮号, 延迟帧, 整数增益]</code>：松键立即断开触点并作废本次按压的全部预约；按下只在原为松开时有效，重复按住不另约；同键再按产生独立预约。</li>
+        <li>轮值 = <code>table[((phase + 帧号·step) mod 65536) / 4096]</code>；音轮从第 0 帧持续旋转、空键段也不重启；输出为所有闭合触点“轮值 × 增益”之和。</li>
+        <li>仅在帧首无键、处理完本帧有键时启动打击；打击从 <code>pulse</code> 首项逐帧叠加，新触发替换还未完的打击；最终混合值夹到 PCM16。</li>
+      </ol>
+      <p class="api-hint">自动化/校验接口：<code>window.TonewheelReel</code> 提供 <code>loadObject / loadJSONText / getFrame / getPCM / getSegmentPCM / getWAVBytes / playRange / verifyAuditionSegment</code>；核心引擎为 <code>window.TonewheelEngine</code>。截听播放缓冲与“导出完整 WAV”的同段样本同源于同一个 <code>Int16Array</code> PCM。</p>
+    </section>
+  </main>
+
+  <footer class="footer">Tonewheel Contact Reel · 全部音频由帧仿真自行合成，未使用任何现成风琴引擎 · 数据仅在本机浏览器处理</footer>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="drag-overlay" class="drag-overlay" hidden>松开以导入 wheel-contacts.json<br><span style="font-size:.55em;font-weight:500;opacity:.85">最多 160,000 次按松事件 · 输出最长 30 秒</span></div>
+
+<script src="src/sample-data.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
