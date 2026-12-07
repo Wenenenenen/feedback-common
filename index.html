@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>区块灯光回放</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+/* 布局概念：深色区块监视器——顶部回放控制条 + 左侧切片视窗 + 右侧逐步变化清单 */
+:root {
+  --bg: #0d1117;
+  --bg-2: #141b26;
+  --bg-3: #1c2532;
+  --line: #283446;
+  --line-soft: #1e2836;
+  --fg: #dce4ee;
+  --fg-dim: #8b98a8;
+  --fg-faint: #5c6978;
+  --cyan: #46d3e0;
+  --amber: #f0b35e;
+  --green: #7ee0a4;
+  --red: #ef7d82;
+  --violet: #a792f0;
+  --shadow: 0 8px 28px rgba(0,0,0,.38);
+  --radius: 10px;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
+}
+:root[data-theme="light"] {
+  --bg: #f3f5f8; --bg-2: #ffffff; --bg-3: #eceff4; --line: #d4dae2; --line-soft: #e2e6ec;
+  --fg: #18222e; --fg-dim: #515d6b; --fg-faint: #86919e;
+  --cyan: #0e8a99; --amber: #b06d12; --green: #1f8a4d; --red: #c2424a; --violet: #5d45c4;
+  --shadow: 0 8px 24px rgba(30,42,60,.12); color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+[hidden] { display: none !important; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+header.app {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding-block: 16px 12px;
+}
+.logo {
+  width: 34px; height: 34px; border-radius: 8px; flex: none;
+  background:
+    linear-gradient(135deg, rgba(70,211,224,.95), rgba(70,211,224,.15) 55%, transparent),
+    var(--bg-3);
+  border: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(3,1fr); gap: 2px; padding: 7px;
+  box-shadow: var(--shadow);
+}
+.logo i { background: var(--bg); border-radius: 1px; }
+.logo i:nth-child(5) { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+h1 { font-family: var(--font-display); font-size: 19px; font-weight: 700; margin: 0; letter-spacing: .2px; }
+.subtitle { color: var(--fg-dim); font-size: 12.5px; margin-top: 1px; }
+.spacer { flex: 1 1 auto; }
+.pill {
+  font-family: var(--font-mono); font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--fg-dim); background: var(--bg-2);
+}
+.pill b { color: var(--cyan); font-weight: 700; }
+
+button, .btn {
+  font-family: var(--font-body); font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--fg); background: var(--bg-3); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 13px; transition: border-color .15s, background .15s, transform .05s;
+}
+button:hover { border-color: var(--cyan); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .42; cursor: not-allowed; border-color: var(--line); }
+button.primary { background: var(--cyan); border-color: var(--cyan); color: #06232a; }
+:root[data-theme="light"] button.primary { color: #04222a; }
+button.ghost { background: transparent; }
+button.icon { padding: 7px 10px; }
+input[type=range] { accent-color: var(--cyan); width: 100%; }
+input[type=number], select {
+  background: var(--bg-3); border: 1px solid var(--line); color: var(--fg);
+  border-radius: 7px; padding: 6px 8px; font-family: var(--font-mono); font-size: 12.5px;
+}
+
+.panel {
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.panel > .hd {
+  padding: 10px 14px; border-bottom: 1px solid var(--line-soft);
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-display); font-weight: 600; font-size: 13px; letter-spacing: .3px;
+  color: var(--fg);
+}
+.panel > .hd .tag { margin-left: auto; font-family: var(--font-mono); font-weight: 400; font-size: 11px; color: var(--fg-faint); }
+.panel > .bd { padding: 14px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 14px; padding-bottom: 22px; }
+@media (max-width: 920px) { .layout { grid-template-columns: 1fr; } }
+
+.import-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.file-label { position: relative; overflow: hidden; }
+.file-label input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.msg { font-size: 12px; color: var(--fg-dim); min-width: 0; }
+.msg.err { color: var(--red); }
+.msg.ok { color: var(--green); }
+
+.controls { margin-top: 12px; }
+.scrub-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.step-no { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--cyan); }
+.step-label { color: var(--fg); font-weight: 500; }
+.step-kind {
+  font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 5px;
+  border: 1px solid var(--line); color: var(--fg-dim); text-transform: uppercase; letter-spacing: .6px;
+}
+.step-kind.load { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.step-kind.unload { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.step-kind.set { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 45%, var(--line)); }
+.transport { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.transport .grow { flex: 1 1 120px; min-width: 0; }
+.speed { display: flex; align-items: center; gap: 6px; color: var(--fg-dim); font-size: 12px; }
+
+.view-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.canvas-wrap { display: flex; justify-content: center; }
+canvas#slice {
+  width: 100%; max-width: 480px; aspect-ratio: 1; image-rendering: pixelated;
+  border-radius: 8px; border: 1px solid var(--line); background: #060a10; cursor: crosshair;
+}
+:root[data-theme="light"] canvas#slice { background: #dde3ea; }
+.slice-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.slice-controls .group { display: flex; align-items: center; gap: 6px; }
+.slice-controls label { font-size: 12px; color: var(--fg-dim); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 11px; background: transparent; font-family: var(--font-mono); font-size: 12px; }
+.seg button.on { background: var(--bg-3); color: var(--cyan); }
+.layer-val { font-family: var(--font-mono); color: var(--cyan); min-width: 26px; text-align: center; }
+
+.inspect {
+  margin-top: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px;
+  font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); min-height: 64px;
+}
+.inspect b { color: var(--fg); font-weight: 500; }
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; border: 1px solid var(--line); margin-right: 4px; }
+
+.steps-panel { display: flex; flex-direction: column; min-height: 0; }
+.steps-body { overflow-y: auto; max-height: 560px; padding: 6px; }
+@media (max-width: 920px) { .steps-body { max-height: 380px; } }
+.step-item {
+  width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
+  border-radius: 8px; padding: 9px 11px; margin-bottom: 4px; display: grid; gap: 3px;
+}
+.step-item:hover { background: var(--bg-3); border-color: var(--line); }
+.step-item.cur { background: color-mix(in srgb, var(--cyan) 12%, var(--bg-2)); border-color: color-mix(in srgb, var(--cyan) 55%, var(--line)); }
+.step-item .l1 { display: flex; align-items: center; gap: 8px; }
+.step-item .idx { font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); min-width: 42px; }
+.step-item .nm { font-size: 13px; font-weight: 500; color: var(--fg); }
+.step-item .meta { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.load { background: var(--green); } .dot.unload { background: var(--amber); } .dot.set { background: var(--cyan); } .dot.init { background: var(--violet); } .dot.error { background: var(--red); }
+.step-item .l2 { font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); padding-left: 16px; }
+.empty { color: var(--fg-faint); font-size: 12.5px; padding: 18px; text-align: center; }
+
+.chunk-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chunk-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-top: 10px; }
+.chunk-cell {
+  font-family: var(--font-mono); font-size: 10px; padding: 7px 0; text-align: center;
+  border-radius: 6px; border: 1px solid var(--line); background: var(--bg-3); color: var(--fg-dim); cursor: pointer;
+}
+.chunk-cell.on { border-color: var(--cyan); color: var(--cyan); }
+.chunk-cell.off { opacity: .5; }
+.chunk-cell.haslight { box-shadow: inset 0 -2px 0 var(--amber); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.stat { background: var(--bg-3); border: 1px solid var(--line-soft); border-radius: 8px; padding: 9px 10px; }
+.stat .k { font-size: 10.5px; color: var(--fg-faint); text-transform: uppercase; letter-spacing: .5px; }
+.stat .v { font-family: var(--font-mono); font-size: 17px; font-weight: 700; color: var(--fg); margin-top: 2px; }
+.stat .v.cy { color: var(--cyan); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  background: var(--bg-3); border: 1px solid var(--cyan); color: var(--fg);
+  padding: 10px 16px; border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; z-index: 50;
+  max-width: 90vw;
+}
+.toast.err { border-color: var(--red); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--fg-dim); margin-top: 10px; font-family: var(--font-mono); }
+.hatch-hint { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px;
+  background: repeating-linear-gradient(45deg, var(--bg-3) 0 3px, var(--line) 3px 5px); border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header class="app">
+  <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div>
+    <h1>区块灯光回放</h1>
+    <div class="subtitle">16³ 区块 · 六邻传播 · 装卸与改格逐步复盘</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="cap-pill">未载入数据</span>
+  <button class="ghost icon" id="theme-btn" title="切换主题">◐</button>
+</header>
+
+<div class="layout">
+  <!-- 左栏：数据 + 回放 + 切片 -->
+  <div style="display:flex; flex-direction:column; gap:14px; min-width:0;">
+    <section class="panel">
+      <div class="hd">数据源<span class="tag">chunks / events JSON</span></div>
+      <div class="bd">
+        <div class="import-row">
+          <label class="btn file-label">导入 JSON<input type="file" id="file-input" accept=".json,application/json"></label>
+          <button id="sample-btn">载入样例</button>
+          <button id="stress-btn">压力样本 2 万步</button>
+          <span class="msg" id="import-msg">支持 64 个 16³ 区块、最多 2 万条操作</span>
+        </div>
+        <div class="stats" id="stats" hidden>
+          <div class="stat"><div class="k">区块</div><div class="v" id="st-chunks">0</div></div>
+          <div class="stat"><div class="k">事件</div><div class="v" id="st-events">0</div></div>
+          <div class="stat"><div class="k">回放耗时</div><div class="v cy" id="st-time">–</div></div>
+          <div class="stat"><div class="k">变化格次</div><div class="v cy" id="st-changes">0</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="replay-panel" hidden>
+      <div class="hd">回放控制<span class="tag" id="step-counter">0 / 0</span></div>
+      <div class="bd controls">
+        <div class="scrub-head">
+          <span class="step-no mono" id="cur-step">0</span>
+          <span class="step-kind" id="cur-kind">init</span>
+          <span class="step-label" id="cur-label">初始状态</span>
+        </div>
+        <input type="range" id="scrub" min="0" max="0" value="0" step="1">
+        <div class="transport">
+          <button id="first-btn" title="第一帧">⏮</button>
+          <button id="prev-btn" title="上一步">◀</button>
+          <button id="play-btn" class="primary" title="播放/暂停">▶</button>
+          <button id="next-btn" title="下一步">▶</button>
+          <button id="last-btn" title="最后一帧">⏭</button>
+          <div class="speed">
+            <span>速度</span>
+            <select id="speed-sel">
+              <option value="800">0.5×</option>
+              <option value="320" selected>1×</option>
+              <option value="120">3×</option>
+              <option value="40">8×</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="view-panel" hidden>
+      <div class="hd">切片视窗<span class="tag" id="slice-tag">z = 0</span></div>
+      <div class="bd">
+        <div class="canvas-wrap"><canvas id="slice" width="512" height="512"></canvas></div>
+        <div class="slice-controls">
+          <div class="group">
+            <label>法向</label>
+            <div class="seg" id="axis-seg">
+              <button data-axis="0">X</button><button data-axis="1">Y</button><button data-axis="2" class="on">Z</button>
+            </div>
+          </div>
+          <div class="group">
+            <label>层</label>
+            <button class="icon" id="layer-down">−</button>
+            <span class="layer-val" id="layer-val">0</span>
+            <button class="icon" id="layer-up">+</button>
+            <input type="range" id="layer-scrub" min="0" max="15" value="0" style="width:120px">
+          </div>
+        </div>
+        <div class="legend">
+          <span><span class="hatch-hint"></span>未装载/实心</span>
+          <span>颜色 = 灯光 RGB（0–15 → 0–255）</span>
+          <span>悬停查看格值</span>
+        </div>
+        <div class="inspect" id="inspect">将光标移到切片上查看格子坐标、发光值、衰减与灯值。</div>
+      </div>
+    </section>
+
+    <section class="panel" id="chunk-panel" hidden>
+      <div class="hd">区块选择 / 导出<span class="tag">点击切换观察区块</span></div>
+      <div class="bd">
+        <div class="chunk-row">
+          <select id="chunk-select" style="flex:1; min-width:160px"></select>
+          <button id="export-btn">导出裸 RGB 字节</button>
+          <span class="msg" id="export-msg"></span>
+        </div>
+        <div class="chunk-grid" id="chunk-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 右栏：逐步变化清单 -->
+  <section class="panel steps-panel" id="steps-panel" hidden>
+    <div class="hd">逐步变化清单<span class="tag" id="steps-tag">仅含前后都加载且光值变化的区块</span></div>
+    <div class="steps-body" id="steps-body"></div>
+  </section>
+</div>
+
+<script>
+'use strict';
+/*
+ * 区块灯光回放引擎
+ * - 64 个 16^3 区块，每通道灯值 0..15，六邻传播
+ * - 实心格不发光、不传光；默认各通道衰减 1（可按格覆盖 1..15）
+ * - 卸载即时断开传播；重载保留卸载前格子设置
+ * - 区块间只通过面上传入值（inflow）耦合，区块内部 BFS 求稳态
+ */
+(function (global) {
+  const CS = 16;
+  const CV = CS * CS * CS;                 // 4096
+  const MAX_CHUNKS = 64;
+  const MAX_EVENTS = 20000;
+  const DIR_DELTA = [[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]];
+  const AXIS_OF = [0, 0, 1, 1, 2, 2];
+  const SIGN_OF = [-1, 1, -1, 1, -1, 1];
+
+  // 本地六邻表：跨区块面记 -1
+  const NB = new Int16Array(CV * 6);
+  for (let p = 0; p < CV; p++) {
+    const x = p & 15, y = (p >> 4) & 15, z = (p >> 8) & 15;
+    for (let d = 0; d < 6; d++) {
+      const nx = x + DIR_DELTA[d][0], ny = y + DIR_DELTA[d][1], nz = z + DIR_DELTA[d][2];
+      NB[p * 6 + d] = (nx < 0 || nx > 15 || ny < 0 || ny > 15 || nz < 0 || nz > 15)
+        ? -1 : (nx | (ny << 4) | (nz << 8));
+    }
+  }
+
+  // 格子状态（Uint32）：
+  // bit0 实心；emit r 1..4 / g 5..8 / b 9..12；attn r 13..16 / g 17..20 / b 21..24
+  const DEFAULT_ATTN = (1 << 13) | (1 << 17) | (1 << 21);
+  function packCell(solid, em, attn) {
+    em = em || [0, 0, 0];
+    attn = attn || [1, 1, 1];
+    return (solid ? 1 : 0)
+      | ((em[0] & 15) << 1) | ((em[1] & 15) << 5) | ((em[2] & 15) << 9)
+      | ((attn[0] & 15) << 13) | ((attn[1] & 15) << 17) | ((attn[2] & 15) << 21);
+  }
+  function cellSolid(c) { return c & 1; }
+  function cellEmit(c) { return [(c >>> 1) & 15, (c >>> 5) & 15, (c >>> 9) & 15]; }
+  function cellAttn(c) { return [(c >>> 13) & 15, (c >>> 17) & 15, (c >>> 21) & 15]; }
+
+  // 灯光（Uint16）：r 0..3 / g 4..7 / b 8..11
+  function packLight(r, g, b) { return (r & 15) | ((g & 15) << 4) | ((b & 15) << 8); }
+  function chMax(a, b) {
+    const r = Math.max(a & 15, b & 15);
+    const g = Math.max((a >> 4) & 15, (b >> 4) & 15);
+    const bl = Math.max((a >> 8) & 15, (b >> 8) & 15);
+    return r | (g << 4) | (bl << 8);
+  }
+  function chGt(a, b) {
+    return (a & 15) > (b & 15)
+      || ((a >> 4) & 15) > ((b >> 4) & 15)
+      || ((a >> 8) & 15) > ((b >> 8) & 15);
+  }
+  // 传入值 = 源灯值扣目标格各通道衰减，最低 0
+  function attenuate(L, attn) {
+    const r = L & 15, g = (L >> 4) & 15, b = (L >> 8) & 15;
+    const rr = r > attn[0] ? r - attn[0] : 0;
+    const gg = g > attn[1] ? g - attn[1] : 0;
+    const bb = b > attn[2] ? b - attn[2] : 0;
+    return rr | (gg << 4) | (bb << 8);
+  }
+
+  function keyOf(cx, cy, cz) { return ((cx + 128) << 16) | ((cy + 128) << 8) | (cz + 128); }
+  function unpackKey(k) { return [(k >> 16) - 128, ((k >> 8) & 255) - 128, (k & 255) - 128]; }
+  function idxOf(x, y, z) { return (x & 15) | ((y & 15) << 4) | ((z & 15) << 8); }
+
+  class Chunk {
+    constructor(id, key, cx, cy, cz) {
+      this.id = id;
+      this.key = key;
+      this.cx = cx; this.cy = cy; this.cz = cz;
+      this.loaded = true;
+      this.cells = new Uint32Array(CV).fill(DEFAULT_ATTN);
+      this.light = new Uint16Array(CV);
+      this.inflow = [0,1,2,3,4,5].map(() => new Uint16Array(CV)); // 仅面格可能非零
+      this.snap = new Uint16Array(CV);
+    }
+  }
+
+  class LightEngine {
+    constructor() { this.reset(); }
+
+    reset() {
+      this.chunks = new Map();
+      this.list = [];
+      this.steps = [];
+      this.errors = [];
+      this.pool = new Uint16Array(256 * 1024);
+      this.poolLen = 0;
+      this._mark = new Uint8Array(MAX_CHUNKS);
+      this._dirty = [];
+      this._queue = new Uint16Array(CV);
+      this._flag = new Uint8Array(CV);
+      this.onStep = null;
+    }
+
+    ensureChunk(cx, cy, cz, allowCreate) {
+      const key = keyOf(cx, cy, cz);
+      let c = this.chunks.get(key);
+      if (c || !allowCreate) return c;
+      if (this.list.length >= MAX_CHUNKS) {
+        this.errors.push('区块数量超过 ' + MAX_CHUNKS + '，跳过 (' + cx + ',' + cy + ',' + cz + ')');
+        return null;
+      }
+      c = new Chunk(this.list.length, key, cx, cy, cz);
+      this.chunks.set(key, c);
+      this.list.push(c);
+      return c;
+    }
+
+    neighbor(c, d) {
+      const dv = DIR_DELTA[d];
+      return this.chunks.get(keyOf(c.cx + dv[0], c.cy + dv[1], c.cz + dv[2])) || null;
+    }
+
+    // 重算 c 在 d 方向面上的全部传入值：
+    // inflow[d] 表示「沿 d 轴方向、来自 -d 侧邻居」的传入，落在 c 的 0 面，
+    // 取自邻居的 15 面（d 为负时两侧翻转）。
+    refreshFace(c, d) {
+      const c2 = this.neighbor(c, d);
+      const a = AXIS_OF[d], s = SIGN_OF[d];
+      const face = c.inflow[d];
+      const srcCoord = s > 0 ? 0 : 15;   // c2 朝 c 的面
+      const tgtCoord = s > 0 ? 15 : 0;   // c 朝 c2 的面
+      for (let u = 0; u < 16; u++) for (let v = 0; v < 16; v++) {
+        let ps, pt;
+        if (a === 0) { ps = srcCoord | (u << 4) | (v << 8); pt = tgtCoord | (u << 4) | (v << 8); }
+        else if (a === 1) { ps = u | (srcCoord << 4) | (v << 8); pt = u | (tgtCoord << 4) | (v << 8); }
+        else { ps = u | (v << 4) | (srcCoord << 8); pt = u | (v << 4) | (tgtCoord << 8); }
+        const tc = c.cells[pt];
+        face[pt] = (!c2 || !c2.loaded || cellSolid(tc))
+          ? 0 : attenuate(c2.light[ps], cellAttn(tc));
+      }
+    }
+
+    // 单区块从零求稳态：种子 = 自身发光 + 六面传入，本地 BFS
+    recompute(c) {
+      const cells = c.cells, light = c.light, inflow = c.inflow;
+      const queue = this._queue, flag = this._flag;
+      light.fill(0);
+      let qh = 0, qt = 0;
+      for (let p = 0; p < CV; p++) {
+        const cell = cells[p];
+        if (cellSolid(cell)) continue;
+        let v = packCellEmit(cell);
+        for (let d = 0; d < 6; d++) {
+          const iv = inflow[d][p];
+          if (iv) v = chMax(v, iv);
+        }
+        if (v) { light[p] = v; queue[qt++] = p; flag[p] = 1; }
+      }
+      while (qh < qt) {
+        const p = queue[qh++];
+        flag[p] = 0;
+        const L = light[p];
+        const base = p * 6;
+        for (let d = 0; d < 6; d++) {
+          const q = NB[base + d];
+          if (q < 0) continue;                 // 跨区块：由面传入负责
+          const qc = cells[q];
+          if (cellSolid(qc)) continue;         // 实心不传光
+          const cand = attenuate(L, cellAttn(qc));
+          if (cand && chGt(cand, light[q])) {
+            light[q] = chMax(light[q], cand);
+            if (!flag[q]) { flag[q] = 1; queue[qt++] = q; }
+          }
+        }
+      }
+    }
+
+    mark(c) {
+      if (!this._mark[c.id]) { this._mark[c.id] = 1; this._dirty.push(c); }
+    }
+
+    // 迭代到区块间不动点：面传入变化才会重新点亮邻区
+    settle() {
+      const dirty = this._dirty, mark = this._mark;
+      let guard = 0;
+      while (dirty.length) {
+        const c = dirty.shift();
+        mark[c.id] = 0;
+        if (!c.loaded) continue;
+        this.recompute(c);
+        for (let d = 0; d < 6; d++) {
+          const c2 = this.neighbor(c, d);
+          if (!c2 || !c2.loaded) continue;
+          const a = AXIS_OF[d], s = SIGN_OF[d];
+          const srcCoord = s > 0 ? 15 : 0;    // c 朝 c2 的面
+          const tgtCoord = s > 0 ? 0 : 15;    // c2 朝 c 的面
+          const face = c2.inflow[d ^ 1];
+          let changed = false;
+          for (let u = 0; u < 16; u++) for (let v = 0; v < 16; v++) {
+            let ps, pt;
+            if (a === 0) { ps = srcCoord | (u << 4) | (v << 8); pt = tgtCoord | (u << 4) | (v << 8); }
+            else if (a === 1) { ps = u | (srcCoord << 4) | (v << 8); pt = u | (tgtCoord << 4) | (v << 8); }
+            else { ps = u | (v << 4) | (srcCoord << 8); pt = u | (v << 4) | (tgtCoord << 8); }
+            const tc = c2.cells[pt];
+            const nv = cellSolid(tc) ? 0 : attenuate(c.light[ps], cellAttn(tc));
+            if (face[pt] !== nv) { face[pt] = nv; changed = true; }
+          }
+          if (changed) this.mark(c2);
+        }
+        if (++guard > 4096) { this.errors.push('传播迭代未收敛，已强制停止'); break; }
+      }
+    }
+
+    _snapshot(cands) {
+      for (const c of cands) c.snap.set(c.light);
+    }
+
+    _ensurePool(add) {
+      const need = this.poolLen + add;
+      if (need <= this.pool.length) return;
+      let n = this.pool.length;
+      while (n < need) n *= 2;
+      const np = new Uint16Array(n);
+      np.set(this.pool.subarray(0, this.poolLen));
+      this.pool = np;
+    }
+
+    // 对比候选区块；仅记录前后都加载且光值有变化的区块
+    _diff(cands, beforeLoaded, rec) {
+      for (const c of cands) {
+        if (!beforeLoaded[c.id] || !c.loaded) continue;
+        const snap = c.snap, light = c.light;
+        const start = this.poolLen;
+        let n = 0;
+        this._ensurePool(CV * 3);
+        for (let p = 0; p < CV; p++) {
+          if (snap[p] !== light[p]) {
+            const off = this.poolLen;
+            this.pool[off] = p; this.pool[off + 1] = snap[p]; this.pool[off + 2] = light[p];
+            this.poolLen += 3; n++;
+          }
+        }
+        if (n) rec.changes.push({ id: c.id, key: c.key, off: start, len: n });
+      }
+    }
+
+    _candidates(c) {
+      const out = [c];
+      for (let d = 0; d < 6; d++) {
+        const c2 = this.neighbor(c, d);
+        if (c2) out.push(c2);
+      }
+      return out;
+    }
+
+    _loadedFlags(cands) {
+      const m = new Uint8Array(MAX_CHUNKS);
+      for (const c of cands) m[c.id] = c.loaded ? 1 : 0;
+      return m;
+    }
+
+    load(data, opts) {
+      this.reset();
+      const d = data || {};
+      this.onStep = (opts && typeof opts.onStep === 'function') ? opts.onStep : null;
+      const chunks = Array.isArray(d.chunks) ? d.chunks : [];
+      const events = Array.isArray(d.events) ? d.events : [];
+
+      // ---- 初始区块与格子 ----
+      for (const ch of chunks) {
+        if (!ch || !Array.isArray(ch.at)) { this.errors.push('存在缺少 at 的区块定义，已跳过'); continue; }
+        const c = this.ensureChunk(ch.at[0] | 0, ch.at[1] | 0, ch.at[2] | 0, true);
+        if (!c) continue;
+        if (ch.loaded === false) c.loaded = false;
+        for (const cell of (Array.isArray(ch.cells) ? ch.cells : [])) {
+          if (!cell || !Array.isArray(cell.at)) { this.errors.push('区块 (' + ch.at + ') 存在缺少 at 的格子，已跳过'); continue; }
+          const p = idxOf(cell.at[0], cell.at[1], cell.at[2]);
+          c.cells[p] = packCell(!!cell.solid, cell.emit, cell.attn || cell.attenuation);
+        }
+      }
+
+      // ---- 初始面传入 + 全局稳态 ----
+      for (const c of this.list) {
+        if (!c.loaded) continue;
+        for (let dd = 0; dd < 6; dd++) this.refreshFace(c, dd);
+        this.mark(c);
+      }
+      this.settle();
+      const initRec = { idx: 0, kind: 'init', target: null, label: '初始状态', changes: [] };
+      this.steps.push(initRec);
+      if (this.onStep) this.onStep(0, initRec);
+
+      // ---- 逐条事件 ----
+      const total = Math.min(events.length, MAX_EVENTS);
+      if (events.length > MAX_EVENTS) this.errors.push('事件数超过 ' + MAX_EVENTS + '，多余事件已忽略');
+      for (let i = 0; i < total; i++) {
+        const ev = events[i] || {};
+        const op = String(ev.op || '').toLowerCase();
+        if (op === 'unload' || op === 'load') {
+          if (!Array.isArray(ev.chunk)) { this._badEvent(i, ev, '缺少 chunk 坐标'); continue; }
+          let c = this.ensureChunk(ev.chunk[0] | 0, ev.chunk[1] | 0, ev.chunk[2] | 0, op === 'load');
+          if (!c) { this._badEvent(i, ev, '区块不存在且无法创建'); continue; }
+          this._eventLoadUnload(i, op, c, ev);
+        } else if (op === 'set' || op === 'cell' || op === 'edit' || op === 'update' || op === 'put' || op === 'remove') {
+          if (!Array.isArray(ev.chunk) || !Array.isArray(ev.at)) { this._badEvent(i, ev, '缺少 chunk/at 坐标'); continue; }
+          const c = this.ensureChunk(ev.chunk[0] | 0, ev.chunk[1] | 0, ev.chunk[2] | 0, true);
+          if (!c) continue;
+          this._eventSet(i, op, c, ev);
+        } else {
+          this._badEvent(i, ev, '未知 op: ' + ev.op);
+        }
+      }
+      return {
+        chunks: this.list.length,
+        events: total,
+        steps: this.steps.length,
+        poolLen: this.poolLen,
+        errors: this.errors
+      };
+    }
+
+    _badEvent(i, ev, why) {
+      this.errors.push('事件 #' + (i + 1) + ' (' + (ev.op || '?') + ')：' + why);
+      this.steps.push({ idx: this.steps.length, kind: 'error', target: null, label: '事件 #' + (i + 1) + ' 已跳过：' + why, changes: [] });
+    }
+
+    _eventLoadUnload(i, op, c, ev) {
+      const rec = { idx: this.steps.length, kind: op, target: [c.cx, c.cy, c.cz], label: '', changes: [] };
+      rec.label = (op === 'unload' ? '卸载' : '装载') + ' 区块 (' + c.cx + ',' + c.cy + ',' + c.cz + ')';
+      const cands = this._candidates(c);
+      const before = this._loadedFlags(cands);
+      this._snapshot(cands);
+
+      if (op === 'unload') {
+        if (!c.loaded) { rec.label += '（本就未装载）'; }
+        c.loaded = false;
+        for (let d = 0; d < 6; d++) {
+          const c2 = this.neighbor(c, d);
+          // 对 c2 而言 c 在它的 -d 侧，要重算的是 c2 的 d^1 面（此时 c 已卸载，应清零）
+          if (c2 && c2.loaded) { this.refreshFace(c2, d ^ 1); this.mark(c2); }
+        }
+        this.settle();
+        c.light.fill(0);
+      } else {
+        c.loaded = true; // 重载：cells 原样保留；light 此前被清零，由 recompute 从 cells 重建
+        for (let d = 0; d < 6; d++) this.refreshFace(c, d);
+        this.mark(c);
+        this.settle();                       // 先让 c 自身从 cells/inflow 恢复灯光
+        for (let d = 0; d < 6; d++) {
+          const c2 = this.neighbor(c, d);
+          if (c2 && c2.loaded) { this.refreshFace(c2, d ^ 1); this.mark(c2); }
+        }
+        this.settle();                       // 再把恢复后的灯光推回邻居
+      }
+      this._diff(cands, before, rec);
+      this.steps.push(rec);
+      if (this.onStep) this.onStep(rec.idx, rec);
+    }
+
+    _eventSet(i, op, c, ev) {
+      const p = idxOf(ev.at[0], ev.at[1], ev.at[2]);
+      const rec = { idx: this.steps.length, kind: 'set', target: [c.cx, c.cy, c.cz], at: ev.at.slice(), label: '', changes: [] };
+      const solid = op === 'remove' ? false : !!ev.solid;
+      const em = op === 'remove' ? [0, 0, 0] : (Array.isArray(ev.emit) ? ev.emit : [0, 0, 0]);
+      const attn = ev.attn || ev.attenuation || [1, 1, 1];
+      const before = cellEmit(c.cells[p]);
+      rec.label = '改格 (' + ev.at.join(',') + ') @ (' + c.cx + ',' + c.cy + ',' + c.cz + ')：emit '
+        + before.join('/') + ' → ' + em.join('/') + (solid ? ' [实心]' : '');
+
+      const cands = this._candidates(c);
+      const flags = this._loadedFlags(cands);
+      this._snapshot(cands);
+      c.cells[p] = packCell(solid, em, attn);
+
+      if (c.loaded) {
+        const lx = ev.at[0] & 15, ly = ev.at[1] & 15, lz = ev.at[2] & 15;
+        // 格属性变化只可能改变它所在面上的传入
+        for (let d = 0; d < 6; d++) {
+          const a = AXIS_OF[d], s = SIGN_OF[d];
+          const coord = a === 0 ? lx : a === 1 ? ly : lz;
+          if ((s < 0 && coord === 0) || (s > 0 && coord === 15)) this.refreshFace(c, d);
+        }
+        this.mark(c);
+        this.settle();
+      }
+      this._diff(cands, flags, rec);
+      this.steps.push(rec);
+      if (this.onStep) this.onStep(rec.idx, rec);
+    }
+
+    // 裸 RGB 字节：通道交错，坐标 x、y、z 从快到慢
+    exportRawRGB(c) {
+      const buf = new Uint8Array(CV * 3);
+      const light = c.light;
+      let k = 0;
+      for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const L = light[idxOf(x, y, z)];
+        buf[k++] = (L & 15) * 17;
+        buf[k++] = ((L >> 4) & 15) * 17;
+        buf[k++] = ((L >> 8) & 15) * 17;
+      }
+      return buf;
+    }
+
+    // 造压力样本：64 个空区块，单灯各通道 ≤4，反复开关 2 万次
+    static buildStress(turns) {
+      turns = turns || MAX_EVENTS;
+      const chunks = [];
+      let n = 0;
+      for (let x = 0; x < 4 && n < MAX_CHUNKS; x++)
+        for (let y = 0; y < 4 && n < MAX_CHUNKS; y++)
+          for (let z = 0; z < 4 && n < MAX_CHUNKS; z++) { chunks.push({ at: [x, y, z], cells: [] }); n++; }
+      const events = [];
+      for (let i = 0; i < turns; i++) {
+        events.push(i % 2 === 0
+          ? { op: 'set', chunk: [0, 0, 0], at: [8, 8, 8], emit: [4, 3, 2] }
+          : { op: 'set', chunk: [0, 0, 0], at: [8, 8, 8], emit: [0, 0, 0] });
+      }
+      return { chunks, events };
+    }
+  }
+
+  function packCellEmit(cell) {
+    return ((cell >>> 1) & 15) | (((cell >>> 5) & 15) << 4) | (((cell >>> 9) & 15) << 8);
+  }
+
+  LightEngine.CS = CS;
+  LightEngine.CV = CV;
+  LightEngine.MAX_CHUNKS = MAX_CHUNKS;
+  LightEngine.MAX_EVENTS = MAX_EVENTS;
+  LightEngine.packCell = packCell;
+  LightEngine.cellEmit = cellEmit;
+  LightEngine.cellAttn = cellAttn;
+  LightEngine.cellSolid = cellSolid;
+  LightEngine.idxOf = idxOf;
+  LightEngine.unpackKey = unpackKey;
+  LightEngine.keyOf = keyOf;
+  LightEngine.attenuate = attenuate;
+  LightEngine.packLight = packLight;
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { LightEngine };
+  else global.LightEngine = LightEngine;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const CS = 16, CV = 4096;
+  let eng = null, summary = null, cur = 0, playing = false, playTimer = null;
+  let axis = 2, layer = 0, selChunkId = 0, hoverCell = -1;
+  // 关键帧快照：每 KEY_EVERY 步存一份全量灯光，任意帧从最近关键帧按变化清单增量还原
+  let keyframes = [];
+  const KEY_EVERY = 512;
+
+  const els = {
+    pill: $('cap-pill'), file: $('file-input'), sampleBtn: $('sample-btn'), stressBtn: $('stress-btn'),
+    msg: $('import-msg'), stats: $('stats'), stChunks: $('st-chunks'), stEvents: $('st-events'),
+    stTime: $('st-time'), stChanges: $('st-changes'),
+    replay: $('replay-panel'), view: $('view-panel'), chunkPanel: $('chunk-panel'), stepsPanel: $('steps-panel'),
+    scrub: $('scrub'), counter: $('step-counter'), curStep: $('cur-step'), curKind: $('cur-kind'), curLabel: $('cur-label'),
+    first: $('first-btn'), prev: $('prev-btn'), play: $('play-btn'), next: $('next-btn'), last: $('last-btn'),
+    speed: $('speed-sel'), sliceTag: $('slice-tag'), canvas: $('slice'), inspect: $('inspect'),
+    layerVal: $('layer-val'), layerScrub: $('layer-scrub'), layerUp: $('layer-up'), layerDown: $('layer-down'),
+    chunkSelect: $('chunk-select'), chunkGrid: $('chunk-grid'), exportBtn: $('export-btn'), exportMsg: $('export-msg'),
+    stepsBody: $('steps-body'), stepsTag: $('steps-tag'), themeBtn: $('theme-btn')
+  };
+  const ctx = els.canvas.getContext('2d');
+
+  // ---------- 主题 ----------
+  function applyTheme(t) {
+    if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    else document.documentElement.removeAttribute('data-theme');
+    try { localStorage.setItem('bl-theme', t); } catch (e) {}
+    if (eng) drawSlice();
+  }
+  let savedTheme = 'dark';
+  try { savedTheme = localStorage.getItem('bl-theme') || 'dark'; } catch (e) {}
+  applyTheme(savedTheme);
+  els.themeBtn.addEventListener('click', () => {
+    const cur2 = document.documentElement.getAttribute('data-theme') ||
+      (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    applyTheme(cur2 === 'dark' ? 'light' : 'dark');
+  });
+
+  function toast(text, isErr) {
+    const t = document.createElement('div');
+    t.className = 'toast' + (isErr ? ' err' : '');
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2600);
+  }
+
+  // ---------- 载入数据 ----------
+  function loadData(data, label) {
+    stopPlay();
+    const t0 = performance.now();
+    eng = new LightEngine();
+    let res;
+    try {
+      keyframes = [];
+      res = eng.load(data, {
+        onStep: stepIdx => {
+          const isLast = stepIdx === (data.events || []).length;
+          if (stepIdx === 0 || stepIdx % KEY_EVERY === 0 || isLast) {
+            keyframes.push({
+              step: stepIdx,
+              loaded: eng.list.map(c => c.loaded),
+              light: eng.list.map(c => c.light.slice())
+            });
+          }
+        }
+      });
+    } catch (e) {
+      els.msg.className = 'msg err'; els.msg.textContent = '解析失败：' + e.message;
+      return;
+    }
+    const ms = performance.now() - t0;
+    summary = res;
+    cur = 0; selChunkId = eng.list.length ? eng.list[0].id : 0;
+    els.stats.hidden = false; els.replay.hidden = false; els.view.hidden = false;
+    els.chunkPanel.hidden = false; els.stepsPanel.hidden = false;
+    els.stChunks.textContent = res.chunks; els.stEvents.textContent = res.events;
+    els.stTime.textContent = ms.toFixed(0) + ' ms';
+    let changeCells = 0;
+    for (const s of eng.steps) for (const ch of s.changes) changeCells += ch.len;
+    els.stChanges.textContent = changeCells.toLocaleString();
+    els.pill.innerHTML = '已载入 <b>' + res.chunks + '</b> 区块 · <b>' + res.events + '</b> 事件';
+    els.msg.className = 'msg ' + (res.errors.length ? 'err' : 'ok');
+    els.msg.textContent = (label || '数据载入完成') + (res.errors.length ? '（' + res.errors.length + ' 条告警，见清单）' : '，无告警');
+    els.scrub.max = eng.steps.length - 1; els.scrub.value = 0;
+    buildChunkUI(); buildStepList(); renderFrame(0);
+    if (ms > 8000) toast('回放耗时 ' + ms.toFixed(0) + ' ms，超出 8 秒目标', true);
+    else toast('回放完成：' + eng.steps.length + ' 帧，' + ms.toFixed(0) + ' ms');
+  }
+
+  els.file.addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try { loadData(JSON.parse(reader.result), f.name); }
+      catch (err) { els.msg.className = 'msg err'; els.msg.textContent = 'JSON 解析失败：' + err.message; }
+    };
+    reader.readAsText(f);
+    e.target.value = '';
+  });
+  els.sampleBtn.addEventListener('click', () => {
+    const sample = {"chunks":[{"at":[0,0,0],"cells":[{"at":[15,3,3],"emit":[7,2,0]}]},{"at":[1,0,0],"cells":[]}],"events":[{"op":"unload","chunk":[0,0,0]},{"op":"load","chunk":[0,0,0]}]};
+    loadData(sample, '样例 block-light.json');
+  });
+  els.stressBtn.addEventListener('click', () => loadData(LightEngine.buildStress(20000), '压力样本（64 区块 / 2 万事件）'));
+
+  // ---------- 区块 UI ----------
+  function buildChunkUI() {
+    els.chunkSelect.innerHTML = '';
+    els.chunkGrid.innerHTML = '';
+    eng.list.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id; opt.textContent = '(' + c.cx + ',' + c.cy + ',' + c.cz + ')';
+      els.chunkSelect.appendChild(opt);
+      const cell = document.createElement('button');
+      cell.className = 'chunk-cell'; cell.textContent = c.cx + ',' + c.cy + ',' + c.cz;
+      cell.title = '区块 (' + c.cx + ',' + c.cy + ',' + c.cz + ')';
+      cell.addEventListener('click', () => { selChunkId = c.id; els.chunkSelect.value = c.id; renderFrame(cur); });
+      els.chunkGrid.appendChild(cell);
+    });
+    els.chunkSelect.value = selChunkId;
+    els.chunkSelect.onchange = () => { selChunkId = +els.chunkSelect.value; renderFrame(cur); };
+  }
+
+  // ---------- 步骤清单 ----------
+  function buildStepList() {
+    const frag = document.createDocumentFragment();
+    eng.steps.forEach((s, i) => {
+      const b = document.createElement('button');
+      b.className = 'step-item'; b.dataset.i = i;
+      const nChunks = s.changes.length;
+      const nCells = s.changes.reduce((a, x) => a + x.len, 0);
+      const dot = document.createElement('span'); dot.className = 'dot ' + s.kind;
+      const l1 = document.createElement('div'); l1.className = 'l1';
+      const idx = document.createElement('span'); idx.className = 'idx'; idx.textContent = '#' + i;
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = s.label;
+      const meta = document.createElement('span'); meta.className = 'meta';
+      meta.textContent = nChunks ? (nChunks + ' 区 / ' + nCells + ' 格') : '—';
+      l1.append(dot, idx, nm, meta);
+      const l2 = document.createElement('div'); l2.className = 'l2';
+      l2.textContent = s.kind.toUpperCase() + (s.target ? '  @(' + s.target.join(',') + ')' : '');
+      b.append(l1, l2);
+      b.addEventListener('click', () => seek(i));
+      frag.appendChild(b);
+    });
+    els.stepsBody.innerHTML = ''; els.stepsBody.appendChild(frag);
+  }
+
+  function highlightStepItem(i) {
+    const prev2 = els.stepsBody.querySelector('.step-item.cur');
+    if (prev2) prev2.classList.remove('cur');
+    const item = els.stepsBody.querySelector('.step-item[data-i="' + i + '"]');
+    if (item) { item.classList.add('cur'); item.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  // 还原第 target 步：拷贝最近关键帧，再顺序套用变化清单里的目标灯值
+  function frameAt(target) {
+    let ki = 0;
+    while (ki + 1 < keyframes.length && keyframes[ki + 1].step <= target) ki++;
+    const kf = keyframes[ki];
+    const light = kf.light.map(a => a.slice());
+    const loaded = kf.loaded.slice();
+    for (let i = kf.step; i < target; i++) {
+      const s = eng.steps[i + 1];
+      if (!s) continue;
+      if (s.kind === 'load' || s.kind === 'unload') {
+        const cid = eng.list.findIndex(c => c.cx === s.target[0] && c.cy === s.target[1] && c.cz === s.target[2]);
+        if (cid >= 0) {
+          loaded[cid] = s.kind === 'load';
+          if (s.kind === 'unload') light[cid].fill(0); // 与引擎一致：卸载即清空灯光
+        }
+      }
+      for (const ch of s.changes) {
+        const arr = light[ch.id];
+        for (let k = 0; k < ch.len; k++) {
+          const off = ch.off + k * 3;
+          arr[eng.pool[off]] = eng.pool[off + 2]; // 直接写该步后的灯值
+        }
+      }
+    }
+    return light.map((arr, id) => ({ light: arr, loaded: loaded[id] }));
+  }
+
+  // ---------- 渲染 ----------
+  function renderFrame(i) {
+    cur = i;
+    const s = eng.steps[i];
+    els.curStep.textContent = i;
+    els.counter.textContent = i + ' / ' + (eng.steps.length - 1);
+    els.curKind.textContent = s.kind; els.curKind.className = 'step-kind ' + s.kind;
+    els.curLabel.textContent = s.label;
+    els.scrub.value = i;
+    els.first.disabled = i === 0; els.prev.disabled = i === 0;
+    els.next.disabled = i === eng.steps.length - 1; els.last.disabled = i === eng.steps.length - 1;
+    highlightStepItem(i);
+    drawSlice();
+    updateChunkStates();
+  }
+
+  function currentLight() {
+    return frameAt(cur);
+  }
+
+  function drawSlice() {
+    if (!eng) return;
+    const snap = currentLight();
+    const c = eng.list[selChunkId];
+    const data = snap[c.id];
+    const cell = CS * CS, S = els.canvas.width / CS;
+    ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+    // 底纹
+    ctx.fillStyle = getCss('--line-soft');
+    ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+    const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    for (let a = 0; a < CS; a++) for (let b = 0; b < CS; b++) {
+      const p = sliceIndex(a, b, layer);
+      const x = a * S, y = b * S;
+      if (!data.loaded) {
+        ctx.fillStyle = dark ? 'rgba(255,255,255,.045)' : 'rgba(20,30,45,.07)';
+        ctx.fillRect(x, y, S, S);
+        if ((a + b) % 2 === 0) { ctx.fillStyle = dark ? 'rgba(255,255,255,.07)' : 'rgba(20,30,45,.12)'; ctx.fillRect(x, y, S, S); }
+        continue;
+      }
+      const cellWord = c.cells[p];
+      if (LightEngine.cellSolid(cellWord)) {
+        ctx.fillStyle = dark ? '#202a38' : '#c3ccd8';
+        ctx.fillRect(x, y, S, S);
+        continue;
+      }
+      const L = data.light[p];
+      const r = (L & 15) * 17, g = ((L >> 4) & 15) * 17, bl = ((L >> 8) & 15) * 17;
+      const lit = L & 0xfff;
+      if (!lit) {
+        ctx.fillStyle = dark ? '#0a0f16' : '#e7ebf0';
+        ctx.fillRect(x, y, S, S);
+      } else {
+        ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + bl + ')';
+        ctx.fillRect(x, y, S, S);
+      }
+      // 自发光格描边
+      const em = LightEngine.cellEmit(cellWord);
+      if (em[0] || em[1] || em[2]) {
+        ctx.strokeStyle = dark ? 'rgba(255,255,255,.85)' : 'rgba(10,20,30,.75)';
+        ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, S - 4, S - 4);
+      }
+    }
+    // 网格线
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,.06)' : 'rgba(20,30,45,.08)';
+    ctx.lineWidth = 1;
+    for (let k = 0; k <= CS; k++) {
+      ctx.beginPath(); ctx.moveTo(k * S, 0); ctx.lineTo(k * S, els.canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, k * S); ctx.lineTo(els.canvas.width, k * S); ctx.stroke();
+    }
+    // 悬停高亮
+    if (hoverCell >= 0) {
+      const ab = sliceAB(hoverCell);
+      if (ab) { ctx.strokeStyle = getCss('--cyan'); ctx.lineWidth = 3; ctx.strokeRect(ab[0] * S + 1.5, ab[1] * S + 1.5, S - 3, S - 3); }
+    }
+    const axName = ['X', 'Y', 'Z'][axis];
+    els.sliceTag.textContent = axName + ' = ' + layer + ' · 区块 (' + c.cx + ',' + c.cy + ',' + c.cz + ')' + (data.loaded ? '' : ' [未装载]');
+  }
+
+  function sliceIndex(a, b, fixed) {
+    // 法向 axis，切片上的两轴按顺序取另两个轴
+    if (axis === 2) return LightEngine.idxOf(a, b, fixed);       // Z 切片：屏上 x=a, y=b
+    if (axis === 1) return LightEngine.idxOf(a, fixed, b);       // Y 切片：屏上 x=a, z=b
+    return LightEngine.idxOf(fixed, a, b);                        // X 切片：屏上 y=a, z=b
+  }
+  function sliceAB(p) {
+    const x = p & 15, y = (p >> 4) & 15, z = (p >> 8) & 15;
+    if (axis === 2) return (z === layer) ? [x, y] : null;
+    if (axis === 1) return (y === layer) ? [x, z] : null;
+    return (x === layer) ? [y, z] : null;
+  }
+
+  function updateChunkStates() {
+    const snap = currentLight();
+    [...els.chunkGrid.children].forEach((btn, idx) => {
+      const c = eng.list[idx], d = snap[c.id];
+      btn.classList.toggle('on', c.id === selChunkId);
+      btn.classList.toggle('off', !d.loaded);
+      let has = false;
+      if (d.loaded) for (const v of d.light) if (v) { has = true; break; }
+      btn.classList.toggle('haslight', has);
+    });
+  }
+
+  function getCss(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  // 悬停检视
+  els.canvas.addEventListener('mousemove', e => {
+    const rect = els.canvas.getBoundingClientRect();
+    const a = Math.min(15, Math.floor((e.clientX - rect.left) / rect.width * CS));
+    const b = Math.min(15, Math.floor((e.clientY - rect.top) / rect.height * CS));
+    const p = sliceIndex(a, b, layer);
+    hoverCell = p;
+    const c = eng.list[selChunkId], d = currentLight()[c.id];
+    const x = p & 15, y = (p >> 4) & 15, z = (p >> 8) & 15;
+    const L = d.light[p], em = LightEngine.cellEmit(c.cells[p]), at = LightEngine.cellAttn(c.cells[p]);
+    const solid = LightEngine.cellSolid(c.cells[p]);
+    const rgb = 'rgb(' + ((L & 15) * 17) + ',' + (((L >> 4) & 15) * 17) + ',' + (((L >> 8) & 15) * 17) + ')';
+    els.inspect.innerHTML =
+      '<b>本地 (' + x + ',' + y + ',' + z + ')</b> · 区块 (' + c.cx + ',' + c.cy + ',' + c.cz + ')' +
+      (d.loaded ? '' : ' · <span style="color:var(--amber)">未装载</span>') +
+      (solid ? ' · <span style="color:var(--red)">实心格</span>' : '') +
+      '<br>发光 emit <b>' + em.join('/') + '</b> · 衰减 attn <b>' + at.join('/') + '</b>' +
+      '<br>灯值 <span class="swatch" style="background:' + rgb + '"></span><b>' + (L & 15) + '/' + ((L >> 4) & 15) + '/' + ((L >> 8) & 15) + '</b>' +
+      '（0–15） · 字节 ' + ((L & 15) * 17) + ',' + (((L >> 4) & 15) * 17) + ',' + (((L >> 8) & 15) * 17);
+    drawSlice();
+  });
+  els.canvas.addEventListener('mouseleave', () => { hoverCell = -1; drawSlice(); });
+
+  // 切片控制
+  document.querySelectorAll('#axis-seg button').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('#axis-seg button').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on'); axis = +btn.dataset.axis; layer = 0;
+    els.layerVal.textContent = '0'; els.layerScrub.value = 0; drawSlice();
+  }));
+  els.layerUp.addEventListener('click', () => setLayer(Math.min(15, layer + 1)));
+  els.layerDown.addEventListener('click', () => setLayer(Math.max(0, layer - 1)));
+  els.layerScrub.addEventListener('input', e => setLayer(+e.target.value));
+  function setLayer(v) { layer = v; els.layerVal.textContent = v; els.layerScrub.value = v; drawSlice(); }
+
+  // ---------- 回放控制 ----------
+  function seek(i) {
+    i = Math.max(0, Math.min(eng.steps.length - 1, i));
+    frameAt(i);
+    renderFrame(i);
+  }
+  els.scrub.addEventListener('input', e => seek(+e.target.value));
+  els.first.addEventListener('click', () => seek(0));
+  els.prev.addEventListener('click', () => seek(cur - 1));
+  els.next.addEventListener('click', () => seek(cur + 1));
+  els.last.addEventListener('click', () => seek(eng.steps.length - 1));
+  els.play.addEventListener('click', () => playing ? stopPlay() : startPlay());
+  function startPlay() {
+    if (cur >= eng.steps.length - 1) seek(0);
+    playing = true; els.play.textContent = '⏸';
+    const tick = () => {
+      if (!playing) return;
+      if (cur >= eng.steps.length - 1) { stopPlay(); return; }
+      seek(cur + 1);
+      playTimer = setTimeout(tick, +els.speed.value);
+    };
+    tick();
+  }
+  function stopPlay() { playing = false; els.play.textContent = '▶'; clearTimeout(playTimer); }
+  document.addEventListener('keydown', e => {
+    if (!eng || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.key === 'ArrowLeft') seek(cur - 1);
+    if (e.key === 'ArrowRight') seek(cur + 1);
+    if (e.key === ' ') { e.preventDefault(); playing ? stopPlay() : startPlay(); }
+  });
+
+  // ---------- 导出裸 RGB ----------
+  els.exportBtn.addEventListener('click', () => {
+    const c = eng.list[selChunkId];
+    const buf = eng.exportRawRGB(c);
+    const blob = new Blob([buf], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'chunk_' + c.cx + '_' + c.cy + '_' + c.cz + '_rgb.bin';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    els.exportMsg.textContent = '12288 字节 · 交错 RGB · x→y→z';
+    toast('已导出区块 (' + c.cx + ',' + c.cy + ',' + c.cz + ') 裸 RGB：' + buf.length + ' 字节');
+  });
+
+  // 控制台/自动化接口
+  window.__lightReplay = {
+    get eng() { return eng; }, get keyframes() { return keyframes; },
+    frameAt, seek, drawSlice, loadData, get current() { return cur; }
+  };
+})();
+</script>
+</body>
+</html>
