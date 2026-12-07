@@ -1,0 +1,10 @@
+import pw from '/home/wendy/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.js';
+const { chromium } = pw;
+import path from 'node:path';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const errs=[]; page.on('pageerror',e=>errs.push(e.message));
+await page.goto('file://' + path.resolve('work/page_wrapped.html'), { waitUntil:'load' });
+await page.waitForTimeout(1200);
+console.log('fragment errors', errs, await page.textContent('#runstate-text'));
+await browser.close();

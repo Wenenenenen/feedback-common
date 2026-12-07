@@ -1,0 +1,13 @@
+import pw from '/home/wendy/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.js';
+const { chromium } = pw;
+import path from 'node:path';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+await page.goto('file://' + path.resolve('dist/index.html'), { waitUntil:'load' });
+await page.waitForTimeout(900);
+await page.locator('.case-btn').nth(5).click();
+await page.waitForTimeout(900);
+await page.screenshot({path:'work/nonsquare.png', fullPage:true});
+const m = await page.evaluate(()=>({size:document.getElementById('case-size').textContent, gaps:document.getElementById('m-gaps').textContent, reg:document.getElementById('m-regions').textContent}));
+console.log(m);
+await browser.close();

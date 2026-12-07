@@ -1,0 +1,11 @@
+import pw from '/home/wendy/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.js';
+const { chromium } = pw;
+import path from 'node:path';
+const url = 'file://' + path.resolve('dist/index.html');
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+await page.goto(url,{waitUntil:'load'}); await page.waitForTimeout(1100);
+await page.click('[data-mode="plates"]');
+await page.waitForTimeout(300);
+await page.screenshot({path:'work/i-plates2.png'});
+await browser.close();

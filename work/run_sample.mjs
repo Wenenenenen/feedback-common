@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+import { decodeCase, runTrap, scanWorstGaps, exportAuditJSON, exportTrapJSON } from '../src/engine.js';
+const raw = JSON.parse(fs.readFileSync('/tmp/ink-cases/label_plates.json','utf8'));
+const model = decodeCase(raw);
+const t0=performance.now();
+const res = runTrap(model);
+const scan = scanWorstGaps(res);
+const t1=performance.now();
+console.log('params',res.params);
+console.log('regions',res.numRegions,'trapped px',res.trappedPixelCount,'tacClamped',res.tacClampedPixels,'gaps',scan.gapPixelCount);
+console.log('timings',res.timings,'scan',scan.scanMs,'wall',(t1-t0).toFixed(2));
+console.log('decisions',res.decisions.length);
+for(const d of res.decisions) console.log(d.kind,'a',d.a,'b',d.b,'exp',JSON.stringify(d.expansions),'nd',d.nd_a.toFixed(3),d.nd_b.toFixed(3),'diff',d.diff);
+console.log('worst gaps head', JSON.stringify(scan.worstGaps.slice(0,3)));
+fs.writeFileSync('work/sample_audit.json', JSON.stringify(exportAuditJSON(res,scan),null,0));
+fs.writeFileSync('work/sample_trap.json', JSON.stringify(exportTrapJSON(res,scan),null,0));
+console.log('audit bytes', fs.statSync('work/sample_audit.json').size);

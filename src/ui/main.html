@@ -1,0 +1,216 @@
+<title>陷印校样台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="./styles.css">
+<header class="masthead">
+  <div class="brand">
+    <span class="regmark" aria-hidden="true">
+      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.4">
+        <circle cx="20" cy="20" r="13.2" stroke-opacity=".5"/>
+        <circle cx="20" cy="20" r="5.2" stroke-opacity=".8"/>
+        <path d="M20 1.5v9M20 29.5v9M1.5 20h9M29.5 20h9"/>
+        <path d="M20 15.6v8.8M15.6 20h8.8" stroke-opacity=".35"/>
+      </svg>
+    </span>
+    <div>
+      <h1>陷印校样台</h1>
+      <p class="sub">Ink Trap &amp; Misregistration Proof · 8 色版 / 512 px</p>
+    </div>
+  </div>
+  <div class="head-status">
+    <span class="runstate" id="runstate" data-busy="0" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span><span id="runstate-text">初始化…</span>
+    </span>
+    <button class="btn" id="export-btn" type="button">导出审计 JSON</button>
+  </div>
+</header>
+
+<main class="bench">
+  <aside class="rail rail-left">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>校样案例</h2>
+        <span class="eyebrow" id="case-size">—</span>
+      </div>
+      <div class="panel-body">
+        <div class="case-list" id="case-list" role="group" aria-label="内置校样案例"></div>
+        <div class="dropzone" id="dropzone">
+          把 ink-trap JSON 拖到这里
+          <br>
+          <label class="btn small" style="margin-top:6px">
+            选择文件
+            <input type="file" class="file-input" id="file-input" accept=".json,application/json" hidden>
+          </label>
+        </div>
+        <div class="protocol-note" id="case-note">
+          <b>判决顺序</b>：纸白抑制 → 颜色差抑制 → 不透明专色单向 → 中性密度分档 / 中心线双扩。扩张只写入目标连通区，TAC 只缩新增量。
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>陷印参数</h2>
+        <span class="eyebrow" id="params-state">计算值</span>
+      </div>
+      <div class="panel-body" id="params-body"></div>
+      <div class="panel-body" style="padding-top:0">
+        <div class="recalc-row">
+          <button class="btn primary block" id="recalc-btn" type="button">重新计算</button>
+        </div>
+        <button class="btn small" id="reset-params-btn" type="button">恢复案例默认参数</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>手工偏移</h2>
+        <span class="eyebrow">逐版 ±3 px</span>
+      </div>
+      <div class="panel-body">
+        <div id="offset-rows" style="display:flex;flex-direction:column;gap:6px"></div>
+        <div class="offset-actions">
+          <button class="btn small" id="offset-reset" type="button">全部归零</button>
+          <button class="btn small" id="offset-apply-worst" type="button">套用最坏偏移</button>
+        </div>
+        <div class="offset-meta" id="offset-meta">
+          安全内区按各版偏移的最大绝对值内缩；「套用最坏偏移」把当前最坏漏白点各版偏移向量填入。
+        </div>
+      </div>
+    </section>
+  </aside>
+
+  <section class="stage">
+    <div class="stage-bar">
+      <div class="seg" id="mode-seg" role="group" aria-label="视图模式">
+        <button type="button" data-mode="composite" aria-pressed="true">合成</button>
+        <button type="button" data-mode="plates" aria-pressed="false">分版</button>
+        <button type="button" data-mode="delta" aria-pressed="false">陷印增量</button>
+        <button type="button" data-mode="gaps" aria-pressed="false">漏白热图</button>
+      </div>
+      <div class="plate-picker" id="plate-picker" hidden></div>
+      <span class="spacer"></span>
+      <div class="zoom-group" id="zoom-group" role="group" aria-label="缩放">
+        <button type="button" data-zoom="fit" aria-pressed="true">适应</button>
+        <button type="button" data-zoom="1" aria-pressed="false">1×</button>
+        <button type="button" data-zoom="4" aria-pressed="false">4×</button>
+        <button type="button" data-zoom="8" aria-pressed="false">8×</button>
+      </div>
+      <button class="btn small" id="render-btn" type="button">重绘</button>
+    </div>
+
+    <div class="viewer" id="viewer" aria-label="校样看版台">
+      <canvas id="stage-canvas"></canvas>
+      <div class="viewer-tag">
+        <span id="tag-mode">合成</span><i class="bar"></i><span id="tag-zoom">适应</span><i class="bar"></i><span id="tag-size">—</span>
+      </div>
+      <div class="loading-veil" id="loading-veil" hidden><span>计算中…</span></div>
+    </div>
+
+    <div class="stage-foot">
+      <div class="readout" id="readout">
+        <span>光标 <b id="ro-cursor">—</b></span>
+        <span>区域 <b id="ro-region">—</b></span>
+        <span>原墨 <b id="ro-orig">—</b></span>
+        <span>陷印增量 <b id="ro-trap">—</b></span>
+        <span>出墨 <b id="ro-out">—</b></span>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>陷印</span>
+        <span><i style="background:var(--crit)"></i>漏白</span>
+        <span><i style="background:var(--warn)"></i>TAC 缩减</span>
+      </div>
+    </div>
+    <div class="offset-meta" id="viewer-help">滚轮缩放 · 拖动平移 · 单击定位到放大镜；打开「漏白热图」后较深红点是最坏漏白。</div>
+  </section>
+
+  <aside class="rail rail-right">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>读数</h2>
+        <span class="eyebrow" id="metric-timing">—</span>
+      </div>
+      <div class="metrics" id="metrics">
+        <div class="metric"><div class="k">连通区</div><div class="v" id="m-regions">—</div></div>
+        <div class="metric"><div class="k">陷印像素</div><div class="v" id="m-trapped">—</div></div>
+        <div class="metric crit"><div class="k">漏白像素</div><div class="v" id="m-gaps">—</div></div>
+        <div class="metric warn"><div class="k">TAC 缩减</div><div class="v" id="m-clamp">—</div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>放大镜</h2>
+        <span class="eyebrow" id="loupe-ratio">—</span>
+      </div>
+      <div class="panel-body loupe-wrap">
+        <div class="loupe" style="position:relative">
+          <canvas id="loupe-canvas" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+        </div>
+        <div class="loupe-meta" id="loupe-meta"></div>
+        <div class="loupe-note" id="loupe-note">在看版台上单击像素可锁定放大镜中心；未锁定时跟随光标。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>最坏漏白</h2>
+        <span class="eyebrow" id="gap-scan-ms">—</span>
+      </div>
+      <div class="table-scroll">
+        <table class="gap-table" id="gap-table">
+          <thead>
+            <colgroup><col class="c-idx"><col class="c-pos"><col class="c-tot"><col><col class="c-act"></colgroup>
+            <tr><th>#</th><th>x,y</th><th>总墨</th><th>各版最坏偏移</th><th></th></tr>
+          </thead>
+          <tbody id="gap-tbody"></tbody>
+        </table>
+        <div class="gap-empty" id="gap-empty" hidden>
+          <strong>扫描范围内无漏白</strong>
+          安全内区每一像素的总墨量都不低于阈值。
+        </div>
+      </div>
+      <div class="table-summary" id="gap-summary">
+        <span id="gap-sum-text">—</span>
+        <span id="gap-inset">—</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>方向判决</h2>
+        <span class="eyebrow" id="dec-count">—</span>
+      </div>
+      <div class="panel-body" style="padding-bottom:8px">
+        <div class="dec-summary" id="dec-summary"></div>
+      </div>
+      <div class="dec-list" id="dec-list"></div>
+    </section>
+  </aside>
+</main>
+
+<div class="modal" id="export-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="modal-head">
+      <h2 id="export-title">审计 JSON</h2>
+      <div class="modal-tabs seg" id="export-tabs">
+        <button type="button" data-tab="audit" aria-pressed="true">陷印 &amp; 漏白</button>
+        <button type="button" data-tab="trap" aria-pressed="false">判决明细</button>
+      </div>
+      <button class="btn small" id="export-close" type="button">关闭</button>
+    </div>
+    <div class="modal-body">
+      <textarea id="export-text" readonly spellcheck="false"></textarea>
+    </div>
+    <div class="modal-foot">
+      <span id="export-note">—</span>
+      <button class="btn" id="copy-json" type="button">复制 JSON</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="./app.js"></script>
