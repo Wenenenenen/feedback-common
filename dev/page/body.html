@@ -1,0 +1,147 @@
+<div class="page">
+<header class="mast">
+  <div class="mast-row">
+    <div class="brand">
+      <span class="eyebrow">Scratch quorum · 逐帧拼补</span>
+      <h1>划痕补片台</h1>
+      <p class="lede">同一镜头里划痕只坏一帧。把这帧的缺口按块从前后几帧逐像素拼回来，只有另一帧在整块上同样说得通时才收下补片。</p>
+    </div>
+    <div class="sourcebar">
+      <span class="srcname" id="srcName" title="当前数据">未载入</span>
+      <label class="btn" for="fileInput">打开 JSON
+        <input type="file" id="fileInput" accept=".json,application/json">
+      </label>
+      <button class="btn" id="loadDemo" type="button">演示样本</button>
+      <button class="btn" id="loadOriginal" type="button">原样本</button>
+    </div>
+  </div>
+  <ul class="facts" id="facts"></ul>
+  <div class="alert" id="loadAlert" hidden></div>
+</header>
+
+<main class="grid">
+  <aside class="panel rail" aria-labelledby="railTitle">
+    <div class="panel-head">
+      <h2 id="railTitle">帧条</h2>
+      <span class="hint">点帧换本帧</span>
+    </div>
+    <div class="shots" id="rail"></div>
+    <p class="rail-note" id="railNote"></p>
+  </aside>
+
+  <section class="stage" aria-label="校片台">
+    <div class="stagebar">
+      <div class="seg" id="modeSeg" role="group" aria-label="显示">
+        <button type="button" data-mode="corrected" class="on">校后</button>
+        <button type="button" data-mode="original">原码</button>
+        <button type="button" data-mode="diff">差异</button>
+      </div>
+      <div class="zoombar" aria-label="缩放">
+        <button type="button" data-z="out" aria-label="缩小">−</button>
+        <span id="zoomLabel" class="mono">1×</span>
+        <button type="button" data-z="in" aria-label="放大">+</button>
+        <button type="button" data-z="fit" class="wide">适应</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkBlocks" checked>未补块</label>
+      <label class="chk"><input type="checkbox" id="chkRing" checked>外圈</label>
+    </div>
+    <div class="viewport" id="viewport">
+      <canvas id="view" width="240" height="160" aria-label="校片画布"></canvas>
+      <div class="vp-empty" id="vpEmpty"><strong>还没有帧</strong>打开 JSON，或点「演示样本」</div>
+    </div>
+    <div class="stage-foot">
+      <div class="legend" id="legend"></div>
+      <span class="hint" id="coordHint">点块看候选，点外圈也定位到所属块</span>
+    </div>
+    <div class="blocks" id="blockChips" aria-label="块列表"></div>
+  </section>
+
+  <aside class="side">
+    <div class="panel">
+      <div class="panel-head"><h2>容差</h2><span class="hint">0–255 · 含上限</span></div>
+      <div class="ctl">
+        <div class="ctl-top"><label for="ringRange">外圈均差上限</label><span id="ringOut" class="mono">4</span></div>
+        <div class="ctl-row">
+          <input type="range" id="ringRange" min="0" max="60" step="1" value="4">
+          <input type="number" id="ringNum" min="0" max="255" step="1" value="4" aria-label="外圈均差上限数值">
+        </div>
+        <p class="ctl-note">块外一圈四邻好点，候选映射到这里的平均绝对差不得超过它。</p>
+      </div>
+      <div class="ctl">
+        <div class="ctl-top"><label for="blockRange">块内互证容差</label><span id="blockOut" class="mono">2</span></div>
+        <div class="ctl-row">
+          <input type="range" id="blockRange" min="0" max="60" step="1" value="2">
+          <input type="number" id="blockNum" min="0" max="255" step="1" value="2" aria-label="块内互证容差数值">
+        </div>
+        <p class="ctl-note">两帧在整块每一点上的差都不超过它，才算互相支持。</p>
+      </div>
+      <p class="runline" id="runLine">等待计算</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>块检视</h2><span class="hint mono" id="focusNo">—</span></div>
+      <div id="blockBody"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>候选</h2><span class="hint mono" id="candCount"></span></div>
+      <div class="candwrap"><table class="cand" id="candTable"></table></div>
+      <p class="hint" id="candHint" style="margin:6px 0 0">点一行，在块检视里预览这一帧的来源像素。</p>
+      <p class="candnote" id="candNote"></p>
+    </div>
+  </aside>
+</main>
+
+<footer class="foot">
+  <div class="panel">
+    <div class="panel-head"><h2>导出</h2><span class="hint">8 位 P5 PGM · 当前帧校后灰度</span></div>
+    <div class="export-body">
+      <div class="exp-left">
+        <label for="expName">文件名</label>
+        <input type="text" id="expName" value="frame-000-patched.pgm" spellcheck="false">
+        <div class="actions">
+          <button class="btn solid" id="btnCopyB64" type="button">复制 Base64</button>
+          <button class="btn" id="btnShowB64" type="button">显示 Base64</button>
+        </div>
+        <p class="expMsg" id="expMsg" role="status"></p>
+        <div class="expcmd" id="expCmdWrap" hidden>
+          <label for="expCmd" class="hint">在本机终端粘贴运行，存成 PGM：</label>
+          <div class="cmdrow">
+            <code id="expCmd"></code>
+            <button class="btn tiny" id="btnCopyCmd" type="button">复制</button>
+          </div>
+        </div>
+        <div id="expPayloadWrap" hidden>
+          <textarea id="expPayload" rows="5" readonly aria-label="PGM 的 Base64 数据"></textarea>
+        </div>
+      </div>
+      <div class="exp-right">
+        <canvas id="expPreview" width="120" height="80" aria-label="导出预览"></canvas>
+        <div class="pgmhead mono" id="expHead"></div>
+        <div class="hint mono" id="expBytes"></div>
+        <p class="hint note">沙箱不允许页面直接下载文件。复制 Base64，在本机终端还原成二进制 PGM。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>规则</h2><span class="hint">页面完全按这里计算</span></div>
+    <div class="rules-body">
+      <ol>
+        <li><b>读入</b>：frames 按时间排序，下标即帧号；连续同 shot 组成镜头。像素坐标从左上 (0,0) 起，gray 按行存 0–255，bad 是原图坏点。累计像素 = 宽 × 高 × 帧数，上限 1,000,000。</li>
+        <li><b>分块</b>：本帧坏点按四邻（上下左右）连通分成块，每块整块一起处理。</li>
+        <li><b>候选</b>：只取本帧所在镜头、帧号差 1–4 的其他帧。原图坐标加各自的 offset 得配准坐标，对齐后才比较。</li>
+        <li><b>覆盖</b>：候选必须覆盖整块和块外一圈四邻好点，取到的地方都得是候选自己的原始好点，坏点或出界都不算。</li>
+        <li><b>外圈</b>：外圈是图内与块四邻接触、去重后的本帧原始好点。候选在外圈的平均绝对差不超过上限；外圈为空时总和与均差按 0。</li>
+        <li><b>互证</b>：两个合格候选，在整块每一点差值都不超过互证容差，才互相支持。</li>
+        <li><b>选取</b>：只从有另一帧支持的候选里选，依次比支持数多、外圈绝对差总和小、帧距近、帧号小；整块取同一帧，不逐点混拼。</li>
+        <li><b>没来源</b>：整块保留本帧原码，画布上标红斜线。导出当前帧的校后灰度。</li>
+      </ol>
+      <div class="aside">
+        <p><b>半张字幕</b>：新拼进来的候选若带着字幕，外圈在邻行会明显偏离本帧，这一整块候选就进不了互证。这正是外圈检查要挡住的东西。</p>
+        <p class="note">两项容差都是 0–255 的整数，含上限；改一个数字，整张纸立即重算。</p>
+      </div>
+    </div>
+  </div>
+</footer>
+</div>

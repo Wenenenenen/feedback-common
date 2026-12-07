@@ -1,0 +1,14 @@
+import path from 'node:path';
+const pw = await import('/home/wendy/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.mjs');
+const { chromium } = pw.default || pw;
+const root = path.resolve(new URL(import.meta.url).pathname, '../..');
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+const errs = [];
+page.on('pageerror', (e) => errs.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto('file://' + path.join(root, 'dev/page/index-check.html'), { waitUntil: 'load' });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: '/tmp/final.png' });
+console.log('errs', JSON.stringify(errs));
+await browser.close();
