@@ -76,9 +76,11 @@ samples/opacity-microtriangles.json  基础样例
 samples/wrap-boundary.json           负坐标、跨周期绕回、边压格线样例
 tests/differential.mjs   样例蛮力核对 + 与 Python 参考的 300 份随机差分
 tests/e2e.mjs            无头 Chrome 端到端（页面结果 == Python 导出，含交互与错误路径）
+tests/e2e-wrap.mjs       无头 Chrome 端到端（绕回样例：负坐标格与绕回格列表）
 tests/cdp-relay.mjs      WSL 侧 CDP 中继（仅 E2E 用）
 tests/cdp-bridge.ps1     Windows 侧桥接（仅 E2E 用，主动连出）
 tests/run_e2e.sh         E2E 编排（WSL NAT/Hyper-V 防火墙环境）
+tests/shots.mjs/.sh      截图留档（默认/深色/浅色/窄屏）
 scripts/start.sh         启动服务
 scripts/selfcheck.sh     一键自检（Python 导出 + Node 蛮力/随机差分）
 scripts/export.sh        用 Python 参考实现导出分类树 JSON
