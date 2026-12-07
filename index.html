@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合奏分段调律台 · 跨槽长音相位连续</title>
+<meta name="description" content="导入 ensemble-tuning.json，在跨槽延续音实际偏移必须一致的约束下，手写动态规划逐级最小化加权平方误差、整体偏移跳变与序列字典序；支持锁定、无解定位、等律/调律/朴素对比试听与逐槽调律表导出。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161b24'/%3E%3Cpath d='M13 23V9l11-2v14' stroke='%235aa9ff' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='10.5' cy='23' r='3.2' fill='%235aa9ff'/%3E%3Ccircle cx='21.5' cy='21' r='3.2' fill='%235aa9ff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div>
+      <h1>合奏分段调律台 <span class="wave">♪</span> <span style="font-size:13px;color:var(--dim);font-weight:400">Ensemble Segmented Tuning</span></h1>
+      <p class="sub">前一和弦的长音还没松：逐和弦调到「最纯」会让同一根延续音突然变调。本台按音编号把跨槽长音绑成同一实际偏移，在每槽列出的整数整体偏移中，用手写 DP 逐级选最优，并提供等律 / 调律 / 逐槽独立三种试听与逐槽表导出。</p>
+    </div>
+    <div class="badges" id="badges">
+      <span class="badge" id="badgeSlots">槽数 <b>–</b></span>
+      <span class="badge" id="badgeDuration">总长 <b>–</b></span>
+      <span class="badge" id="badgeIds">音编号 <b>–</b></span>
+      <span class="badge" id="badgeStatus">状态 <b>未载入</b></span>
+    </div>
+  </header>
+
+  <!-- 1. 数据导入 -->
+  <section class="panel" id="panel-data">
+    <h2><span class="num">1</span>导入合奏数据</h2>
+    <p class="desc">格式见 <code class="mono">samples/ensemble-tuning.json</code>：最多 2400 个依序连续槽、总时长 ≤ 120 秒；每槽 <code class="mono">ms</code> 为正整数时长、<code class="mono">candidates</code> 为可选整数整体偏移；音符为 <code class="mono">[音编号, MIDI键号, 相对音分, 权重]</code>。支持 <code class="mono">lock</code>（<code class="mono">{"槽号":偏移}</code>、对齐数组或槽级 <code class="mono">lock</code>）。</p>
+    <div class="row" style="margin-bottom:12px">
+      <button class="primary" id="btnLoadSample">载入仓库样例 samples/ensemble-tuning.json</button>
+      <button id="btnPickFile">选择 JSON 文件…</button>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      <span class="hint">也可把 JSON 拖进下方区域；内置演示：</span>
+      <span class="row" id="demoButtons" style="gap:6px"></span>
+    </div>
+    <div class="dropzone" id="dropzone">
+      拖拽 JSON 到此处，或点击「选择 JSON 文件」<br>
+      <span class="hint">页面打开时会自动尝试载入仓库样例；若以 file:// 直接打开且取不到文件，则使用与样例一致的内置副本。</span>
+    </div>
+    <ul class="errlist" id="errList" hidden></ul>
+    <ul class="errlist warnlist" id="warnList" hidden></ul>
+  </section>
+
+  <!-- 2. 求解结果 -->
+  <section class="panel" id="panel-result">
+    <h2><span class="num">2</span>求解结果与锁定</h2>
+    <p class="desc">优化次序（逐级字典序）：① 包内加权平方误差 <code class="mono">J1=Σ 权重·(cᵢ+r)²</code>；② 相邻槽整体偏移绝对差之和 <code class="mono">J2=Σ|cᵢ−cᵢ₋₁|</code>；③ 完整偏移序列字典序。点击下表候选值即可把该槽锁定到该整数偏移并立即重解。</p>
+    <div id="resultBanner"></div>
+    <div class="cards" id="summaryCards"></div>
+    <div class="compare-note" id="compareNote" hidden></div>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost danger-ghost small" id="btnClearLocks">清除全部锁定</button>
+      <span class="hint" id="lockInfo"></span>
+      <span style="flex:1"></span>
+      <button id="btnExportCsv" disabled>导出逐槽调律表 CSV（逐槽·逐音）</button>
+      <button id="btnExportSlotCsv" disabled>导出槽级摘要 CSV</button>
+      <button class="primary" id="btnExportJson" disabled>导出求解结果 JSON</button>
+    </div>
+  </section>
+
+  <!-- 3. 时间线图 -->
+  <section class="panel" id="panel-chart">
+    <h2><span class="num">3</span>偏移时间线</h2>
+    <p class="desc">上：各槽候选范围（细竖线）、求解整体偏移阶梯（实线圆点，琥珀色为锁定）、逐槽独立方案（紫色虚线）、跨槽延续音的实际偏移轨迹（彩色水平段——调律解中必为水平线）。下：每槽 J1 加权平方误差柱。悬停查看详情，点击图形跳到对应槽。</p>
+    <div class="chart-tools">
+      <label class="chk"><input type="checkbox" id="chkContinuation" checked> 延续音实际偏移轨迹</label>
+      <label class="chk"><input type="checkbox" id="chkNaive" checked> 叠加逐槽独立方案</label>
+      <label class="chk"><input type="checkbox" id="chkCost" checked> 槽内误差柱</label>
+      <span style="flex:1"></span>
+      <span class="legend" id="chartLegend"></span>
+    </div>
+    <div class="chart-box" id="chartBox">
+      <svg id="chart" role="img" aria-label="偏移时间线图"></svg>
+      <div id="tooltip"></div>
+    </div>
+  </section>
+
+  <!-- 4. 试听 -->
+  <section class="panel" id="panel-audio">
+    <h2><span class="num">4</span>试听对比（48 kHz 等幅正弦）</h2>
+    <p class="desc">频率 <code class="mono">440×2^((键号−69+实际偏移/100)/12)</code>，每个音起点相位 0。调律模式下同一音编号的跨槽长音共用一条振荡器、频率恒定，相位连续；「逐槽独立」模式按朴素解逐槽重新起振，可听到长音在和弦边界的突然变调。</p>
+    <div class="audio-grid">
+      <div class="seg" id="modeSeg" role="tablist">
+        <button data-mode="et" type="button">等律 ET</button>
+        <button data-mode="tuned" type="button" class="active">调律 · 连续</button>
+        <button data-mode="naive" type="button">逐槽独立 · 跳变示范</button>
+      </div>
+      <div class="transport">
+        <button class="play-btn" id="btnPlay" title="播放" aria-label="播放">▶</button>
+        <button class="stop-btn" id="btnStop" title="停止" aria-label="停止" disabled>■</button>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress" id="progress" title="点击跳转">
+          <div class="fill" id="progressFill"></div>
+          <div class="knob" id="progressKnob"></div>
+        </div>
+        <span class="time-read" id="timeRead">0.00 / 0.00 s</span>
+      </div>
+      <div class="now-slot" id="nowSlot">未播放</div>
+      <label class="field" style="flex-direction:row;align-items:center;gap:8px">
+        音量 <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8">
+      </label>
+      <button id="btnWav" disabled>导出当前模式 WAV（48kHz / 16bit）</button>
+      <span class="hint" id="audioRate"></span>
+    </div>
+  </section>
+
+  <!-- 5. 表格 -->
+  <section class="panel" id="panel-table">
+    <h2><span class="num">5</span>逐槽调律表</h2>
+    <p class="desc">候选值按钮即锁定操作；音符胶囊中带彩色 <code class="mono">↔</code> 者为跨槽延续音（颜色按音编号），其实际偏移在所有出现槽中完全相同。</p>
+    <div class="table-tools">
+      <label class="field">筛选
+        <select id="tableFilter">
+          <option value="all">全部槽</option>
+          <option value="locked">仅已锁定槽</option>
+          <option value="continued">仅含延续音的槽</option>
+          <option value="bad">仅高误差槽（J1 ≥ 中位）</option>
+        </select>
+      </label>
+      <label class="field">跳转到槽
+        <input type="number" id="jumpSlot" min="1" step="1" placeholder="槽号">
+      </label>
+      <button class="small" id="btnJump">跳转</button>
+      <span style="flex:1"></span>
+      <span class="hint" id="tableCount"></span>
+    </div>
+    <div class="table-scroll">
+      <table class="tune" id="tuneTable">
+        <thead>
+          <tr>
+            <th>槽 / 时间</th>
+            <th>时长</th>
+            <th>候选整体偏移（点击锁定）</th>
+            <th>选定 cᵢ</th>
+            <th>各音：编号 键号 相对→实际（权重）</th>
+            <th style="text-align:right">槽 J1</th>
+            <th style="text-align:right">跳变</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="pager" id="pager"></div>
+  </section>
+
+  <!-- 6. 算法 -->
+  <section class="panel">
+    <details class="algo" open>
+      <summary>求解算法说明（纯手写 DP，无任何优化库）</summary>
+      <div class="algo-body">
+        <div>把每个槽的候选偏移视为状态。相邻槽之间，若存在共同音编号，则延续等式 <code>cᵢ + rₓ,ᵢ = cᵢ₊₁ + rₓ,ᵢ₊₁</code> 把转移限定为唯一增量 <code>cᵢ₊₁−cᵢ = rₓ,ᵢ−rₓ,ᵢ₊₁</code>；同一边界上多条延续关系的增量不一致即约束矛盾。</div>
+        <div class="formula">
+可达性扫描：R₀ = 候选₀ ∩ 锁定；Rᵢ = { b ∈ 候选ᵢ∩锁定 : ∃ a∈Rᵢ₋₁ 满足全部延续等式 }<br>
+首个 |Rᵢ| = 0 的槽即「首个不可达和弦」，并给出矛盾/候选不足/锁定无效等原因。<br><br>
+前向 DP：F[i][b] = 到状态 (i,b) 的最优前缀标签 (J1, J2)，按字典序比较；<br>
+&nbsp;&nbsp;F[i][b] = cost1(i,b) + min_{a→b} ( F[i−1][a].J1 , F[i−1][a].J2 + |b−a| )<br>
+后向 DP：S[i][b] = 从 (i,b) 到末尾的最优后缀标签；<br>
+字典序第三级：在 (J1*,J2*) 最优路径集合上从前向后贪心，每步取仍能拼成全局最优的最小候选值。
+        </div>
+        <div>规模：状态数 ≤ 槽数 × 候选数（约定候选为 −24..24 共至多 49 个整数），转移在有延续约束时为 O(1)、无延续时为候选数乘积；2400 槽满规模在本机约 0.3–0.5 秒。<span id="solverStats" class="mono"></span></div>
+        <div>校验：<code>node test/check.mjs</code> 含 300 组随机小实例与独立暴力枚举 oracle 的三级目标对拍、首个不可达一致性、锁定传播、内置演示夹具、2400 槽性能与 48kHz WAV 频率/相位抽查（千余项断言）；<code>node test/browser-smoke.mjs</code> 用无头 Chromium 验证真实页面交互、试听、下载与移动端布局。</div>
+      </div>
+    </details>
+  </section>
+
+  <footer>
+    合奏分段调律台 · 纯原生 HTML/CSS/JS，求解器见 <code>tuning-core.js</code>，试听引擎见 <code>audio.js</code><br>
+    本地运行：<code>python3 -m http.server 8123</code> 后打开 <code>http://localhost:8123/</code> ｜ 测试：<code>npm test</code>
+  </footer>
+</div>
+
+<div id="toast"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
