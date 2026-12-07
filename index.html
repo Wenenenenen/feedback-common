@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>场馆图文回放台 · Venue Page Reel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5b544'/%3E%3Ctext x='16' y='23' font-size='19' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%23241703'%3E%E6%96%87%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">文</div>
+        <div>
+          <h1>场馆图文回放台</h1>
+          <p class="subtitle">venue-pages.json · 8 频道 × 24 行 × 40 列 · 自纠错 / 时间拖看 / 丢包核查</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <input type="file" id="fileInput" accept=".json,application/json,text/json" hidden>
+        <button type="button" class="btn" id="loadBtn" data-testid="load-button">
+          <span aria-hidden="true">📂</span> 导入 venue-pages.json
+        </button>
+        <button type="button" class="btn btn-primary" id="downloadBtn" data-testid="download-button">
+          <span aria-hidden="true">⬇</span> 下载当前页字符
+        </button>
+      </div>
+    </header>
+
+    <div class="banner warn" id="banner" role="status" hidden>
+      <span id="bannerText"></span>
+      <button type="button" class="banner-close" id="bannerClose" aria-label="关闭提示">×</button>
+    </div>
+
+    <!-- 回放控制区 -->
+    <section class="panel console" aria-label="回放控制">
+      <div class="control-line">
+        <span class="ctl-label">频道</span>
+        <div class="channel-tabs" id="channelTabs" role="tablist" aria-label="选择频道（m 0–7）" data-testid="channel-tabs"></div>
+      </div>
+
+      <div class="control-line">
+        <span class="ctl-label">页号</span>
+        <select class="select page-select" id="pageSelect" data-testid="page-select" aria-label="选择页号">
+          <option value="auto">跟随当前页（按时间演算）</option>
+        </select>
+        <input class="input num page-input" id="pageInput" type="text" inputmode="numeric"
+               placeholder="页号 0–255" data-testid="page-input" aria-label="直接输入页号（十进制 0–255，或 0x41）">
+        <button type="button" class="btn btn-small" id="pageGoBtn" data-testid="page-go">跳转页</button>
+        <button type="button" class="btn btn-small btn-ghost" id="pageFollowBtn">恢复跟随</button>
+        <span class="page-meta" id="pageMeta"></span>
+      </div>
+
+      <div class="control-line">
+        <div class="transport" role="group" aria-label="时间播放控制">
+          <button type="button" class="btn btn-icon" id="firstBtn" title="回到最早时刻" aria-label="回到最早时刻">⏮</button>
+          <button type="button" class="btn btn-icon" id="prevBtn" title="上一时刻" aria-label="上一时刻">◀</button>
+          <button type="button" class="btn btn-icon is-play" id="playBtn" data-testid="play-button" title="播放/暂停（空格）" aria-label="播放">▶</button>
+          <button type="button" class="btn btn-icon" id="nextBtn" title="下一时刻" aria-label="下一时刻">▶</button>
+          <button type="button" class="btn btn-icon" id="lastBtn" title="到最晚时刻" aria-label="到最晚时刻">⏭</button>
+        </div>
+        <input type="range" class="time-range" id="timeSlider" min="0" max="0" step="1" value="0"
+               data-testid="time-slider" aria-label="按毫秒拖看时间">
+        <input class="input num time-input" id="timeInput" type="number" value="0" min="0"
+               data-testid="time-input" aria-label="精确时间（毫秒）">
+        <span class="ms-unit">ms</span>
+        <label class="speed-label">速度
+          <select class="select select-small" id="speedSelect" aria-label="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+            <option value="16">16×</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="control-line chips" id="statusChips" aria-live="polite">
+        <span class="chip" id="chipLoaded">正在载入 <b>samples/venue-pages.json</b>…</span>
+        <span class="chip cyan" id="chipTime" hidden>时刻 <b id="chipTimeVal">0</b> ms</span>
+        <span class="chip" id="chipPos" hidden>演算 <b id="chipPosVal">0/0</b> 条</span>
+        <span class="chip accent" id="chipCorr" hidden>单比特纠错 <b id="chipCorrVal">0</b> 处</span>
+        <span class="chip warn" id="chipDrop" hidden>丢包 <b id="chipDropVal">0</b> 个</span>
+      </div>
+    </section>
+
+    <!-- 主区域：页面监视器 + 侧栏 -->
+    <main class="main-grid">
+      <section class="panel screen-card" aria-label="图文页面">
+        <div class="screen-head">
+          <h2 class="screen-title" id="screenTitle">页面 —<span class="tag" id="screenTag">未加载</span></h2>
+          <div class="screen-hint">点击任意字符格，查看该格最后写入的包号；空格为真实字符（32）</div>
+        </div>
+        <div class="grid-scroll" id="gridScroll">
+          <div class="screen">
+            <div class="grid" id="grid" role="grid" aria-label="24 行 40 列场馆图文页"></div>
+          </div>
+        </div>
+        <div class="inspector" id="inspector" aria-live="polite" data-testid="cell-inspector">
+          <div class="ins-icon" id="insIcon" aria-hidden="true">?</div>
+          <div class="ins-text" id="insText">点击左侧任意格子，查询它<b>最后写入的包号</b>；坏字节未通过奇校验时不会覆盖旧字。</div>
+          <div class="ins-actions">
+            <button type="button" class="btn btn-small" id="locatePktBtn" hidden>定位该包时刻</button>
+            <button type="button" class="btn btn-small btn-ghost" id="copyBtn">复制本页文本</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel side-card" aria-label="核查面板">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-pane="drops" role="tab" aria-selected="true" id="tabDrops">
+            丢包原因<span class="tab-badge" id="dropBadge">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-pane="corr" role="tab" aria-selected="false" id="tabCorr">
+            纠错记录<span class="tab-badge" id="corrBadge">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-pane="stats" role="tab" aria-selected="false" id="tabStats">统计 / 说明</button>
+        </div>
+
+        <div class="tab-pane scroll-pane" id="pane-drops" role="tabpanel">
+          <div class="filter-row">
+            <select class="select select-small" id="dropFilter" aria-label="按丢包原因筛选">
+              <option value="">全部原因</option>
+            </select>
+            <input class="input num" id="dropPktFilter" type="number" placeholder="包号" aria-label="按包号筛选">
+          </div>
+          <div class="drop-list" id="dropList" data-testid="drop-list"></div>
+          <div class="list-foot" id="dropFoot"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-corr" role="tabpanel" hidden>
+          <div class="corr-list" id="corrList"></div>
+          <div class="list-foot" id="corrFoot"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-stats" role="tabpanel" hidden>
+          <div class="stats-grid" id="statsGrid"></div>
+          <div class="stats-section-title">丢包原因分布</div>
+          <table class="reason-table" id="reasonTable"></table>
+          <div class="stats-section-title">演算规则</div>
+          <ul class="help-list">
+            <li><b>频道独立：</b>m=0–7 各自记录当前页，按页保存 24×40 字符；切换频道/页号后旧页内容原样保留。</li>
+            <li><b>地址纠错：</b>page/row 两个码字先高半字节，按 codebook 下标还原；单比特错按表唯一纠正，无法纠正则整包丢弃。</li>
+            <li><b>行数据门控：</b>hex 每字节做奇校验，仅通过校验的字节覆盖对应格；通过后取低 7 位，32–126 显示字符，其余写空格；失败字节保留旧内容。</li>
+            <li><b>清页：</b>erase 标记只清空本频道 page 字段指定的目标页，且清空后各格最后写入包号为空。</li>
+            <li><b>时间一致：</b>按 (ms, 原文件顺序) 演算，查询含等时刻记录，包号从 0 起；任意拖看与顺播走同一状态机，结果严格一致。</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>纯本地演算 · 自研纠错/回放引擎（<code>js/engine.js</code>）· 未使用任何现成图文解码器 · 数据不出浏览器</span>
+      <span id="sourceName"></span>
+    </footer>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay" aria-hidden="true">松开以导入 venue-pages.json</div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
