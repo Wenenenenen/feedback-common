@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%232f49d1'/%3E%3Cpath d='M6 26 C10 26 10 14 14 14 C18 14 18 26 22 26 C26 26 26 10 30 10 C33 10 33 20 34 20' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>三分频交付台 · Crossover Delivery Desk</title>
+<script>
+  // 尽早确定主题，避免闪烁
+  (function () {
+    try {
+      var saved = localStorage.getItem('crossover-theme');
+      var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    } catch (e) { /* 隐私模式下用默认浅色 */ }
+  })();
+</script>
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="1" y="1" width="38" height="38" rx="10" class="bm-bg"></rect>
+      <path d="M6 26 C10 26 10 14 14 14 C18 14 18 26 22 26 C26 26 26 10 30 10 C33 10 33 20 34 20"
+            fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+    </svg>
+    <div class="brand-text">
+      <h1>三分频交付台</h1>
+      <p class="subtitle">48 kHz 单声道 PCM16 · 逐条自研卷积（无现成分频器）· 低 / 中 / 高码值核查与 PCM32 导出</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="statusText" class="status" data-state="idle" role="status" aria-live="polite">正在初始化…</span>
+    <button id="themeToggle" class="btn btn-ghost btn-icon" type="button" title="切换浅色 / 深色">🌙</button>
+    <button id="btnHelp" class="btn btn-ghost" type="button">使用说明</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="card" id="caseCard" aria-labelledby="caseTitle">
+    <div class="card-head">
+      <h2 id="caseTitle">案例包</h2>
+      <span class="hint">输入为 ZIP（含 <code>desk.wav</code> 与 <code>filters.json</code>），也可分别选择 WAV 与系数</span>
+    </div>
+    <div class="case-actions">
+      <button id="btnSample" class="btn btn-primary" type="button">载入示例包</button>
+      <button id="btnZip" class="btn" type="button">导入案例 ZIP…</button>
+      <button id="btnWav" class="btn btn-ghost" type="button">选择 WAV</button>
+      <button id="btnJson" class="btn btn-ghost" type="button">选择 filters.json</button>
+      <input id="zipInput" type="file" accept=".zip,application/zip" hidden>
+      <input id="wavInput" type="file" accept=".wav,audio/wav" hidden>
+      <input id="jsonInput" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="caseInfo" class="case-info empty">尚未载入案例。页面打开时会自动尝试载入内置 <code>samples/crossover-cases.zip</code>；也可手动导入解压后的案例包。</div>
+    <div id="caseErrors" class="error-box" hidden></div>
+    <div class="controls-row">
+      <fieldset class="seg" id="boundarySeg">
+        <legend>边界处理（切换即按同一约定重算并缓存）</legend>
+        <label class="seg-option"><input type="radio" name="boundary" value="zero" checked>
+          <span>零填充<small>域外坐标读 0</small></span></label>
+        <label class="seg-option"><input type="radio" name="boundary" value="loop">
+          <span>整轨循环<small>按原轨长度 N 取非负模</small></span></label>
+      </fieldset>
+      <div class="progress-wrap" id="progressWrap" hidden>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progressBarTrack">
+          <div id="progressBar" class="progress-bar" style="width:0%"></div>
+        </div>
+        <span id="progressText" class="progress-text">0%</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <div class="col-main">
+      <section class="card" id="alignCard" aria-labelledby="alignTitle">
+        <div class="card-head">
+          <h2 id="alignTitle">对齐与滤波器</h2>
+          <span id="alignBadge" class="badge">未计算</span>
+        </div>
+        <div id="alignInfo" class="align-grid">
+          <p class="hint">载入案例后显示两条滤波器的半长、群延迟与对齐偏移 D。</p>
+        </div>
+        <details class="convention" id="conventionDetails">
+          <summary>卷积索引与三路合成约定（题面《约定.txt》）</summary>
+          <pre id="conventionText" class="convention-pre">（案例包内的约定文本会显示在这里）</pre>
+        </details>
+      </section>
+
+      <section class="card" id="waveCard" aria-labelledby="waveTitle">
+        <div class="card-head">
+          <h2 id="waveTitle">试听区间 · 半开 <code>[起, 止)</code>（零基帧号）</h2>
+          <div class="preset-row">
+            <button class="btn btn-mini" type="button" data-preset="full">全轨</button>
+            <button class="btn btn-mini" type="button" data-preset="head">开头 256 帧</button>
+            <button class="btn btn-mini" type="button" data-preset="tail">末尾 256 帧</button>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="waveCanvas" tabindex="0" aria-label="合计波形与选区，可拖拽选择区间，单击查看帧"></canvas>
+        </div>
+        <div class="sel-row">
+          <label class="field"><span>起帧 a</span>
+            <input id="selA" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+          <label class="field"><span>止帧 b（不含）</span>
+            <input id="selB" type="number" min="1" step="1" value="0" inputmode="numeric"></label>
+          <span id="selTime" class="sel-meta">—</span>
+          <span id="selCount" class="sel-meta badge">0 帧</span>
+        </div>
+        <div class="play-row">
+          <button id="btnPlay" class="btn btn-primary" type="button" disabled>▶ 试听选区</button>
+          <button id="btnStop" class="btn" type="button" disabled>■ 停止</button>
+          <label class="chk"><input id="loopChk" type="checkbox" checked> 循环选区</label>
+          <label class="field field-inline"><span>试听声道</span>
+            <select id="playChannel">
+              <option value="sum" selected>合计 L+M+H（=对齐干声）</option>
+              <option value="low">低 L（低边低通）</option>
+              <option value="mid">中 M（干声−两路已取整）</option>
+              <option value="high">高 H（对齐干声−高边低通）</option>
+            </select>
+          </label>
+          <span id="playState" class="play-state"></span>
+        </div>
+        <p class="hint">在波形上按住拖拽可框选区间；单击某帧会把它送入右侧“单帧追溯”。试听码值按原 PCM16 尺度 <code>码值 / 32768</code> 送 WebAudio。</p>
+      </section>
+
+      <section class="card" id="tableCard" aria-labelledby="tableTitle">
+        <div class="card-head">
+          <h2 id="tableTitle">三路码值与合计</h2>
+          <div class="table-tools">
+            <label class="field field-inline"><span>跳帧</span>
+              <input id="frameJump" type="number" min="0" step="1" placeholder="帧号" inputmode="numeric"></label>
+            <button id="btnJump" class="btn btn-mini" type="button">定位</button>
+            <button id="btnNextTie" class="btn btn-mini" type="button">下一舍入半整数</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="codeTable">
+            <thead>
+              <tr>
+                <th scope="col">帧 n</th>
+                <th scope="col">时间 (s)</th>
+                <th scope="col" class="col-low">低 L</th>
+                <th scope="col" class="col-mid">中 M</th>
+                <th scope="col" class="col-high">高 H</th>
+                <th scope="col" class="col-sum">合计 Σ</th>
+                <th scope="col">Σ − 对齐干声</th>
+              </tr>
+            </thead>
+            <tbody id="codeTbody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="pagePrev" class="btn btn-mini" type="button">← 上一页</button>
+          <span id="pageInfo" class="page-info">—</span>
+          <button id="pageNext" class="btn btn-mini" type="button">下一页 →</button>
+          <span id="pageHint" class="hint"></span>
+        </div>
+      </section>
+    </div>
+
+    <aside class="col-side">
+      <section class="card" id="inspectCard" aria-labelledby="inspectTitle">
+        <div class="card-head">
+          <h2 id="inspectTitle">单帧追溯</h2>
+          <span id="inspectN" class="badge">—</span>
+        </div>
+        <div id="inspectBody" class="inspect-body">
+          <p class="hint">载入案例后，这里显示该帧两路卷积的整数分子、未舍入值、余数、半整数判定与远离零的取整结果，以及中频残差。</p>
+        </div>
+        <div class="inspect-nav">
+          <button id="inspectPrev" class="btn btn-mini" type="button">← 上一帧</button>
+          <input id="inspectFrame" type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="追溯帧号">
+          <button id="inspectNext" class="btn btn-mini" type="button">下一帧 →</button>
+        </div>
+      </section>
+
+      <section class="card" id="checkCard" aria-labelledby="checkTitle">
+        <div class="card-head"><h2 id="checkTitle">一致性核查</h2></div>
+        <ul id="checkList" class="check-list">
+          <li class="check-pending">等待计算结果…</li>
+        </ul>
+        <div id="rangeCheck" class="range-check"></div>
+        <button id="btnReverify" class="btn btn-ghost btn-block" type="button">独立重算当前选区并逐码比对</button>
+        <div id="reverifyResult" class="reverify-result" aria-live="polite"></div>
+      </section>
+
+      <section class="card" id="exportCard" aria-labelledby="exportTitle">
+        <div class="card-head"><h2 id="exportTitle">导出三条 PCM32 WAV</h2></div>
+        <fieldset class="seg seg-stack" id="exportScope">
+          <legend>导出范围</legend>
+          <label class="seg-option"><input type="radio" name="scope" value="full" checked>
+            <span>整轨<small>与输入等帧 N</small></span></label>
+          <label class="seg-option"><input type="radio" name="scope" value="sel">
+            <span>当前选区<small>恰好 [a, b) 帧</small></span></label>
+        </fieldset>
+        <div class="export-buttons">
+          <button id="btnExportLow" class="btn btn-ch btn-ch-low" type="button">导出 低 L（PCM32）</button>
+          <button id="btnExportMid" class="btn btn-ch btn-ch-mid" type="button">导出 中 M（PCM32）</button>
+          <button id="btnExportHigh" class="btn btn-ch btn-ch-high" type="button">导出 高 H（PCM32）</button>
+          <button id="btnExportAll" class="btn btn-primary btn-block" type="button">一键导出三条</button>
+        </div>
+        <p class="hint">三条均为单声道 48 kHz、32-bit 整数 PCM WAV，码值直接使用原录音的整数码单位（不缩放、不限幅）。选区导出的每一码与整轨同位置结果逐码相同。</p>
+        <div id="exportLog" class="export-log" aria-live="polite"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="footer">
+    <span>核心 <code>src/core.js</code> 为手写整数卷积与精确舍入；浏览器内计算跑在 Worker（<code>src/worker-source.js</code>），未使用 WebAudio 分频或任何第三方分频器。</span>
+    <span>验证：<code>npm test</code>（Python oracle 对拍 + Playwright 端到端）</span>
+  </footer>
+</main>
+
+<dialog id="helpDialog" class="help-dialog">
+  <form method="dialog" class="help-head">
+    <h2>使用说明与交付约定</h2>
+    <button class="btn btn-mini" value="close" aria-label="关闭">✕</button>
+  </form>
+  <div class="help-body">
+    <h3>处理链</h3>
+    <ol>
+      <li>读入 48 kHz 单声道 PCM16（≤ 1,200,000 帧）与 <code>filters.json</code> 中两条对称奇长整数低通（≤ 257 抽头，逐项 /32768）。</li>
+      <li>D = 两条半长的较大值；输出帧 n 的第 k 抽头读原轨 <code>n − D + d − k</code>，对齐干声读 <code>n − D</code>。</li>
+      <li>边界可选<b>零填充</b>或<b>整轨循环</b>（循环按原轨长度 N 取非负模）。</li>
+      <li>低路码 = 低边低通未舍入值按“就近取整、半整数远离零”；高路码 =（对齐干声 − 高边低通未舍入值）同样取整；中路码 = 对齐干声 − 已取整的低、高两路。因此每帧 <code>L + M + H = 对齐干声</code>，合回不产生额外码。</li>
+      <li>区间为零基帧号、左闭右开；区间只决定试听 / 查表 / 导出的帧窗口，所有码均来自整条原轨的同一套计算，故选区与整轨同位置逐码相同。</li>
+    </ol>
+    <h3>操作</h3>
+    <ul>
+      <li>“载入示例包”读取仓库内 <code>samples/crossover-cases.zip</code>；“导入案例 ZIP”可载入任意同结构案例；也可分别选择 WAV 与 <code>filters.json</code>。</li>
+      <li>波形上拖拽选区间，或直接填起 / 止帧；表格按页查看区间内每帧码值，单击行送入单帧追溯。</li>
+      <li>选择声道后试听选区（码值 / 32768 还原 PCM16 幅度尺度）；可循环。</li>
+      <li>导出范围选“整轨”或“当前选区”，分别下载三条 PCM32 WAV。</li>
+    </ul>
+    <h3>本地运行</h3>
+    <pre>python3 -m http.server 8131   # 打开 http://127.0.0.1:8131/
+npm test                      # 核心对拍 + 浏览器端到端</pre>
+  </div>
+</dialog>
+
+<script src="src/core.js"></script>
+<script src="src/wav.js"></script>
+<script src="src/zip.js"></script>
+<script src="src/sample-b64.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
