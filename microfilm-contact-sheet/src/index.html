@@ -1,1 +1,159 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>缩微胶卷接触印样</title><style>*{box-sizing:border-box}body{font:17px system-ui;background:#edf2ed;color:#20382f;margin:0}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:28px}header,section,article{background:white;padding:14px;margin:8px 0;border-radius:8px}label,button{margin:4px}button,input{padding:8px;font:inherit}button{background:#e0ebe7;color:#173f34;border:1px solid #91aa9f;border-radius:5px;cursor:pointer}#status{font-weight:bold}#view{overflow:auto;max-height:64vh}article,span{overflow-wrap:anywhere}</style><main><h1>缩微胶卷接触印样</h1><header><div id="scale"></div><label>胶卷格编号 <input type="number" min="1" value="1" id="item"></label><label>输入值 <input id="value" value="1"></label><div><button id="b1">显示接触印样</button><button id="b2">检视当前原格</button><button id="b3">回到接触印样</button></div></header><p id="status" aria-live="polite"></p><section id="view"></section></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缩微胶卷接触印样</title>
+<style>
+  :root{
+    --bg:#edf2ed; --surface:#fff; --ink:#20382f; --ink-soft:#51665c;
+    --line:#cdd9d3; --line-strong:#91aa9f; --brand:#173f34; --brand-soft:#e0ebe7;
+    --sel:#f47230; --sel-soft:#fdeee5; --scratch:#d64545; --scratch-soft:#fdeaea;
+    --shadow:0 1px 2px rgba(23,63,52,.06),0 6px 18px rgba(23,63,52,.07);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font:17px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--ink);}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 48px}
+  h1{font-size:28px;margin:0 0 4px;letter-spacing:.5px}
+  .subtitle{color:var(--ink-soft);margin:0 0 14px;font-size:15px}
+  header{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+         padding:14px 16px;margin:10px 0;box-shadow:var(--shadow)}
+  .title-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  #scale{font-size:14px;color:var(--brand);background:var(--brand-soft);border:1px solid var(--line-strong);
+         border-radius:999px;padding:2px 12px;font-weight:600}
+  .controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-top:12px}
+  label.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-soft);font-weight:600}
+  label.field input{width:132px;padding:8px 10px;font:inherit;font-variant-numeric:tabular-nums;
+       border:1px solid var(--line-strong);border-radius:6px;background:#fff;color:var(--ink)}
+  .button-row{display:flex;flex-wrap:wrap;gap:8px}
+  button{padding:9px 16px;font:inherit;font-weight:600;border-radius:6px;cursor:pointer;
+         background:var(--brand-soft);color:var(--brand);border:1px solid var(--line-strong);
+         transition:background .12s ease,transform .05s ease}
+  button:hover{background:#d2e4dd}
+  button:active{transform:translateY(1px)}
+  button:focus-visible,input:focus-visible{outline:3px solid rgba(37,125,224,.35);outline-offset:1px}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#f2f8f5}
+  button.primary:hover{background:#215444}
+  button.back{background:#fff;border-color:var(--sel);color:#b34a17}
+  button.back:hover{background:var(--sel-soft)}
+  button:disabled{opacity:.55;cursor:progress}
+  #status{font-weight:600;min-height:26px;margin:10px 2px;color:var(--brand)}
+  body[data-ready="error"] #status{color:#b3261e}
+  #view{min-height:120px}
+  .hint{color:var(--ink-soft);font-size:14px;margin:0}
+  .mono,.num{font-variant-numeric:tabular-nums}
+
+  /* 接触印样 */
+  #sheet{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:9px;margin-top:4px}
+  .cell{display:flex;flex-direction:column;padding:0;background:#202a26;border:2px solid #3b4b45;
+        border-radius:8px;overflow:hidden;color:#eaf2ee;cursor:pointer;
+        transition:border-color .12s ease,box-shadow .12s ease,transform .05s ease}
+  .cell:hover{background:#27332e;border-color:#5c736b}
+  .cell:focus-visible{outline:3px solid rgba(37,125,224,.45);outline-offset:2px}
+  .cell.is-selected{border-color:var(--sel);box-shadow:0 0 0 3px var(--sel-soft);transform:translateY(-1px)}
+  .frame-wrap{position:relative;display:block;line-height:0;background:#111}
+  .frame-wrap canvas{display:block;width:100%;height:auto;aspect-ratio:1;image-rendering:pixelated;background:#111}
+  .frame-no{position:absolute;top:4px;left:50%;transform:translateX(-50%);z-index:2;line-height:1.3;
+        font-size:12px;font-weight:700;background:rgba(15,23,20,.82);color:#fff;border-radius:4px;
+        padding:1px 7px;font-variant-numeric:tabular-nums}
+  .cell.is-selected .frame-no{background:var(--sel);color:#2b1406}
+  .cell{position:relative}
+  .scratch-mark{position:absolute;top:0;bottom:0;width:6.25%;z-index:1;pointer-events:none;
+        background:linear-gradient(90deg,rgba(214,69,69,0),rgba(214,69,69,.55) 30%,
+        rgba(214,69,69,.55) 70%,rgba(214,69,69,0))}
+  .dir-mark{position:absolute;z-index:2;color:#ffd84d;font-weight:700;font-size:12px;line-height:1;
+        background:rgba(15,23,20,.72);border:1px solid rgba(255,216,77,.55);border-radius:3px;
+        padding:1px 2px}
+  /* 方向标放在亮块所在的角 */
+  .cell .frame-wrap .dir-0{top:5px;left:5px}
+  .cell .frame-wrap .dir-1{top:5px;right:5px}
+  .cell .frame-wrap .dir-2{bottom:5px;right:5px}
+  .cell .frame-wrap .dir-3{bottom:5px;left:5px}
+  .cell-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;
+        padding:4px 6px 5px;font-size:10.5px;line-height:1.35;color:#c9d8d2;
+        font-variant-numeric:tabular-nums}
+  .cell-meta .meta-main{display:flex;flex-direction:column;min-width:0;white-space:nowrap}
+  .cell-meta .meta-dir{color:#f6c44b;font-weight:700}
+  .cell-meta .meta-scratch{color:#f0b9b9}
+  .sel-chip{flex:none;font-size:10px;font-weight:700;line-height:1.4;background:var(--sel);
+        color:#2b1406;border-radius:3px;padding:0 4px}
+  .sheet-key{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--ink-soft);margin:14px 2px 0}
+  .sheet-key i{display:inline-block;vertical-align:middle;margin-right:6px}
+  .key-swatch{width:18px;height:14px;background:#202a26;border:2px solid var(--sel);border-radius:3px}
+  .key-line{width:5px;height:14px;background:var(--scratch);border-radius:1px}
+  .key-dir{font-style:normal;color:#b98a10;font-weight:700;letter-spacing:2px}
+
+  /* 原格 */
+  .detail{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+        box-shadow:var(--shadow)}
+  .detail-head{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:12px}
+  .detail-head h2{margin:0;font-size:22px}
+  .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;
+        padding:2px 10px;border-radius:999px;border:1px solid transparent}
+  .tag.dir{background:#fdf4d8;color:#7a5a06;border-color:#e8cf8d}
+  .tag.scratch{background:var(--scratch-soft);color:#8c2626;border-color:#ecb5b5}
+  .tag.sel{background:var(--sel-soft);color:#b34a17;border-color:#f3c3a6}
+  .compare{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;align-items:start}
+  figure{margin:0}
+  .thumb-fig{background:#202a26;border:2px solid var(--sel);border-radius:8px;padding:8px}
+  .thumb-fig figcaption{color:#dbe7e2;font-size:12px;margin-top:8px;text-align:center}
+  .thumb-fig .frame-wrap{border-radius:4px;overflow:hidden}
+  .thumb-img{display:block;width:100%;height:auto;image-rendering:pixelated;background:#111}
+  .thumb-fig .dir-mark{font-size:17px;padding:1px 4px}
+  .thumb-fig .frame-wrap .dir-0{top:6px;left:6px}
+  .thumb-fig .frame-wrap .dir-1{top:6px;right:6px}
+  .thumb-fig .frame-wrap .dir-2{bottom:6px;right:6px}
+  .thumb-fig .frame-wrap .dir-3{bottom:6px;left:6px}
+  .orig-fig{background:#111;border:1px solid #34443e;border-radius:8px;padding:10px}
+  .orig-wrap{position:relative;max-width:640px;margin:0 auto;border-radius:4px;overflow:hidden}
+  .orig-fig figcaption{color:#b9c9c3;font-size:12px;margin-top:8px;text-align:center}
+  .orig-fig .dir-mark{font-size:24px;padding:2px 7px}
+  .orig-fig .frame-wrap .dir-0{top:8px;left:8px}
+  .orig-fig .frame-wrap .dir-1{top:8px;right:8px}
+  .orig-fig .frame-wrap .dir-2{bottom:8px;right:8px}
+  .orig-fig .frame-wrap .dir-3{bottom:8px;left:8px}
+  .readout{margin-top:14px;border:1px dashed var(--line-strong);border-radius:8px;padding:10px 12px;
+        background:#f6faf8;font-size:14px;color:var(--ink-soft)}
+  .readout b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .readout .scratch-val{color:#8c2626}
+  .readout .dir-val{color:#7a5a06}
+  .load-note{font-size:13px;color:var(--ink-soft);margin:10px 2px 0}
+  .empty{color:var(--ink-soft);text-align:center;padding:28px 12px;border:1px dashed var(--line-strong);
+        border-radius:10px;background:#f6faf8}
+
+  @media (max-width:760px){
+    main{padding:18px 14px 36px}
+    #sheet{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+    .compare{grid-template-columns:1fr}
+    .thumb-fig{max-width:230px}
+    /* 窄格放不下额外徽章，靠橙色描边表达选中 */
+    .sel-chip{display:none}
+    .cell-meta{font-size:10px}
+    .cell-meta .meta-main{min-width:0}
+    .cell-meta .meta-scratch{overflow:hidden;text-overflow:ellipsis}
+  }
+</style>
+<main>
+  <h1>缩微胶卷接触印样</h1>
+  <p class="subtitle">64 格印样一次调出 · 每格标出方向与划痕 · 选中某格才展开它的原始密度图</p>
+  <header>
+    <div class="title-row">
+      <div id="scale">当前规模 64</div>
+      <span class="hint">缩图取自印样数据，原格按需单幅调取</span>
+    </div>
+    <div class="controls">
+      <label class="field">胶卷格编号 <input type="number" min="1" value="1" id="item" inputmode="numeric"></label>
+      <label class="field">输入值 <input id="value" value="1"></label>
+      <div class="button-row">
+        <button id="b1" type="button" class="primary">显示接触印样</button>
+        <button id="b2" type="button">检视当前原格</button>
+        <button id="b3" type="button" class="back">回到接触印样</button>
+      </div>
+    </div>
+  </header>
+  <p id="status" aria-live="polite"></p>
+  <section id="view"></section>
+</main>
+<script type="module" src="app.js"></script>
+</html>
