@@ -1,1 +1,168 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>窑温带状记录仪</title><style>*{box-sizing:border-box}body{font:17px system-ui;background:#edf2ed;color:#20382f;margin:0}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:28px}header,section,article{background:white;padding:14px;margin:8px 0;border-radius:8px}label,button{margin:4px}button,input{padding:8px;font:inherit}button{background:#e0ebe7;color:#173f34;border:1px solid #91aa9f;border-radius:5px;cursor:pointer}#status{font-weight:bold}#view{overflow:auto;max-height:64vh}article,span{overflow-wrap:anywhere}</style><main><h1>窑温带状记录仪</h1><header><div id="scale"></div><label>记录段编号 <input type="number" min="1" value="1" id="item"></label><label>输入值 <input id="value" value="1"></label><div><button id="b1">读取当前段</button><button id="b2">固定参照段</button><button id="b3">比较两段</button></div></header><p id="status" aria-live="polite"></p><section id="view"></section></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23173f34'/%3E%3Cpath d='M6 23l5-8 4 4 5-10 4 7 2-3' stroke='%23f47230' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>窑温带状记录仪</title>
+<style>
+  :root{
+    --bg:#edf2ed; --surface:#ffffff; --ink:#20382f; --ink-soft:#51665c;
+    --line:#cdd9d3; --line-strong:#91aa9f; --brand:#173f34; --brand-soft:#e0ebe7;
+    --ref:#257de0; --ref-soft:#e8f1fd; --cur:#f47230; --cur-soft:#fdeee5;
+    --zero:#8a9992; --danger:#b3261e; --warn-bg:#fff4e0;
+    --shadow:0 1px 2px rgba(23,63,52,.06),0 4px 14px rgba(23,63,52,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font:17px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--ink);}
+  main{max-width:1080px;margin:0 auto;padding:24px 20px 48px}
+  h1{font-size:28px;margin:0 0 4px;letter-spacing:.5px}
+  .subtitle{color:var(--ink-soft);margin:0 0 14px;font-size:15px}
+  header,.panel,article{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+       padding:14px 16px;margin:10px 0;box-shadow:var(--shadow)}
+  .title-row{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  #scale{font-size:14px;color:var(--brand);background:var(--brand-soft);border:1px solid var(--line-strong);
+       border-radius:999px;padding:2px 12px;font-weight:600}
+  .controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-top:10px}
+  label.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-soft);font-weight:600}
+  label.field .field-label{white-space:nowrap}
+  label.field input{width:128px;padding:8px 10px;font:inherit;font-variant-numeric:tabular-nums;
+       border:1px solid var(--line-strong);border-radius:6px;background:#fff;color:var(--ink)}
+  label.field.point input{width:128px}
+  .button-row{display:flex;flex-wrap:wrap;gap:8px}
+  button{padding:9px 16px;font:inherit;font-weight:600;border-radius:6px;cursor:pointer;
+       background:var(--brand-soft);color:var(--brand);border:1px solid var(--line-strong);
+       transition:background .12s ease,transform .05s ease}
+  button:hover{background:#d2e4dd}
+  button:active{transform:translateY(1px)}
+  button:focus-visible,input:focus-visible{outline:3px solid rgba(37,125,224,.35);outline-offset:1px}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#f2f8f5}
+  button.primary:hover{background:#215444}
+  button.tail{background:#fff;border-color:var(--cur);color:#b34a17}
+  button.tail:hover{background:var(--cur-soft)}
+  button:disabled{opacity:.55;cursor:progress}
+  .ref-chip{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;border-radius:8px;
+       background:#f4f8f6;border:1px dashed var(--line-strong);font-size:14px;color:var(--ink-soft)}
+  .ref-chip .dot{width:10px;height:10px;border-radius:50%;background:var(--zero);flex:none}
+  .ref-chip.is-set{background:var(--ref-soft);border-style:solid;border-color:#9cc2ee;color:#174a86}
+  .ref-chip.is-set .dot{background:var(--ref)}
+  .ref-chip strong{font-variant-numeric:tabular-nums}
+  #status{font-weight:600;min-height:26px;margin:10px 2px;color:var(--brand)}
+  body[data-ready="error"] #status{color:var(--danger)}
+  #view{overflow:visible}
+  .hint{color:var(--ink-soft);font-size:14px;margin:10px 0 0}
+  .mono,.num{font-variant-numeric:tabular-nums}
+  /* welcome */
+  .welcome h2{margin:0 0 8px;font-size:21px}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0 4px}
+  .step{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fbfdfc}
+  .step b{display:block;color:var(--brand);margin-bottom:2px}
+  .step span{font-size:14px;color:var(--ink-soft)}
+  .fact{font-size:13px;color:var(--ink-soft);margin-top:10px}
+  /* read card */
+  .read-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .read-head h2{margin:0;font-size:22px}
+  .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.5px;
+       padding:2px 10px;border-radius:999px;border:1px solid transparent}
+  .tag.current{background:var(--cur-soft);color:#b34a17;border-color:#f3c3a6}
+  .tag.ref{background:var(--ref-soft);color:#174a86;border-color:#9cc2ee}
+  .tag.pinned{background:var(--brand-soft);color:var(--brand);border-color:var(--line-strong)}
+  .stat-row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+  .stat{min-width:120px;flex:1 1 120px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fbfdfc}
+  .stat .stat-label{display:block;font-size:12px;color:var(--ink-soft)}
+  .stat strong{font-size:22px;font-variant-numeric:tabular-nums}
+  .stat strong.small{font-size:15px}
+  .chart-wrap{position:relative;border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 8px 2px}
+  svg{display:block;width:100%;height:auto}
+  .chart-caption{font-size:12px;color:var(--ink-soft);padding:2px 4px 6px}
+  /* compare */
+  .compare-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+  .compare-head h2{margin:0;font-size:21px}
+  .same-banner{background:var(--warn-bg);border:1px solid #ecc987;color:#7a5310;border-radius:8px;
+       padding:8px 12px;font-size:14px;font-weight:600;margin:10px 0}
+  .pair-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0}
+  .seg-card{margin:0;padding:14px;display:flex;flex-direction:column;gap:8px}
+  .seg-card.ref-card{border-top:4px solid var(--ref)}
+  .seg-card.cur-card{border-top:4px solid var(--cur)}
+  .seg-card .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .seg-card h3{margin:0;font-size:18px}
+  .seg-card h3 b{font-size:24px;font-variant-numeric:tabular-nums}
+  .peak-line{display:flex;align-items:baseline;gap:8px}
+  .peak-line .peak-label{font-size:13px;color:var(--ink-soft)}
+  .peak-line strong{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .ref-card .peak-line strong{color:#174a86}
+  .cur-card .peak-line strong{color:#b34a17}
+  .card-meta{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--ink-soft)}
+  .chip{border:1px solid var(--line);border-radius:999px;padding:1px 9px;background:#f6f9f7}
+  .chip.hit{background:#eef6ee;border-color:#b9d6bd;color:#2c6b34}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--ink-soft);margin:2px 2px 0}
+  .legend i{display:inline-block;width:16px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+  .diff-panel{margin-top:6px}
+  .diff-panel h3{margin:6px 2px;font-size:18px}
+  .diff-summary{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .diff-summary .stat{flex:0 1 auto;min-width:132px}
+  .diff-summary .stat strong{font-size:18px}
+  .diff-tooltip{position:absolute;pointer-events:none;display:none;z-index:5;background:rgba(23,63,52,.94);
+       color:#f4faf7;border-radius:7px;padding:6px 10px;font-size:12px;line-height:1.45;white-space:nowrap;
+       box-shadow:0 4px 12px rgba(0,0,0,.25);font-variant-numeric:tabular-nums}
+  .diff-tooltip b{font-size:13px}
+  .table-wrap{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:10px;background:#fff}
+  table.diff-table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+  .diff-table th{position:sticky;top:0;background:var(--brand);color:#eef6f2;text-align:right;
+       padding:7px 12px;font-weight:600;z-index:2}
+  .diff-table th:first-child,.diff-table td:first-child{text-align:left}
+  .diff-table td{padding:4px 12px;text-align:right;border-bottom:1px solid #e6ede9}
+  .diff-table tbody tr:nth-child(even){background:#f7faf8}
+  .diff-table tbody tr:hover{background:#e9f1ed}
+  .diff-table tbody tr.row-hover{background:#dcebe4}
+  .diff-table tbody tr.row-hot{background:#fff1e6}
+  .diff-table td.c-diff{font-weight:700}
+  .diff-table tr.row-hot td.c-diff{color:#b34a17}
+  .table-foot{font-size:12px;color:var(--ink-soft);margin:6px 2px}
+  .notice{border-left:4px solid var(--warn);background:#fffdf7}
+  .notice h2{margin:0 0 6px;font-size:20px}
+  .notice p{margin:4px 0;color:var(--ink-soft)}
+  @media (max-width:720px){
+    .pair-grid{grid-template-columns:1fr}
+    main{padding:14px 10px 36px}
+    body{font-size:16px}
+    label.field input{width:96px}
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="title-row">
+    <h1>窑温带状记录仪</h1>
+    <div id="scale"></div>
+  </div>
+  <p class="subtitle">一卷 64 段，每段 256 个原始小端 16 位采样；按段区间读取，固定参照后逐点比对。</p>
+
+  <header>
+    <div class="controls">
+      <label class="field"><span class="field-label">记录段编号（1–<span id="item-max">64</span>）</span>
+        <input type="number" id="item" min="1" max="64" value="1" inputmode="numeric" aria-label="记录段编号">
+      </label>
+      <label class="field point"><span class="field-label">点序定位 i（0–255）</span>
+        <input id="value" value="1" inputmode="numeric" aria-label="采样点序号，定位温差表">
+      </label>
+      <div class="button-row">
+        <button id="b1" type="button">读取当前段</button>
+        <button id="b-tail" type="button" class="tail">点卷尾 · 末段</button>
+        <button id="b2" type="button">固定参照段</button>
+        <button id="b3" type="button" class="primary">比较两段</button>
+      </div>
+    </div>
+    <div class="ref-chip" id="ref-chip" data-ref-id="">
+      <span class="dot" aria-hidden="true"></span>
+      <span>参照槽：<span id="ref-chip-text">未固定 —— 选一段后点「固定参照段」，参照会一直保留到你主动更换</span></span>
+    </div>
+  </header>
+
+  <p id="status" aria-live="polite">选择记录段</p>
+  <section id="view" aria-label="段数据与比较结果"></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
