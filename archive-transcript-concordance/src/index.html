@@ -1,1 +1,200 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>口述史双词对读</title><style>*{box-sizing:border-box}body{font:17px system-ui;background:#edf2ed;color:#20382f;margin:0}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:28px}header,section,article{background:white;padding:14px;margin:8px 0;border-radius:8px}label,button{margin:4px}button,input{padding:8px;font:inherit}button{background:#e0ebe7;color:#173f34;border:1px solid #91aa9f;border-radius:5px;cursor:pointer}#status{font-weight:bold}#view{overflow:auto;max-height:64vh}article,span{overflow-wrap:anywhere}</style><main><h1>口述史双词对读</h1><header><div id="scale"></div><label>访谈卷编号 <input type="number" min="1" value="1" id="item"></label><label>输入值 <input id="value" value="1"></label><div><button id="b1">查两个词</button><button id="b2">交换左右词</button><button id="b3">打开命中原段</button></div></header><p id="status" aria-live="polite"></p><section id="view"></section></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>口述史馆 · 双词对读</title>
+<style>
+  :root{
+    --bg:#edf2ed; --paper:#ffffff; --ink:#20382f; --ink-soft:#4c6359;
+    --line:#d3e0d9; --deep:#173f34; --green:#2f7d68; --green-tint:#e0ebe7;
+    --left:#0f766e; --left-tint:#d8f3ef; --left-mark:#bff0e8;
+    --right:#b45309; --right-tint:#fbeed8; --right-mark:#fde7bd;
+    --danger:#b3261e; --shadow:0 1px 3px rgba(23,63,52,.10),0 4px 18px rgba(23,63,52,.07);
+    --radius:10px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#14201b; --paper:#1d2c25; --ink:#e6f0ea; --ink-soft:#a9c2b6;
+      --line:#33493f; --deep:#cfe6dc; --green:#7fc4b0; --green-tint:#24382f;
+      --left:#5eead4; --left-tint:#14342e; --left-mark:#115e59;
+      --right:#fbbf24; --right-tint:#3a2c12; --right-mark:#92610a;
+      --danger:#f28b82; --shadow:0 1px 3px rgba(0,0,0,.4),0 4px 18px rgba(0,0,0,.3);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink);
+    -webkit-text-size-adjust:100%;
+  }
+  .page{max-width:1180px;margin:0 auto;padding:22px 18px 48px}
+  h1{font-size:26px;line-height:1.3;margin:6px 0 4px;letter-spacing:.02em}
+  .subtitle{margin:0 0 14px;color:var(--ink-soft);font-size:14.5px}
+  .toolbar{
+    background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:14px 16px;margin:10px 0 14px;
+  }
+  .toolbar-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+  #scale{font-weight:700;color:var(--deep);background:var(--green-tint);border:1px solid var(--line);
+    border-radius:999px;padding:4px 12px;font-size:14px;white-space:nowrap}
+  .fields{display:flex;flex-wrap:wrap;gap:10px 16px;flex:1 1 420px;min-width:0}
+  .field{display:flex;flex-direction:column;gap:3px;font-size:13.5px;color:var(--ink-soft);flex:1 1 220px;min-width:0}
+  .field input{
+    width:100%;padding:9px 11px;font:inherit;color:var(--ink);
+    background:var(--bg);border:1px solid var(--line);border-radius:7px;
+  }
+  .field input:focus-visible{outline:3px solid color-mix(in srgb,var(--green) 35%,transparent);border-color:var(--green)}
+  .buttons{display:flex;flex-wrap:wrap;gap:8px}
+  button{font:inherit}
+  .btn{
+    padding:9px 16px;border-radius:7px;border:1px solid #91aa9f;cursor:pointer;
+    background:var(--green-tint);color:var(--deep);font-weight:600;
+    transition:transform .05s ease,background .15s ease,box-shadow .15s ease;
+  }
+  .btn:hover{background:color-mix(in srgb,var(--green-tint) 80%,#fff 20%)}
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:3px solid color-mix(in srgb,var(--green) 40%,transparent);outline-offset:2px}
+  .btn-primary{background:var(--deep);border-color:var(--deep);color:var(--paper)}
+  .btn-primary:hover{background:var(--green);border-color:var(--green);color:#fff}
+  @media (prefers-color-scheme: dark){.btn-primary:hover{color:#102019}}
+  .status-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:10px}
+  #status{margin:0;font-weight:700;font-size:15px;color:var(--deep);min-height:1.6em}
+  body[data-ready="error"] #status{color:var(--danger)}
+  #req-meter{margin:0;font-size:12.5px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  #req-meter b{color:var(--deep)}
+
+  #view.columns{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+  @media (min-width:900px){ #view.columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+  .column{
+    background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column;min-width:0;
+  }
+  .column[data-slot="0"]{border-top:4px solid var(--left)}
+  .column[data-slot="1"]{border-top:4px solid var(--right)}
+  .column-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .column-title{font-size:14px;font-weight:700;color:var(--ink-soft);letter-spacing:.08em;margin:0}
+  .term-badge{
+    font-size:18px;font-weight:800;padding:2px 12px;border-radius:7px;max-width:100%;
+    overflow-wrap:anywhere;
+  }
+  #term-left{background:var(--left-tint);color:var(--left)}
+  #term-right{background:var(--right-tint);color:var(--right)}
+  .count-badge{margin-left:auto;font-size:13px;font-weight:700;color:var(--ink-soft);
+    background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 10px;white-space:nowrap}
+  .hit-list{list-style:none;margin:0;padding:10px;display:flex;flex-direction:column;gap:8px;
+    max-height:62vh;overflow-y:auto;scrollbar-gutter:stable}
+  @media (max-width:560px){.hit-list{max-height:46vh}}
+  .hit-card{
+    display:block;width:100%;text-align:left;padding:10px 12px;border-radius:8px;cursor:pointer;
+    background:var(--bg);border:1px solid var(--line);color:var(--ink);
+    transition:border-color .12s ease,box-shadow .12s ease,background .12s ease;
+  }
+  .hit-card:hover{border-color:var(--green);box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 18%,transparent)}
+  .hit-card:focus-visible{outline:3px solid color-mix(in srgb,var(--green) 45%,transparent);outline-offset:1px}
+  .hit-card.selected{border-color:var(--deep);box-shadow:0 0 0 2px color-mix(in srgb,var(--deep) 22%,transparent)}
+  .hc-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-bottom:3px}
+  .hc-loc{font-weight:800;font-size:14.5px;color:var(--deep);font-variant-numeric:tabular-nums}
+  .hc-term{font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;overflow-wrap:anywhere}
+  .column[data-slot="0"] .hc-term{background:var(--left-tint);color:var(--left)}
+  .column[data-slot="1"] .hc-term{background:var(--right-tint);color:var(--right)}
+  .hc-summary{display:block;font-size:14.5px;overflow-wrap:anywhere;line-height:1.6}
+  .hc-go{display:block;margin-top:4px;font-size:12.5px;font-weight:700;color:var(--green)}
+  .hit-card.selected .hc-go{color:var(--deep)}
+  mark{padding:0 2px;border-radius:3px;color:inherit;background:var(--left-mark)}
+  .column[data-slot="1"] mark{background:var(--right-mark)}
+  mark.mark-other{background:var(--right-mark)}
+  .column[data-slot="1"] mark.mark-other{background:var(--left-mark)}
+  .column-empty{margin:0;padding:26px 16px;text-align:center;color:var(--ink-soft);font-size:14px}
+
+  .detail{
+    margin-top:14px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:16px 18px;min-height:96px;
+  }
+  .detail-placeholder{color:var(--ink-soft);font-size:14.5px;margin:0}
+  .detail-card{margin:0}
+  .detail-meta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px;font-weight:700;color:var(--deep);margin-bottom:8px}
+  .detail-meta .dm-slot{padding:2px 10px;border-radius:999px}
+  .detail-meta .dm-slot.slot-0{background:var(--left-tint);color:var(--left)}
+  .detail-meta .dm-slot.slot-1{background:var(--right-tint);color:var(--right)}
+  .detail-meta .dm-loc{font-variant-numeric:tabular-nums}
+  .detail-text{
+    margin:0;padding:14px 16px;border-left:4px solid var(--green);background:var(--bg);
+    border-radius:0 8px 8px 0;font-size:18px;line-height:1.8;overflow-wrap:anywhere;
+  }
+  .detail-note{margin:10px 0 0;font-size:13.5px;color:var(--ink-soft)}
+  .detail-note.overlap{color:var(--right);font-weight:700}
+  footer.foot{margin-top:18px;color:var(--ink-soft);font-size:12.5px;text-align:center}
+  @media (max-width:560px){
+    .page{padding:14px 10px 36px}
+    h1{font-size:22px}
+    .toolbar{padding:12px}
+    .btn{padding:8px 12px;flex:1 1 auto}
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>口述史馆 · 双词对读</h1>
+  <p class="subtitle">并排核对两个检索词在 24 卷访谈中的命中位置：每张卡片的词条、卷号、段号与摘要严格对应，点击即可打开该命中所在的唯一原段。</p>
+
+  <header class="toolbar">
+    <div class="toolbar-top">
+      <div id="scale">当前规模 24 卷</div>
+      <div class="fields">
+        <label class="field" for="value">检索词（两个，逗号分隔）
+          <input id="value" name="value" type="text" value="渡口,石阶" autocomplete="off" spellcheck="false" aria-describedby="status">
+        </label>
+        <label class="field" for="item">访谈卷编号（1–24）
+          <input id="item" name="item" type="number" min="1" max="24" step="1" value="1">
+        </label>
+      </div>
+      <div class="buttons">
+        <button id="b1" class="btn btn-primary" type="button">查两个词</button>
+        <button id="b2" class="btn" type="button">交换左右词</button>
+        <button id="b3" class="btn" type="button">打开命中原段</button>
+      </div>
+    </div>
+    <div class="status-row">
+      <p id="status" role="status" aria-live="polite">输入两个词</p>
+      <p id="req-meter">访谈正文请求 0 份 · 每卷正文在本页最多传输一次</p>
+    </div>
+  </header>
+
+  <section id="view" class="columns" aria-label="两个检索词的并排命中对照">
+    <section class="column" id="col-left" data-slot="0" aria-labelledby="term-left">
+      <header class="column-head">
+        <h2 class="column-title">左栏 · 检索词</h2>
+        <span class="term-badge" id="term-left">—</span>
+        <span class="count-badge" id="count-left">尚未查询</span>
+      </header>
+      <ol class="hit-list" id="list-left" aria-label="左栏命中列表"></ol>
+      <p class="column-empty" id="empty-left">点击「查两个词」后，这里显示左栏检索词在各卷的命中片段。</p>
+    </section>
+
+    <section class="column" id="col-right" data-slot="1" aria-labelledby="term-right">
+      <header class="column-head">
+        <h2 class="column-title">右栏 · 检索词</h2>
+        <span class="term-badge" id="term-right">—</span>
+        <span class="count-badge" id="count-right">尚未查询</span>
+      </header>
+      <ol class="hit-list" id="list-right" aria-label="右栏命中列表"></ol>
+      <p class="column-empty" id="empty-right">点击「查两个词」后，这里显示右栏检索词在各卷的命中片段。</p>
+    </section>
+  </section>
+
+  <section class="detail" id="detail" aria-live="polite" aria-label="命中原段详情">
+    <p class="detail-placeholder" id="detail-placeholder">点击任意命中卡片（或设置卷号后点「打开命中原段」），此处将显示与该卡片词条、卷号、段号完全对应的原始段落。</p>
+    <article class="detail-card" id="detail-card" hidden>
+      <header class="detail-meta" id="detail-meta"></header>
+      <blockquote class="detail-text" id="detail-text"></blockquote>
+      <p class="detail-note" id="detail-note"></p>
+    </article>
+  </section>
+
+  <footer class="foot">合成访谈样本与页面采用 CC0-1.0 · 共 24 卷，每卷 8 段</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
