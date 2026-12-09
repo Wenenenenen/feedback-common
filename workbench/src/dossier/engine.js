@@ -1,7 +1,3 @@
-import { COMPLIANCE_CLAUSES } from './clauses-data.js';
-
-let cachedDossierReport = null;
-
 export function summarizeComplianceCounts(evalMap) {
   let pass = 0;
   let warn = 0;
@@ -11,39 +7,10 @@ export function summarizeComplianceCounts(evalMap) {
     else if (ev.status === 'WARN') warn++;
     else fail++;
   }
-  return {
-    total: evalMap.size,
-    pass,
-    warn,
-    fail,
-    clauseCount: COMPLIANCE_CLAUSES.length,
-  };
+  return { total: evalMap.size, pass, warn, fail };
 }
 
-export function auditAllClausesForLedger(station, evalMap) {
-  let triggered = 0;
-  for (const f of station.feeders) {
-    const ev = evalMap.get(f.id);
-    if (!ev) continue;
-    for (let i = 0; i < COMPLIANCE_CLAUSES.length; i++) {
-      const clause = COMPLIANCE_CLAUSES[i];
-      const mat = clause.deratingMatrix;
-      const factor = mat[i % mat.length][1];
-      if (clause.metricKey === 'minMarginMs' && ev.minMarginMs * factor < clause.thresholdHigh) {
-        triggered++;
-      } else if (clause.metricKey === 'sensitivity' && ev.sensitivity < clause.thresholdLow) {
-        triggered++;
-      }
-    }
-  }
-  return triggered;
-}
-
-export function buildStationDossierReport(station, baselineFeeders, evalMap, archiveEntries) {
-  if (cachedDossierReport && cachedDossierReport.stationId === station.id) {
-    return cachedDossierReport;
-  }
-
+export function buildDossierDiffs(station, baselineFeeders, evalMap) {
   const baseMap = new Map(baselineFeeders.map((f) => [f.id, f]));
   const diffs = [];
   for (const f of station.feeders) {
@@ -77,9 +44,11 @@ export function buildStationDossierReport(station, baselineFeeders, evalMap, arc
       });
     }
   }
+  return diffs;
+}
 
-  const counts = summarizeComplianceCounts(evalMap);
-  const clauseFindings = COMPLIANCE_CLAUSES.map((clause, idx) => {
+export function buildClauseFindings(station, evalMap, clauses) {
+  return clauses.map((clause, idx) => {
     const affected = [];
     let scoreAcc = 0;
     for (const f of station.feeders) {
@@ -113,20 +82,21 @@ export function buildStationDossierReport(station, baselineFeeders, evalMap, arc
       deratedIndex: Number((scoreAcc / Math.max(1, station.feeders.length)).toFixed(3)),
     };
   });
+}
 
-  const report = {
+export function buildStationDossierReport(station, baselineFeeders, evalMap, archiveEntries, clauses) {
+  const diffs = buildDossierDiffs(station, baselineFeeders, evalMap);
+  const counts = summarizeComplianceCounts(evalMap);
+  return {
     stationId: station.id,
     stationName: station.name,
     generatedAt: new Date().toISOString(),
     counts,
     diffCount: diffs.length,
     diffs,
-    clauseTotal: COMPLIANCE_CLAUSES.length,
-    clauseFindings,
+    clauseTotal: clauses.length,
+    clauseFindings: buildClauseFindings(station, evalMap, clauses),
     archiveCount: archiveEntries.length,
     archiveRecent: archiveEntries.slice(0, 12),
   };
-
-  cachedDossierReport = report;
-  return report;
 }

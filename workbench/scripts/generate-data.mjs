@@ -238,8 +238,8 @@ fs.writeFileSync(
 );
 
 fs.writeFileSync(
-  path.join(ROOT, 'public/data/curve-extended-fuses.json'),
-  JSON.stringify({ version: '2026.12', devices: extendedFuses }),
+  path.join(ROOT, 'src/curve/extended-data.js'),
+  `export const EXTENDED_DEVICES = ${JSON.stringify(extendedFuses)};\n`,
   'utf8'
 );
 
@@ -260,8 +260,8 @@ const dossierTemplates = {
   })),
 };
 fs.writeFileSync(
-  path.join(ROOT, 'public/data/dossier-templates.json'),
-  JSON.stringify(dossierTemplates),
+  path.join(ROOT, 'src/dossier/templates-data.js'),
+  `export const DOSSIER_TEMPLATES = ${JSON.stringify(dossierTemplates)};\n`,
   'utf8'
 );
 

@@ -23,3 +23,14 @@ PORT=4173 npm start
 ## 自定义站场导入格式
 
 顶栏「导入站场 JSON」支持导入包含 `id`、`name`、`voltageLevel`、`incomers`、`feeders` 字段的站场配置文件，结构与 `src/data/east-110kv.json` 一致。
+
+## 模块与按需加载
+
+为控制冷启动传输量，数据与视图按路由拆分，互不夹带：
+
+- 台账 / 直达馈线：`src/views/ledger.js`、`src/data/stations.js`（按站场分块加载 `src/data/<station>.json`）、`src/data/advisory.js`（站场通告，随 `main` 同步加载）
+- 配合曲线：`src/views/curve-view.js`、`src/curve/catalog-data.js`（420 台设备库）、`src/curve/extended-data.js`（80 台扩展熔断器）——台账与签发路由不加载
+- 整站签发：`src/views/dossier-view.js`、`src/dossier/clauses-data.js`（300 条条款库）、`src/dossier/templates-data.js`、`src/data/archive.js`（历史归档）——台账与曲线路由不加载
+- 纯计算逻辑位于 `src/curve/math.js`、`src/dossier/engine.js`，可被任意路由复用而不拖入数据
+
+数据由 `npm run generate-data` 统一生成到上述 `src/**/*-data.js` 与 `src/data/*.json`。

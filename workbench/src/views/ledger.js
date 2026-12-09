@@ -1,4 +1,5 @@
-import { CURVE_PARAMS } from '../domain/index.js';
+import { CURVE_PARAMS } from '../curve/params.js';
+import { getAdvisory } from '../data/advisory.js';
 
 const STATUS_LABEL = {
   PASS: '合格',
@@ -19,11 +20,48 @@ function makeSparklineSvg(feeder, ev) {
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="M${x1},${y1} Q${x2},${y2} ${x3},${y3}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
 }
 
+function advisoryHtml(stationId) {
+  const adv = getAdvisory(stationId);
+  const bars = (adv.buses || [])
+    .map(
+      (b) => `
+        <div class="bus-card">
+          <div class="bus-name">${b.name}</div>
+          <div class="bus-bar-track"><div class="bus-bar-fill" style="width:${b.loadPct}%"></div></div>
+          <div class="mono bus-meta">负荷 ${b.loadPct}% · 短路容量 ${b.faultMva} MVA</div>
+        </div>
+      `
+    )
+    .join('');
+  return `
+    <div class="advisory-ribbon">
+      <div class="advisory-head">
+        <span class="mono advisory-code">${adv.batchCode}</span>
+        <span class="advisory-note">${adv.dispatchNote}</span>
+        <span class="mono advisory-temp">环境基准 ${adv.ambientC}°C</span>
+      </div>
+      <div class="advisory-shift">${adv.dutyShift || ''}</div>
+      <div class="bus-grid">${bars}</div>
+      <div class="bus-schematic-strip">
+        <svg width="100%" height="56" viewBox="0 0 960 56" role="img" aria-label="母线负荷概览">
+          <line x1="20" y1="22" x2="940" y2="22" stroke="#1e293b" stroke-width="4"/>
+          <rect x="110" y="10" width="90" height="24" rx="4" fill="#eff6ff" stroke="#2563eb"/>
+          <text x="155" y="26" text-anchor="middle" fill="#1d4ed8" font-size="11">主变进线 A</text>
+          <rect x="435" y="10" width="90" height="24" rx="4" fill="#fef3c7" stroke="#d97706"/>
+          <text x="480" y="26" text-anchor="middle" fill="#92400e" font-size="11">母联开关</text>
+          <rect x="760" y="10" width="90" height="24" rx="4" fill="#eff6ff" stroke="#2563eb"/>
+          <text x="805" y="26" text-anchor="middle" fill="#1d4ed8" font-size="11">主变进线 B</text>
+        </svg>
+      </div>
+    </div>
+  `;
+}
+
 export function renderLedgerView(container, store, navigate) {
   let searchQuery = '';
 
   container.innerHTML = `
-    <div id="advisory-slot"></div>
+    <div id="advisory-slot">${advisoryHtml(store.stationId)}</div>
     <section class="ledger-layout">
       <div class="panel table-panel">
         <div class="panel-header">
@@ -61,56 +99,70 @@ export function renderLedgerView(container, store, navigate) {
   const summaryStrip = container.querySelector('#summary-strip');
   const editorPanel = container.querySelector('#editor-panel');
   const filterInput = container.querySelector('#feeder-filter');
-  const advisorySlot = container.querySelector('#advisory-slot');
 
   function renderSummary() {
     const s = store.summary;
     summaryStrip.innerHTML = `
       <span class="kpi-pill">总计 <strong>${s.total}</strong></span>
-      <span class="kpi-pill kpi-pass">合格 <strong id="kpi-pass">${s.pass}</strong></span>
-      <span class="kpi-pill kpi-warn">裕度偏紧 <strong id="kpi-warn">${s.warn}</strong></span>
-      <span class="kpi-pill kpi-fail">越限 <strong id="kpi-fail">${s.fail}</strong></span>
-      <span class="kpi-pill kpi-mod">已修订 <strong id="kpi-mod">${s.modified}</strong></span>
+      <span class="kpi-pill kpi-pass">合格 <strong>${s.pass}</strong></span>
+      <span class="kpi-pill kpi-warn">裕度偏紧 <strong>${s.warn}</strong></span>
+      <span class="kpi-pill kpi-fail">越限 <strong>${s.fail}</strong></span>
+      <span class="kpi-pill kpi-mod">已修订 <strong>${s.modified}</strong></span>
     `;
   }
 
-  function renderTable() {
+  function rowHtml(f) {
+    const ev = store.evalMap.get(f.id);
+    const active = f.id === store.activeFeederId ? 'row-active' : '';
+    const modMark = store.isFeederModified(f.id) ? '<span class="mod-dot" title="已修改">●</span>' : '';
+    return `<tr class="feeder-row ${active}" data-feeder-id="${f.id}">
+      <td class="mono cell-id">${modMark}${f.id}</td>
+      <td>
+        <div class="cell-main">${f.name}</div>
+        <div class="cell-sub">${f.bus} · ${f.bay}</div>
+      </td>
+      <td class="mono cell-pickup">${f.pickupA}</td>
+      <td class="mono cell-tms">${f.tms}</td>
+      <td class="mono cell-curve">${f.curveFamily}</td>
+      <td class="mono margin-cell" data-margin-for="${f.id}">${ev.minMarginMs} ms</td>
+      <td class="cell-trend">${makeSparklineSvg(f, ev)}</td>
+      <td><span class="badge badge-${ev.status.toLowerCase()} cell-status">${STATUS_LABEL[ev.status]}</span></td>
+    </tr>`;
+  }
+
+  function visibleFeeders() {
     const q = searchQuery.trim().toLowerCase();
-    const rows = store.station.feeders.filter((f) => {
-      if (!q) return true;
-      return f.id.toLowerCase().includes(q) || f.name.toLowerCase().includes(q) || f.bus.toLowerCase().includes(q);
-    });
+    if (!q) return store.station.feeders;
+    return store.station.feeders.filter(
+      (f) => f.id.toLowerCase().includes(q) || f.name.toLowerCase().includes(q) || f.bus.toLowerCase().includes(q)
+    );
+  }
 
-    tbody.innerHTML = rows
-      .map((f) => {
-        const ev = store.evalMap.get(f.id);
-        const active = f.id === store.activeFeederId ? 'row-active' : '';
-        const modMark = store.isFeederModified(f.id) ? '<span class="mod-dot" title="已修改">●</span>' : '';
-        return `
-          <tr class="feeder-row ${active}" data-feeder-id="${f.id}">
-            <td class="mono">${modMark}${f.id}</td>
-            <td>
-              <div class="cell-main">${f.name}</div>
-              <div class="cell-sub">${f.bus} · ${f.bay}</div>
-            </td>
-            <td class="mono">${f.pickupA}</td>
-            <td class="mono">${f.tms}</td>
-            <td class="mono">${f.curveFamily}</td>
-            <td class="mono margin-cell" data-margin-for="${f.id}">${ev.minMarginMs} ms</td>
-            <td>${makeSparklineSvg(f, ev)}</td>
-            <td><span class="badge badge-${ev.status.toLowerCase()}">${STATUS_LABEL[ev.status]}</span></td>
-          </tr>
-        `;
-      })
-      .join('');
+  // Full table build — used only on first paint and when the search filter changes.
+  function renderTable(resetScroll = false) {
+    tbody.innerHTML = visibleFeeders().map(rowHtml).join('');
+    if (resetScroll) tableWrap.scrollTop = 0;
+  }
 
-    let measured = 0;
-    for (const tr of tbody.querySelectorAll('tr')) {
-      tr.style.minHeight = '42px';
-      measured += tr.getBoundingClientRect().height;
+  // Single-row refresh — keeps scroll position and focus intact while editing.
+  function updateRow(f) {
+    const existing = tbody.querySelector(`tr[data-feeder-id="${f.id}"]`);
+    if (!existing) return;
+    const tpl = document.createElement('tbody');
+    tpl.innerHTML = rowHtml(f);
+    const next = tpl.firstElementChild;
+    existing.replaceWith(next);
+  }
+
+  function updateActiveRows(previousId, nextId) {
+    if (previousId) {
+      const prev = tbody.querySelector(`tr[data-feeder-id="${previousId}"]`);
+      if (prev) prev.classList.remove('row-active');
     }
-    tbody.dataset.totalHeight = String(Math.round(measured));
-    tableWrap.scrollTop = 0;
+    if (nextId) {
+      const next = tbody.querySelector(`tr[data-feeder-id="${nextId}"]`);
+      if (next) next.classList.add('row-active');
+    }
   }
 
   function renderEditor() {
@@ -213,82 +265,82 @@ export function renderLedgerView(container, store, navigate) {
     editorPanel.querySelector('#btn-open-curve').addEventListener('click', () => {
       navigate(`/feeder/${encodeURIComponent(f.id)}/curve?station=${encodeURIComponent(store.stationId)}`);
     });
+    editorPanel.querySelector('#btn-open-dossier').addEventListener('click', (e) => {
+      e.preventDefault();
+      navigate(`/dossier?station=${encodeURIComponent(store.stationId)}`);
+    });
     editorPanel.querySelector('#btn-reset-feeder').addEventListener('click', () => {
       store.resetFeeder(f.id);
     });
+  }
+
+  // Patch the derived readouts in place so the focused field keeps focus.
+  function updateEditorReadouts(f, ev) {
+    const badge = editorPanel.querySelector('#editor-status-badge');
+    if (badge) {
+      badge.className = `badge badge-lg badge-${ev.status.toLowerCase()}`;
+      badge.textContent = STATUS_LABEL[ev.status];
+    }
+    const setText = (id, val) => {
+      const el = editorPanel.querySelector(id);
+      if (el) el.textContent = val;
+    };
+    setText('#editor-margin', `${ev.minMarginMs} ms`);
+    setText('#editor-trip', ev.maxFaultTripMs === null ? '不动作' : `${ev.maxFaultTripMs} ms`);
+    setText('#editor-sens', String(ev.sensitivity));
+    setText('#editor-load', `${ev.overloadRatio}×`);
+    const issues = editorPanel.querySelector('#editor-issues');
+    if (issues) {
+      issues.innerHTML =
+        ev.issues.length === 0
+          ? '<div class="issue-ok">全部基础保护整定项校核合格</div>'
+          : ev.issues.map((msg) => `<div class="issue-item">• ${msg}</div>`).join('');
+    }
+    // Sync field values that were not the source of the edit (e.g. 还原).
+    const syncField = (id, value) => {
+      const el = editorPanel.querySelector(id);
+      if (el && document.activeElement !== el && el.value !== String(value)) {
+        el.value = String(value);
+      }
+    };
+    syncField('#edit-pickup', f.pickupA);
+    syncField('#edit-tms', f.tms);
+    syncField('#edit-curve', f.curveFamily);
+    syncField('#edit-inst', f.instMultiple);
   }
 
   tbody.addEventListener('click', (evt) => {
     const tr = evt.target.closest('tr[data-feeder-id]');
     if (!tr) return;
     const fid = tr.dataset.feederId;
+    const previousId = store.activeFeederId;
     store.activeFeederId = fid;
     window.history.replaceState(null, '', `/feeder/${encodeURIComponent(fid)}?station=${encodeURIComponent(store.stationId)}`);
-    renderTable();
+    updateActiveRows(previousId, fid);
     renderEditor();
   });
 
   filterInput.addEventListener('input', () => {
     searchQuery = filterInput.value;
-    renderTable();
+    renderTable(true);
   });
 
   renderSummary();
   renderTable();
   renderEditor();
 
-  let disposed = false;
-  requestAnimationFrame(() => {
-    fetch(`/api/advisory?station=${encodeURIComponent(store.stationId)}`)
-      .then((r) => r.json())
-      .then((adv) => {
-        if (disposed) return;
-        const bars = (adv.buses || [])
-          .map(
-            (b) => `
-              <div class="bus-card">
-                <div class="bus-name">${b.name}</div>
-                <div class="bus-bar-track"><div class="bus-bar-fill" style="width:${b.loadPct}%"></div></div>
-                <div class="mono bus-meta">负荷 ${b.loadPct}% · 短路容量 ${b.faultMva} MVA</div>
-              </div>
-            `
-          )
-          .join('');
-        advisorySlot.innerHTML = `
-          <div class="advisory-ribbon">
-            <div class="advisory-head">
-              <span class="mono advisory-code">${adv.batchCode}</span>
-              <span class="advisory-note">${adv.dispatchNote}</span>
-              <span class="mono advisory-temp">环境基准 ${adv.ambientC}°C</span>
-            </div>
-            <div class="advisory-shift">${adv.dutyShift || ''}</div>
-            <div class="bus-grid">${bars}</div>
-            <div class="bus-schematic-strip">
-              <svg width="100%" height="56" viewBox="0 0 960 56" role="img" aria-label="母线负荷概览">
-                <line x1="20" y1="22" x2="940" y2="22" stroke="#1e293b" stroke-width="4"/>
-                <rect x="110" y="10" width="90" height="24" rx="4" fill="#eff6ff" stroke="#2563eb"/>
-                <text x="155" y="26" text-anchor="middle" fill="#1d4ed8" font-size="11">主变进线 A</text>
-                <rect x="435" y="10" width="90" height="24" rx="4" fill="#fef3c7" stroke="#d97706"/>
-                <text x="480" y="26" text-anchor="middle" fill="#92400e" font-size="11">母联开关</text>
-                <rect x="760" y="10" width="90" height="24" rx="4" fill="#eff6ff" stroke="#2563eb"/>
-                <text x="805" y="26" text-anchor="middle" fill="#1d4ed8" font-size="11">主变进线 B</text>
-              </svg>
-            </div>
-          </div>
-        `;
-      })
-      .catch(() => {});
-  });
-
   const unsub = store.subscribe((_s, detail) => {
-    if (disposed) return;
-    if (detail.type === 'feeder-updated' || detail.type === 'station-loaded') {
-      renderSummary();
-      renderTable();
-      renderEditor();
+    if (detail.type !== 'feeder-updated') return;
+    const f = store.getFeeder(detail.feederId);
+    if (!f) return;
+    renderSummary();
+    updateRow(f);
+    if (f.id === store.activeFeederId) {
+      updateEditorReadouts(f, detail.evaluation || store.evalMap.get(f.id));
     }
   });
 
+  let disposed = false;
   return () => {
     disposed = true;
     unsub();

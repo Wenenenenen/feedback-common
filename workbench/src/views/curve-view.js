@@ -1,11 +1,24 @@
 import {
-  getCoreDeviceCatalog,
+  CORE_DEVICE_CATALOG,
   lookupCatalogDevice,
+} from '../curve/catalog.js';
+import { EXTENDED_DEVICES } from '../curve/extended-data.js';
+import {
   interpolateDeviceTimeSec,
   buildPlotSeries,
   calcTripTimeSec,
   renderCoordinationSvg,
-} from '../domain/index.js';
+} from '../curve/math.js';
+
+// The combined device library is derived once and reused by every curve visit,
+// so reopening a feeder never re-downloads or rebuilds it.
+let ALL_DEVICES = null;
+function getAllDevices() {
+  if (!ALL_DEVICES) {
+    ALL_DEVICES = [...CORE_DEVICE_CATALOG, ...EXTENDED_DEVICES];
+  }
+  return ALL_DEVICES;
+}
 
 export function renderCurveView(container, store, feederId, navigate) {
   const f = store.getFeeder(feederId) || store.getFeeder(store.activeFeederId) || store.station.feeders[0];
@@ -17,8 +30,10 @@ export function renderCurveView(container, store, feederId, navigate) {
   const inc = store.getIncomer(f.upstreamId);
   const series = buildPlotSeries(f, inc);
   let cursorFaultA = f.maxFaultA;
-  let selectedDeviceId = f.refDeviceId || getCoreDeviceCatalog()[0].id;
-  let allDevices = [...getCoreDeviceCatalog()];
+  const allDevices = getAllDevices();
+  let selectedDeviceId = f.refDeviceId && allDevices.some((d) => d.id === f.refDeviceId)
+    ? f.refDeviceId
+    : allDevices[0].id;
 
   container.innerHTML = `
     <div class="subview-bar">
@@ -186,25 +201,7 @@ export function renderCurveView(container, store, feederId, navigate) {
   });
 
   populateDeviceSelect();
-  renderStepRows(lookupCatalogDevice(selectedDeviceId, allDevices));
+  updateReadoutsAndPlot();
 
-  let disposed = false;
-  requestAnimationFrame(() => {
-    fetch(`/data/curve-extended-fuses.json?_t=${Date.now()}`)
-      .then((r) => r.json())
-      .then((payload) => {
-        if (disposed) return;
-        const extra = Array.isArray(payload.devices) ? payload.devices : [];
-        allDevices = [...getCoreDeviceCatalog(), ...extra];
-        populateDeviceSelect(deviceSearch.value);
-        updateReadoutsAndPlot();
-      })
-      .catch(() => {
-        if (!disposed) updateReadoutsAndPlot();
-      });
-  });
-
-  return () => {
-    disposed = true;
-  };
+  return () => {};
 }

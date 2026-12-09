@@ -1,21 +1,4 @@
-import { CORE_DEVICE_CATALOG } from './catalog-data.js';
-
-export const CURVE_PARAMS = {
-  IEC_SI: { name: 'IEC 标准反时限 (SI)', A: 0.14, p: 0.02, B: 0 },
-  IEC_VI: { name: 'IEC 非常反时限 (VI)', A: 13.5, p: 1.0, B: 0 },
-  IEC_EI: { name: 'IEC 极端反时限 (EI)', A: 80.0, p: 2.0, B: 0 },
-  IEEE_MI: { name: 'IEEE 中等反时限 (MI)', A: 0.0515, p: 0.02, B: 0.114 },
-  IEEE_VI: { name: 'IEEE 非常反时限 (VI)', A: 19.61, p: 2.0, B: 0.491 },
-};
-
-export const INST_TRIP_SEC = 0.035;
-
-const catalogIndex = new Map();
-for (const dev of CORE_DEVICE_CATALOG) {
-  catalogIndex.set(dev.id, dev);
-}
-
-const plottedSeriesCache = new Map();
+import { CURVE_PARAMS, INST_TRIP_SEC } from './params.js';
 
 export function calcTripTimeSec(setting, faultCurrentA) {
   const pickup = Number(setting.pickupA);
@@ -109,40 +92,15 @@ export function evaluateFeederProtection(feeder, incomer) {
   };
 }
 
+export { evaluateFeederProtection as evaluateSingleFeeder };
+
 export function computeStationMatrix(station) {
   const incomerMap = new Map(station.incomers.map((inc) => [inc.id, inc]));
   const evalMap = new Map();
-  const feeders = station.feeders;
-  let crossChecks = 0;
-
-  for (let i = 0; i < feeders.length; i++) {
-    const f = feeders[i];
-    const inc = incomerMap.get(f.upstreamId);
-    evalMap.set(f.id, evaluateFeederProtection(f, inc));
-
-    for (let j = 0; j < feeders.length; j++) {
-      const other = feeders[j];
-      const probeStart = Math.max(f.pickupA, other.pickupA) * 1.25;
-      for (let s = 0; s < 64; s++) {
-        const cur = probeStart * (1 + s * 0.3);
-        const t1 = calcTripTimeSec(f, cur);
-        const t2 = calcTripTimeSec(other, cur);
-        if (Math.abs(t1 - t2) < 0.05) {
-          crossChecks++;
-        }
-      }
-    }
+  for (const f of station.feeders) {
+    evalMap.set(f.id, evaluateFeederProtection(f, incomerMap.get(f.upstreamId)));
   }
-  return { evalMap, crossChecks };
-}
-
-export function getCoreDeviceCatalog() {
-  return CORE_DEVICE_CATALOG;
-}
-
-export function lookupCatalogDevice(deviceId, extraDevices = []) {
-  if (catalogIndex.has(deviceId)) return catalogIndex.get(deviceId);
-  return extraDevices.find((d) => d.id === deviceId) || CORE_DEVICE_CATALOG[0];
+  return { evalMap };
 }
 
 export function interpolateDeviceTimeSec(device, faultCurrentA) {
@@ -162,10 +120,9 @@ export function interpolateDeviceTimeSec(device, faultCurrentA) {
   return Infinity;
 }
 
+// Curve series are always rebuilt from the live feeder snapshot, so edits made
+// in the ledger are reflected immediately and no stale per-feeder cache leaks.
 export function buildPlotSeries(feeder, incomer) {
-  if (plottedSeriesCache.has(feeder.id)) {
-    return plottedSeriesCache.get(feeder.id);
-  }
   const currents = [];
   for (let k = 0; k < 90; k++) {
     currents.push(100 * Math.pow(200, k / 89));
@@ -178,8 +135,7 @@ export function buildPlotSeries(feeder, incomer) {
         .map((cur) => [cur, calcTripTimeSec(incomer, cur)])
         .filter(([, t]) => Number.isFinite(t) && t >= 0.01 && t <= 100)
     : [];
-  const evalResult = evaluateFeederProtection(feeder, incomer);
-  const series = {
+  return {
     feederSnapshot: {
       pickupA: feeder.pickupA,
       tms: feeder.tms,
@@ -188,10 +144,8 @@ export function buildPlotSeries(feeder, incomer) {
     },
     feederPts,
     incomerPts,
-    evalResult,
+    evalResult: evaluateFeederProtection(feeder, incomer),
   };
-  plottedSeriesCache.set(feeder.id, series);
-  return series;
 }
 
 export function renderCoordinationSvg(series, feeder, refDevice, cursorFaultA) {
