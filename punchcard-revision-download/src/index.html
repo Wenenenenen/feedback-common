@@ -1,1 +1,96 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>织机孔卡改版台</title><style>*{box-sizing:border-box}body{font:17px system-ui;background:#edf2ed;color:#20382f;margin:0}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:28px}header,section,article{background:white;padding:14px;margin:8px 0;border-radius:8px}label,button{margin:4px}button,input{padding:8px;font:inherit}button{background:#e0ebe7;color:#173f34;border:1px solid #91aa9f;border-radius:5px;cursor:pointer}#status{font-weight:bold}#view{overflow:auto;max-height:64vh}article,span{overflow-wrap:anywhere}</style><main><h1>织机孔卡改版台</h1><header><div id="scale"></div><label>卡片编号 <input type="number" min="1" value="1" id="item"></label><label>输入值 <input id="value" value="1"></label><div><button id="b1">读取整套卡</button><button id="b2">替换当前卡版本</button><button id="b3">校验当前套卡</button></div></header><p id="status" aria-live="polite"></p><section id="view"></section></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>织机孔卡改版台</title>
+<style>
+  :root{
+    --ink:#20382f; --green:#173f34; --mint:#e0ebe7; --mint-deep:#cfe0d9;
+    --line:#91aa9f; --bg:#edf2ed; --card:#ffffff; --accent:#2f7d5b;
+    --amber-bg:#fdf0d9; --amber-line:#d9b36c; --amber-ink:#8a5a12; --bad:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{font:17px system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);margin:0}
+  main{max-width:1180px;margin:auto;padding:24px}
+  h1{font-size:28px;margin:.2em 0 .3em}
+  h2{font-size:19px;margin:0 0 8px}
+  h3{font-size:15px;margin:12px 0 4px}
+  header,section,aside{background:var(--card);padding:14px;margin:8px 0;border-radius:8px}
+  label,button{margin:4px}
+  button,input{padding:8px;font:inherit}
+  button{background:var(--mint);color:var(--green);border:1px solid var(--line);border-radius:5px;cursor:pointer}
+  button:hover{background:var(--mint-deep)}
+  button:active{transform:translateY(1px)}
+  #scale{color:#4c635a;font-size:.95em}
+  .hint{color:#5a7268;font-size:.86em;margin:6px 4px 0}
+  #status{font-weight:bold;min-height:1.5em;margin:8px 4px}
+  body[data-ready="busy"] #status::before{content:"… ";color:var(--accent)}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:12px;align-items:start}
+  #view{overflow:auto;max-height:66vh;padding:10px 14px;position:relative}
+  #view p.card-row{margin:7px 0;padding:2px 6px;border-radius:6px;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;overflow-wrap:anywhere}
+  #view p.card-row.updated{background:#f1f9f5;outline:2px solid #7fc4a3}
+  .card-lead{font-weight:700;white-space:nowrap}
+  .holes{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;letter-spacing:2px;font-size:1.06em;white-space:nowrap}
+  .row-sep{color:#93a79d}
+  .rev-badge{font-size:.82em;background:var(--mint);color:var(--green);border:1px solid var(--line);border-radius:999px;padding:1px 10px;white-space:nowrap}
+  .rev-badge.v2{background:var(--amber-bg);border-color:var(--amber-line);color:var(--amber-ink)}
+  .card-row.updated .rev-badge{animation:badge-pop .55s ease}
+  @keyframes badge-pop{0%{transform:scale(1)}45%{transform:scale(1.22)}100%{transform:scale(1)}}
+  .hole-count{color:#5a7268;font-size:.85em;white-space:nowrap}
+  #audit{position:sticky;top:12px;max-height:66vh;overflow:auto;scrollbar-width:thin}
+  .audit-line{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px dashed #d3ded8}
+  .audit-line>span{color:#4c635a}
+  .audit-line strong{font-size:1.3em;color:var(--green)}
+  #consistency.ok{color:var(--accent);white-space:nowrap}
+  #consistency.bad{color:var(--bad);text-align:right}
+  .audit-note{font-size:.8em;color:#5a7268;line-height:1.55;margin:10px 2px 0}
+  #cardHoles{list-style:none;margin:6px 0 0;padding:0;font-size:.82em;columns:2;column-gap:10px}
+  #cardHoles li{display:flex;align-items:baseline;justify-content:space-between;gap:4px;padding:2px 5px;border-radius:4px;break-inside:avoid;white-space:nowrap}
+  #cardHoles li.changed{background:var(--amber-bg);color:var(--amber-ink);font-weight:700}
+  #cardHoles .li-card{color:#4c635a}
+  #cardHoles li.changed .li-card{color:var(--amber-ink)}
+  #cardHoles .li-ver{font-weight:700;color:var(--green)}
+  #cardHoles li.changed .li-ver{color:var(--amber-ink)}
+  #cardHoles .li-holes{color:#5a7268}
+  @media (max-width:880px){
+    .layout{grid-template-columns:1fr}
+    #audit{position:static;max-height:none}
+    #cardHoles{columns:3}
+  }
+  @media (max-width:560px){
+    main{padding:14px}
+    .holes{font-size:.8em;letter-spacing:.5px}
+    header input{width:7em}
+    #value{width:8em}
+  }
+</style>
+<main>
+  <h1>织机孔卡改版台</h1>
+  <header>
+    <div id="scale"></div>
+    <label>卡片编号 <input type="number" min="1" max="60" value="1" id="item" aria-label="卡片编号"></label>
+    <label>输入值 <input id="value" value="1" aria-label="输入值"></label>
+    <div>
+      <button id="b1" type="button">读取整套卡</button>
+      <button id="b2" type="button">替换当前卡版本</button>
+      <button id="b3" type="button">校验当前套卡</button>
+    </div>
+    <p class="hint">先读取整套卡；在「卡片编号」中选定要改版的卡，点「替换当前卡版本」在 v1 / v2 之间切换。每张卡的每个版次正文只传输一次，切回已看过的版次直接使用缓存。</p>
+  </header>
+  <p id="status" aria-live="polite">整套孔卡待核</p>
+  <div class="layout">
+    <section id="view" aria-label="卡片孔纹列表"></section>
+    <aside id="audit" aria-label="整套孔数校验栏">
+      <h2>校验栏</h2>
+      <div class="audit-line"><span>整套孔数</span><strong id="totalHoles">—</strong></div>
+      <div class="audit-line"><span>卡片张数</span><b id="cardCount">0</b></div>
+      <div class="audit-line"><span>当前版次</span><b id="versionMix">—</b></div>
+      <div class="audit-line"><span>一致性</span><b id="consistency">待读取</b></div>
+      <h3>各卡孔数（卡号 · 版次 · 孔数）</h3>
+      <ul id="cardHoles"></ul>
+      <p class="audit-note">版次选择、孔纹与整套孔数由同一份状态派生；每个「卡号＋版次」正文只传输一次，切回已看过的版次直接用缓存。</p>
+    </aside>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</html>
