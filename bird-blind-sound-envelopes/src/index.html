@@ -1,1 +1,88 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>鸟鸣盲听波形册</title><style>*{box-sizing:border-box}body{font:17px system-ui;background:#edf2ed;color:#20382f;margin:0}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:28px}header,section,article{background:white;padding:14px;margin:8px 0;border-radius:8px}label,button{margin:4px}button,input{padding:8px;font:inherit}button{background:#e0ebe7;color:#173f34;border:1px solid #91aa9f;border-radius:5px;cursor:pointer}#status{font-weight:bold}#view{overflow:auto;max-height:64vh}article,span{overflow-wrap:anywhere}</style><main><h1>鸟鸣盲听波形册</h1><header><div id="scale"></div><label>声段编号 <input type="number" min="1" value="1" id="item"></label><label>输入值 <input id="value" value="1"></label><div><button id="b1">展开波形册</button><button id="b2">试听指定声段</button><button id="b3">标记峰点</button></div></header><p id="status" aria-live="polite"></p><section id="view"></section></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鸟鸣盲听波形册</title>
+<style>
+:root{--ink:#20382f;--green:#527c68;--green-dark:#173f34;--bg:#edf2ed;--card:#ffffff;--line:#91aa9f;--mark:#d62828;--mark-soft:#fdecec;--accent:#e0ebe7}
+*{box-sizing:border-box}
+body{font:17px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);margin:0}
+main{max-width:1080px;margin:auto;padding:24px}
+h1{font-size:28px;margin:.15em 0 .35em}
+h2{font-size:19px;margin:0}
+header,section.detail,article.card{background:var(--card);padding:14px 16px;margin:10px 0;border-radius:10px;border:1px solid #d7e2dc}
+header .row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}
+#scale{font-weight:700;color:var(--green-dark);width:100%}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#416053}
+label .lab{font-weight:600;color:var(--green-dark)}
+input{padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:6px;width:120px;background:#fff;color:var(--ink)}
+#value{width:170px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{padding:8px 14px;font:inherit;background:var(--accent);color:var(--green-dark);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+button:hover{background:#d2e4dd}
+button:focus-visible{outline:3px solid #2f6b54;outline-offset:2px}
+button.primary{background:#2f6b54;color:#fff;border-color:#2f6b54}
+button.primary:hover{background:#275945}
+button.danger{background:#f3e3e3;color:#8c1d1d;border-color:#d9a7a7}
+#status{font-weight:700;min-height:1.6em;margin:10px 2px 2px}
+#now-playing{font-size:14px;color:var(--green-dark);margin-top:8px}
+#view{overflow:auto;max-height:72vh}
+.detail-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 12px;border-radius:999px;font-size:13px;font-weight:700;background:#eef3f0;color:#5a7268;border:1px solid #cfddd6;white-space:nowrap}
+.badge.marked{background:var(--mark-soft);color:var(--mark);border-color:#f0b4b4}
+#detail-canvas{width:100%;max-width:640px;height:auto;border:1px solid #e3ebe6;border-radius:6px;background:#fbfdfc;cursor:crosshair;display:block;margin:12px 0 8px}
+.detail-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+#detail-peak{font-size:14px;color:#416053}
+.hint{font-size:13px;color:#5a7268;margin:10px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:10px;margin-top:12px}
+article.card{margin:0;padding:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}
+article.card:hover{border-color:#7fa393}
+article.card.current{border-color:#2f6b54;box-shadow:0 0 0 2px rgba(47,107,84,.28)}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:700}
+.card canvas.thumb{width:100%;height:auto;display:block;margin:6px 0;border-radius:4px;background:#fbfdfc}
+.card .mark-badge{font-size:12px;padding:1px 8px}
+.card-actions{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.card-actions button{padding:4px 12px;font-size:13px}
+.card-k{font-size:12px;color:var(--mark);font-weight:700}
+@media (max-width:640px){main{padding:12px}body{font-size:16px}#view{max-height:none}}
+</style>
+<main>
+  <h1>鸟鸣盲听波形册</h1>
+  <header>
+    <div id="scale"></div>
+    <div class="row">
+      <label><span class="lab">当前声段编号</span>
+        <input type="number" min="1" max="48" value="1" id="item" aria-label="当前声段编号">
+      </label>
+      <label><span class="lab">峰点区间（0–31，从左到右）</span>
+        <input id="value" value="1" inputmode="numeric" aria-label="峰点区间序号，0 到 31">
+      </label>
+      <div class="btns">
+        <button id="b1" class="primary" type="button">展开波形册</button>
+        <button id="b2" type="button">试听当前声段</button>
+        <button id="b3" type="button">标记峰点</button>
+        <button id="b4" class="danger" type="button">停止试听</button>
+      </div>
+    </div>
+    <div id="now-playing" aria-live="polite">尚未试听：展开波形册只下载 32 峰摘要；首次试听某段时才请求该段原声。</div>
+  </header>
+  <p id="status" aria-live="polite">每段含 32 个等长区间</p>
+  <section id="view" aria-label="鸟鸣波形册">
+    <article class="detail" id="detail-card">
+      <div class="detail-head">
+        <h2 id="detail-title">第 1 段</h2>
+        <span class="badge" id="detail-mark">未标记峰点</span>
+      </div>
+      <canvas id="detail-canvas" width="640" height="160" role="img"
+              aria-label="当前声段的 32 区间波形大图，点击峰柱可把该区间标记为峰点"></canvas>
+      <div class="detail-actions">
+        <button id="detail-play" type="button">试听第 1 段</button>
+        <span id="detail-peak">展开波形册后显示峰值读数</span>
+      </div>
+      <p class="hint">每个区间含 128 个采样，柱高是该区间的 16 位绝对峰值。在「峰点区间」填入 0–31 后点「标记峰点」，或直接点击上方大图中的峰柱；标记按声段编号分别保存（本机记忆），切换到其他段不会串位，返回旧段仍显示原标记并可试听对应录音。</p>
+    </article>
+    <div id="album-grid" class="grid" aria-label="全部声段波形缩略图"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</html>
