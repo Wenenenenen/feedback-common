@@ -1,9 +1,121 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>吊具检点键盘台</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:5px}main button{margin:0}</style>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>吊具检点键盘台</title><style>
+body{font:18px system-ui;margin:32px;color:#1b2433}
+button,input,select{font:inherit;margin:6px}
+output{display:block;margin:18px 0;min-height:1.4em;color:#33415c}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:5px}
+main button{margin:0;padding:6px 8px;border:1px solid #b9c4d6;border-radius:6px;background:#f7f9fd;color:#1b2433;cursor:pointer}
+main button:hover{background:#eaf1ff;border-color:#8fb0f2}
+main button:disabled{background:#eef1f6;color:#9aa4b5;border-color:#d7dce6;cursor:not-allowed}
+main button:focus{outline:3px solid #1769ff;outline-offset:1px}
+</style>
 <h1>吊具检点键盘台</h1>
-<label><input id="filter" type="checkbox">只看待检</label><main id="area"></main><output id="o"></output><script>
-const cells=Array.from({length:192},(_,i)=>Object.assign(document.createElement('button'),{textContent:'吊具 '+(i+1),disabled:i%11===0}));
+<label><input id="filter" type="checkbox">只看待检</label><main id="area" aria-label="吊具盘面"></main><output id="o" aria-live="polite"></output><script>
+(()=>{
+'use strict';
+const area=document.getElementById('area');
+const filter=document.getElementById('filter');
+const out=document.getElementById('o');
+const TOTAL=192;
+const ROW_TOL=6;    // 同一网格行内 top 的允许偏差（px），行间距远大于此
+const TIE_EPS=1;    // 中心距差在此范围内视为同距，同距优先左边
+
+// 192 件吊具：文案与停用/折叠规则保持素材约定
+// i%11===0 为停用项（disabled，仍占网格位但不可落焦）
+// 勾选“只看待检”后 i%3===0 的项折叠（hidden，退出网格排布）
+const cells=Array.from({length:TOTAL},(_,i)=>{
+  const b=document.createElement('button');
+  b.type='button';
+  b.textContent='吊具 '+(i+1);
+  b.disabled=i%11===0;
+  return b;
+});
 area.append(...cells);
-filter.onchange=()=>cells.forEach((c,i)=>c.hidden=filter.checked&&i%3===0);
-area.onkeydown=e=>{if(e.key!=='ArrowRight')return;e.preventDefault();for(const c of cells){c.style.outlineWidth=c.style.outlineWidth==='1px'?'2px':'1px';c.style.paddingLeft=c.style.paddingLeft==='5px'?'9px':'5px';c.getBoundingClientRect()}
-const i=(cells.indexOf(document.activeElement)+1)%cells.length;cells[i].focus();o.textContent='目标 '+(i+1)};
+
+filter.addEventListener('change',()=>{
+  const fold=filter.checked;
+  for(let i=0;i<cells.length;i++) cells[i].hidden=fold&&i%3===0;
+});
+
+// 每次按键都按“眼前”的真实渲染几何定位：
+// 这里只批量读取、绝不交错写样式，192 次 getBoundingClientRect 合并为同一次布局，
+// 因此筛选切换、窗口缩放或外部改写停用/折叠状态后，下一次移动立刻按新排布计算。
+function readBoard(){
+  const items=[];
+  for(let i=0;i<cells.length;i++){
+    const el=cells[i];
+    if(el.hidden) continue;                 // 折叠项不进盘面
+    const r=el.getBoundingClientRect();
+    if(r.width===0&&r.height===0) continue; // display:none 兜底
+    items.push({i,el,available:!el.disabled,top:r.top,left:r.left,cx:r.left+r.width/2});
+  }
+  items.sort((a,b)=>(a.top-b.top)||(a.left-b.left));
+  const rows=[];
+  for(const it of items){
+    let row=rows[rows.length-1];
+    if(!row||Math.abs(it.top-row.top)>ROW_TOL){
+      row={top:it.top,items:[]};
+      rows.push(row);
+    }
+    it.row=rows.length-1;
+    row.items.push(it);
+  }
+  return {items,rows};
+}
+
+// 目标行内选列：距原列中心最近；距离相同（含亚像素/近同距）时取更靠左者
+function pickClosestColumn(candidates,fromX){
+  let best=null;
+  for(const it of candidates){
+    if(!best){best=it;continue;}
+    const d=Math.abs(it.cx-fromX),bd=Math.abs(best.cx-fromX);
+    if(d<bd-TIE_EPS){
+      best=it;                                  // 明显更近
+    }else if(Math.abs(d-bd)<=TIE_EPS&&it.cx<best.cx){
+      best=it;                                  // 同距（含浮点/亚像素近同距）优先左边
+    }
+  }
+  return best;
+}
+
+function move(key){
+  const board=readBoard();
+  const cur=board.items.find(it=>it.el===document.activeElement);
+  if(!cur) return; // 焦点不在盘面吊具上时不擅自移动
+
+  let target=null;
+  if(key==='ArrowLeft'||key==='ArrowRight'){
+    // 左右：只在当前可见行内，找方向上最近的一件可用吊具（自动跳过停用项）
+    const right=key==='ArrowRight';
+    const peers=board.rows[cur.row].items.filter(it=>it.available&&
+      (right?it.cx>cur.cx+0.5:it.cx<cur.cx-0.5));
+    if(peers.length){
+      peers.sort((a,b)=>right?(a.cx-b.cx):(b.cx-a.cx));
+      target=peers[0];
+    }
+  }else{
+    // 上下：沿方向找最近的“至少有一件可用项”的行（整行停用/折叠则跳过），
+    // 再在该行选最接近原列的位置，同距优先左边
+    const dir=key==='ArrowDown'?1:-1;
+    for(let ri=cur.row+dir;ri>=0&&ri<board.rows.length;ri+=dir){
+      const avail=board.rows[ri].items.filter(it=>it.available);
+      if(!avail.length) continue;
+      target=pickClosestColumn(avail,cur.cx);
+      break;
+    }
+  }
+
+  if(target){
+    target.el.focus();          // 真实焦点，不是只改显示文字
+    out.textContent='目标 '+(target.i+1);
+  }
+  // 到边缘且找不到目标：不调用 focus，document.activeElement 保持原焦点
+}
+
+area.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'&&e.key!=='ArrowUp'&&e.key!=='ArrowDown') return;
+  e.preventDefault();          // 阻止方向键默认滚动，焦点移动完全由盘面规则决定
+  move(e.key);
+});
+})();
 </script>
+</html>
