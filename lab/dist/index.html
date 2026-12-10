@@ -1,9 +1,102 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>借展箱签预审</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>借展箱签预审</title>
+<style>
+body{font:18px system-ui;margin:32px}
+button,input,select{font:inherit;margin:6px}
+#papers{margin-top:18px}
+#papers iframe{display:block;width:100%;height:200px;border:1px solid #777;border-radius:6px;background:#fff}
+</style>
 <h1>借展箱签预审</h1>
-<select id="box" aria-label="箱号"></select><button id="close">收起</button><main id="papers"></main><script>
-box.innerHTML='<option value="">请选择</option>'+Array.from({length:12},(_,i)=>'<option>'+(i+1)+'</option>').join('');
-function make(k){const f=document.createElement('iframe');f.src='/label/'+k;f.title='箱签 '+k;f.hidden=true;papers.append(f)}
-if(!location.search)for(let k=1;k<=12;k++)make(k);
-box.onchange=()=>{const k=box.value;if(k&&!papers.querySelector('[src="/label/'+k+'"]'))make(k);for(const f of papers.children)f.hidden=f.getAttribute('src')!=='/label/'+k};
-document.querySelector('#close').onclick=()=>{for(const f of papers.children)f.hidden=true;box.value=''};
+<label for="box">箱号</label><select id="box" aria-label="箱号"></select><button id="close" type="button">收起</button><main id="papers"></main>
+<script>
+(function () {
+  'use strict';
+  var BOX_COUNT = 12;
+  var box = document.getElementById('box');
+  var closeBtn = document.getElementById('close');
+  var papers = document.getElementById('papers');
+
+  // 每个箱子各自的收件备注未交稿，按箱号保存在本页面会话内。
+  // 用 has 区分「用户清空成空字符串」与「从未编辑、应沿用签纸默认值 待核」。
+  var drafts = new Map();
+  // 当前在页的唯一一份完整箱签文档；null 表示没有打开任何签纸（已收起）。
+  var active = null;
+  var openSeq = 0;
+
+  box.innerHTML = '<option value="">请选择</option>' +
+    Array.from({ length: BOX_COUNT }, function (_, i) {
+      var k = i + 1;
+      return '<option value="' + k + '">' + k + '</option>';
+    }).join('');
+
+  function noteOf(frame) {
+    // 箱签与目录同源，可直接读取独立签纸文档里的备注输入框。
+    try {
+      var doc = frame.contentDocument;
+      var input = doc && doc.querySelector('input');
+      return input ? input.value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveActiveDraft() {
+    if (!active) return;
+    var value = noteOf(active.frame);
+    if (value !== null) drafts.set(active.k, value);
+  }
+
+  function dropActiveFrame() {
+    if (!active) return;
+    var frame = active.frame;
+    active = null;
+    // 立即把这份完整签纸文档从页面卸载：不是 hidden 隐藏保留，文档计数随之归零。
+    frame.remove();
+  }
+
+  function collapse() {
+    saveActiveDraft(); // 收起前把当前箱的备注存入各自草稿
+    dropActiveFrame(); // 收起后在页完整箱签文档回到 0 份
+    box.value = '';
+  }
+
+  function openBox(k) {
+    k = String(k);
+    if (!/^(?:[1-9]|1[0-2])$/.test(k)) { collapse(); return; }
+    if (active && active.k === k && active.frame.isConnected) return;
+
+    saveActiveDraft(); // 换箱先保存离开箱子的备注
+    dropActiveFrame(); // 同一事件任务内先卸旧文档，保证同时在页的完整签纸最多 1 份
+
+    var seq = ++openSeq;
+    var frame = document.createElement('iframe');
+    frame.title = '箱签 ' + k;
+    frame.setAttribute('aria-label', '箱签 ' + k + ' 完整签纸');
+
+    frame.addEventListener('load', function () {
+      // 只恢复这一份文档自己的草稿。若该文档已被换箱/收起移除（响应晚到），
+      // 或它已不是当前槽位，直接忽略：晚到的旧签纸绝不会重新弹开。
+      if (!frame.isConnected || !active || active.frame !== frame || active.seq !== seq) return;
+      try {
+        var doc = frame.contentDocument;
+        var input = doc && doc.querySelector('input');
+        if (input && drafts.has(k)) input.value = drafts.get(k);
+      } catch (e) { /* 同源服务，正常不会进入 */ }
+    });
+
+    frame.src = '/label/' + k;
+    papers.appendChild(frame);
+    active = { k: k, frame: frame, seq: seq };
+  }
+
+  box.addEventListener('change', function () {
+    if (box.value) openBox(box.value);
+    else collapse();
+  });
+  closeBtn.addEventListener('click', collapse);
+})();
 </script>
+</html>
