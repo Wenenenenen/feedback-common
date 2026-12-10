@@ -1,6 +1,119 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>包裹分拨试算</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>包裹分拨试算</title>
+<style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}</style>
 <h1>包裹分拨试算</h1>
-<label>重量上限 <input id="limit" type="number" min="1" max="99" value="20"></label><button id="run">试算</button><button id="cancel">取消</button><output id="o">待试算</output><script>
-cancel.onclick=()=>o.textContent='已取消';
-run.onclick=()=>{const lim=+limit.value;o.textContent='试算中';setTimeout(()=>{const n=location.search?40:60000;let total=0;for(let i=0;i<n;i++)if(i%100<lim)total++;const end=performance.now()+(n===60000?140:0);while(performance.now()<end){};setTimeout(()=>o.textContent='上限 '+lim+' / '+total+' 件',130)},30)};
+<label>重量上限 <input id="limit" type="number" min="1" max="99" value="20"></label><button id="run" type="button">试算</button><button id="cancel" type="button">取消</button><output id="o" aria-live="polite">待试算</output>
+<!-- 计算线程脚本：以内联 Blob Worker 方式加载。preview.cjs 对任意路径都返回本页，
+     因此不能引用外部 worker.js，必须把 worker 源码内嵌在这里。 -->
+<script id="trial-worker" type="text/js-worker">
+'use strict';
+/* 与起始版本完全一致的负载口径：同一批 60,000 件包裹，第 i 件的重量按 i % 100
+   分布；重量上限为 limit 时，可分拨件数即满足 i % 100 < limit 的下标个数。
+   重活（含 60,000 件批次约 140ms 的合成持续负载）全部在 Worker 线程执行，
+   主线程不再出现 >=50ms 的长任务，取消点击也不会被计算堵住。 */
+self.onmessage = function (event) {
+  var job = event.data;
+  /* 保留原页面的调度节奏：提交后 30ms 开始计算，计算结束再隔 130ms 回传渲染。
+     这些定时器都在 Worker 内，等待期间主线程完全空闲。 */
+  setTimeout(function () {
+    var total = 0;
+    for (var i = 0; i < job.n; i++) {
+      if (i % 100 < job.limit) total++;
+    }
+    if (job.busyMs > 0) {
+      var deadline = performance.now() + job.busyMs;
+      while (performance.now() < deadline) { }
+    }
+    setTimeout(function () {
+      self.postMessage({ id: job.id, limit: job.limit, total: total });
+    }, job.renderDelayMs);
+  }, job.startDelayMs);
+};
 </script>
+<script>
+(function () {
+  'use strict';
+
+  var out = document.getElementById('o');
+  var limitInput = document.getElementById('limit');
+  var runButton = document.getElementById('run');
+  var cancelButton = document.getElementById('cancel');
+
+  var workerSource = document.getElementById('trial-worker').textContent;
+  var workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+
+  /* 与起始脚手架相同的规模开关：URL 带任意查询参数时走 40 件对照页，
+     默认地址是 60,000 件的正式批次。 */
+  var BATCH_SIZE = location.search ? 40 : 60000;
+  var BUSY_MS = BATCH_SIZE === 60000 ? 140 : 0;
+  var START_DELAY_MS = 30;
+  var RENDER_DELAY_MS = 130;
+
+  /* 单调递增的提交代号（generation）。任何时刻只有最新一代提交的结果允许上屏；
+     取消也会递增代号，使此前所有在途回传全部失效。 */
+  var generation = 0;
+  var currentWorker = null;
+
+  function stopWorker() {
+    if (currentWorker) {
+      /* terminate 会立即销毁计算线程：旧任务（包括忙等中的重负载）物理停止，
+         不可能再把结果 post 回主线程覆盖界面。 */
+      currentWorker.terminate();
+      currentWorker = null;
+    }
+  }
+
+  function runTrial() {
+    /* 要求一：在点击提交的同一个同步任务里快照重量上限。
+       提交之后用户再修改输入框，不会改变本笔试算使用的上限。 */
+    var limit = Number(limitInput.value);
+    var id = ++generation;
+
+    out.textContent = '试算中';
+
+    /* 要求二：上一笔尚未完成就再次提交时，先终止旧 Worker。
+       旧计算被取消，新提交成为唯一在跑的一代，结果只认最后一次提交。 */
+    stopWorker();
+    var worker = new Worker(workerUrl);
+    currentWorker = worker;
+
+    worker.onmessage = function (event) {
+      var result = event.data;
+      /* 双保险：代号不符或已不是当前 Worker 的回传（过期提交/已取消任务）一律丢弃。 */
+      if (!result || result.id !== generation || currentWorker !== worker) return;
+      /* 显示内容同时包含“提交时的上限”和按该上限统计出的件数。 */
+      out.textContent = '上限 ' + result.limit + ' / ' + result.total + ' 件';
+      worker.terminate();
+      if (currentWorker === worker) currentWorker = null;
+    };
+    worker.onerror = function () {
+      /* 内联同源 Worker 理论上不会出错；兜底只清理引用，不伪造结果。 */
+      if (currentWorker === worker) currentWorker = null;
+    };
+
+    worker.postMessage({
+      id: id,
+      limit: limit,
+      n: BATCH_SIZE,
+      busyMs: BUSY_MS,
+      startDelayMs: START_DELAY_MS,
+      renderDelayMs: RENDER_DELAY_MS
+    });
+  }
+
+  function cancelTrial() {
+    /* 要求三：取消立即生效——作废当前代号、杀掉计算线程，并把输出停在“已取消”。
+       之后没有任何在途回调能改写输出；状态会一直保持，直到用户主动再次点击“试算”。 */
+    generation++;
+    stopWorker();
+    out.textContent = '已取消';
+  }
+
+  runButton.addEventListener('click', runTrial);
+  cancelButton.addEventListener('click', cancelTrial);
+})();
+</script>
+</html>
