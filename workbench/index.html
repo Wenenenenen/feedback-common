@@ -1,1 +1,164 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>堤闸巡检交接</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>堤闸巡检交接</h1><style>#box{height:330px;overflow:auto;overflow-anchor:none}section{height:48px}#alerts div{height:36px}</style><button id="push">接收交接补记</button><button id="clear">撤回补记</button><p>交接状态 <output id="status">待接收</output></p><div id="box"><div id="alerts"></div><main></main></div><script>document.querySelector('main').innerHTML=Array.from({length:64},(_,i)=>'<section>闸位 '+(i+1)+'　<input aria-label="闸位 '+(i+1)+'"></section>').join('');push.onclick=async()=>{document.querySelector('output').textContent='接收中';alerts.innerHTML=(await(await fetch('/notes')).json()).map(x=>'<div>'+x+'</div>').join('');document.querySelector('output').textContent='完成'};clear.onclick=()=>{alerts.replaceChildren();document.querySelector('output').textContent='已撤回'}</script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>堤闸巡检交接</title>
+<style>
+  body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}
+  h1{font-size:1.6rem}
+  button,input,select{font:inherit;margin:.15rem}
+  button{cursor:pointer}
+  output{font-weight:650}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:1rem 0}
+  .status{margin:.15rem}
+  #box{height:330px;overflow:auto;overflow-anchor:none;border:1px solid #cbd7d9;border-radius:6px;background:#fff}
+  #alerts{background:#eef5f3}
+  #alerts:empty{display:none}
+  #alerts div{height:36px;line-height:36px;padding:0 .75rem;border-bottom:1px solid #d7e3e0;color:#245a50}
+  main section{height:48px;display:flex;align-items:center;padding:0 .75rem;border-bottom:1px solid #eef1f1}
+  main input{width:10rem}
+</style>
+<h1>堤闸巡检交接</h1>
+<div class="toolbar">
+  <button id="push" type="button">接收交接补记</button>
+  <button id="clear" type="button">撤回补记</button>
+  <span class="status">交接状态 <output id="status" aria-live="polite">待接收</output></span>
+</div>
+<div id="box">
+  <div id="alerts" aria-label="交接补记"></div>
+  <main aria-label="闸位读数"></main>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  const box = document.getElementById('box');
+  const alerts = document.getElementById('alerts');
+  const main = document.querySelector('main');
+  const statusEl = document.getElementById('status');
+  const pushButton = document.getElementById('push');
+  const clearButton = document.getElementById('clear');
+
+  // 闸位与输入框只创建一次；后续补记的增减绝不重建闸位，读数与光标都留在原节点上。
+  main.innerHTML = Array.from({ length: 64 }, function (_, i) {
+    const n = i + 1;
+    return '<section><label>闸位 ' + n + '　<input aria-label="闸位 ' + n + '"></label></section>';
+  }).join('');
+
+  const setStatus = function (text) { statusEl.textContent = text; };
+
+  // ---------- 选区 ----------
+
+  function gateInputOf(el) {
+    return el && el.tagName === 'INPUT' && main.contains(el) ? el : null;
+  }
+
+  function snapshotSelection(el) {
+    const input = gateInputOf(el);
+    if (!input) return null;
+    try {
+      return { el: input, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // 按钮按下时先记一份选区：防止某些环境仍把焦点从输入框移走，导致改完 DOM 时已经无从读取。
+  let pressedSelection = null;
+
+  function restoreSelection(snapshot) {
+    if (!snapshot || !snapshot.el.isConnected) return;
+    const active = document.activeElement;
+    if (active === snapshot.el) return;
+    // 只有焦点落在页面本身（按下按钮时被浏览器挪走的情况）才还原；用户主动点了别的控件就不抢。
+    if (active && active !== document.body && active !== document.documentElement) return;
+    snapshot.el.focus({ preventScroll: true });
+    try {
+      snapshot.el.setSelectionRange(snapshot.start, snapshot.end, snapshot.direction || 'none');
+    } catch (error) {
+      /* 选区无法还原也不影响读数 */
+    }
+  }
+
+  // ---------- 锚定 ----------
+
+  // 补记在闸位上方增删会改变滚动内容的高度。以闸位表（main）为锚点：先记下它在视口中的位置，
+  // 改完 DOM 后同步补回滚动距离，使正在录入的那一行在浏览器视口里保持不动。
+  // #box 已设 overflow-anchor:none，避免浏览器自带的滚动锚定与这里的补偿叠加。
+  function withStableViewport(mutate) {
+    // 焦点还在某个闸位输入框里时无需还原；否则退回按下按钮时记下的那份选区。
+    const liveSelection = snapshotSelection(document.activeElement);
+    const before = main.getBoundingClientRect().top;
+    mutate();
+    const delta = main.getBoundingClientRect().top - before;
+    if (delta !== 0) {
+      const limit = Math.max(0, box.scrollHeight - box.clientHeight);
+      box.scrollTop = Math.min(limit, Math.max(0, box.scrollTop + delta));
+    }
+    if (!liveSelection) restoreSelection(pressedSelection);
+  }
+
+  // ---------- 补记 ----------
+
+  // 按到达顺序追加在已有补记之后；整列补记始终位于闸位之前。
+  function appendNotes(notes) {
+    if (!notes.length) return;
+    withStableViewport(function () {
+      const fragment = document.createDocumentFragment();
+      for (const text of notes) {
+        const row = document.createElement('div');
+        row.textContent = text;
+        fragment.appendChild(row);
+      }
+      alerts.appendChild(fragment);
+    });
+  }
+
+  // 每次接收都带一个代次。撤回时推进代次并中止请求，正在路上的补记回来后发现代次不符就丢弃，
+  // 不会在撤回之后又冒出来。
+  let generation = 0;
+  const inFlight = new Set();
+
+  async function receiveNotes() {
+    const myGeneration = generation;
+    const controller = new AbortController();
+    inFlight.add(controller);
+    setStatus('接收中');
+    try {
+      const response = await fetch('/notes', { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const payload = await response.json();
+      const notes = Array.isArray(payload)
+        ? payload.filter(function (item) { return typeof item === 'string'; })
+        : [];
+      if (myGeneration !== generation) return;
+      appendNotes(notes);
+      setStatus('完成');
+    } catch (error) {
+      if (myGeneration === generation && error.name !== 'AbortError') setStatus('接收失败');
+    } finally {
+      inFlight.delete(controller);
+    }
+  }
+
+  function retractNotes() {
+    generation += 1;
+    for (const controller of inFlight) controller.abort();
+    inFlight.clear();
+    // 只清补记，闸位与输入框一律不动，已录读数全部留在原处。
+    if (alerts.firstChild) withStableViewport(function () { alerts.replaceChildren(); });
+    setStatus('已撤回');
+  }
+
+  // 工具栏按钮按下时先记选区并阻止按钮抢走焦点，文字选区在点击过程中也保持原样。
+  [pushButton, clearButton].forEach(function (button) {
+    button.addEventListener('mousedown', function (event) {
+      pressedSelection = snapshotSelection(document.activeElement) || pressedSelection;
+      event.preventDefault();
+    });
+  });
+  pushButton.addEventListener('click', receiveNotes);
+  clearButton.addEventListener('click', retractNotes);
+}());
+</script>
+</html>
