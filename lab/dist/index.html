@@ -1,7 +1,111 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>潮滩测线复核</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}</style>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>潮滩测线复核</title>
+<style>
+  body{font:18px system-ui;margin:32px}
+  button,input,select{font:inherit;margin:6px}
+  output{display:block;margin:18px 0}
+  .item{display:flex;gap:10px;align-items:baseline;margin:8px 0;padding:8px 10px;border:1px solid #ddd;border-radius:8px;max-width:720px}
+  .item .name{min-width:4em;font-weight:600}
+  .item .val{flex:1}
+  .item .retry{margin:0 0 0 auto}
+  .st-idle .val{color:#777}
+  .st-loading .val{color:#888}
+  .st-ok .val{color:#0a7d28}
+  .st-error{border-color:#e0b4b4;background:#fdf3f3}
+  .st-error .val{color:#b00020}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
 <h1>潮滩测线复核</h1>
-<label>测线 <select id="line"><option>1</option><option>2</option><option>3</option><option>4</option></select></label><button id="read">读取</button><output id="o">请选择测线</output><script>
-read.onclick=async()=>{const n=line.value;const get=t=>fetch('/reading/'+n+'/'+t).then(r=>r.text());o.textContent='读取中';
-const a=location.search?await Promise.all(['level','salt','note'].map(get)):[await get('level'),await get('salt'),await get('note')];
-o.textContent=a.join(' / ')};
+<label>测线 <select id="line"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<button id="read">读取</button>
+<output id="o">请选择测线</output>
+<script>
+const ITEMS=[['level','水位'],['salt','盐度'],['note','记录']];
+
+// 按测线编号分别保存三项各自的状态，旧测线晚到的响应只会写回它自己的栏位，
+// 永远不会覆盖当前所选测线的结果。
+// 结构：store[line][type] = { status: 'idle'|'loading'|'ok'|'error', value, error }
+const store={};
+
+function slot(n,type){
+  store[n]??={};
+  store[n][type]??={status:'idle',value:null,error:null};
+  return store[n][type];
+}
+
+async function fetchOne(n,type){
+  const s=slot(n,type);
+  if(s.status==='loading') return;            // 同一栏位在途时不重复发起
+  s.status='loading';
+  s.error=null;
+  render();
+  try{
+    const r=await fetch('/reading/'+n+'/'+type);
+    const text=await r.text();
+    if(!r.ok) throw new Error(text||('HTTP '+r.status));
+    s.status='ok';
+    s.value=text;
+  }catch(err){
+    s.status='error';
+    s.error=err.message;
+  }
+  render();
+}
+
+// 只发起未成功且不在途中的栏位；已成功的栏位保留可查，失败的单独重读。
+function readSelected(){
+  const n=line.value;
+  const pending=ITEMS
+    .map(([type])=>[type,slot(n,type)])
+    .filter(([,s])=>s.status!=='ok'&&s.status!=='loading');
+  if(pending.length===0) return;
+  // 三项请求在同一个同步执行块内连续发起，互不 await，
+  // 保证首次读取时最早与最晚发起时间相差远小于 120 毫秒。
+  for(const [type] of pending) fetchOne(n,type);
+}
+
+function render(){
+  const n=line.value;
+  const data=store[n];
+  o.replaceChildren(...ITEMS.map(([type,label])=>{
+    const s=data?.[type]??{status:'idle',value:null,error:null};
+    const row=document.createElement('div');
+    row.className='item st-'+s.status;
+    row.dataset.type=type;
+    row.dataset.status=s.status;
+
+    const name=document.createElement('span');
+    name.className='name';
+    name.textContent=label;
+
+    const val=document.createElement('span');
+    val.className='val';
+    if(s.status==='ok') val.textContent=s.value;
+    else if(s.status==='loading') val.textContent='读取中…';
+    else if(s.status==='error') val.textContent='失败：'+s.error;
+    else val.textContent='待读取';
+
+    const btn=document.createElement('button');
+    btn.className='retry';
+    btn.type='button';
+    btn.textContent='重试';
+    btn.hidden=s.status!=='error';
+    btn.onclick=()=>fetchOne(n,type);
+
+    row.append(name,val,btn);
+    return row;
+  }));
+}
+
+read.onclick=readSelected;
+line.onchange=render;
+render();
 </script>
+</body>
+</html>
