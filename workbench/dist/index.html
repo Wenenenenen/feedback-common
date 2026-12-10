@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>陶瓷批签版式对照</title>
+<style>
+  :root{
+    /* 两套版式各自的底色，锚定在各自的版式容器上 */
+    --counter-bg: lightblue;   /* 现场条签：浅蓝底 rgb(173,216,230) */
+    --proof-bg: gold;         /* 交付校样：金底 rgb(255,215,0) */
+    --ink:#18282c;
+    --muted:#51656b;
+    --line:#c7d5d9;
+    --panel:#ffffff;
+    --page:#f3f7f8;
+    --accent:#14566b;
+  }
+  *{box-sizing:border-box}
+  body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--page)}
+  h1{font-size:1.5rem;line-height:1.3;margin:0 0 .6rem}
+  a{color:var(--accent)}
+  .entry-nav{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;margin:0 0 1rem}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .5rem;margin:0 0 1.25rem}
+  button,input{font:inherit;margin:.15rem}
+  button{cursor:pointer;padding:.35rem .95rem;border:1px solid #9fb6bd;border-radius:.5rem;background:#fff;color:var(--ink)}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  input#nameplate{padding:.35rem .6rem;border:1px solid #9fb6bd;border-radius:.5rem;min-width:12rem;background:#fff}
+  .mode-note{margin-left:.4rem;font-size:.9rem;color:var(--muted)}
+  /* 并看时两栏并排；只开一个入口时舞台里只有当前版式占满一行 */
+  .stage{display:flex;gap:1.25rem;align-items:stretch}
+  .panel{flex:1 1 0;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:.8rem;padding:1rem 1.1rem 1.25rem;box-shadow:0 1px 2px rgba(24,40,44,.07)}
+  .panel h2{margin:0 0 .7rem;font-size:1rem;font-weight:650;letter-spacing:.08em;color:var(--muted)}
+  /* 关键隔离：带版式类的选择器（特异性 0,2,0）压过外部样式表里未加作用域的 .label（0,1,0），
+     所以两套样式即便都已加载、加载顺序如何，条签永远浅蓝、校样永远金底。 */
+  .counter .label{background:var(--counter-bg)}
+  .proof .label{background:var(--proof-bg)}
+  .label{display:block;padding:.85rem 1rem;border-radius:.5rem;font-size:1.2rem;font-weight:650;letter-spacing:.02em;color:#1d2b2f;box-shadow:inset 0 0 0 1px rgba(0,0,0,.09)}
+  /* author 样式里没有给 panel 声明 display，这里再兜底，保证 hidden 始终生效 */
+  [hidden]{display:none !important}
+  @media (max-width:880px){.stage{flex-direction:column}}
+</style>
+<script>
+/* 入口引导：同一份 HTML 服务 /counter 与 /proof，按路径只注入当前入口那一套样式；
+   另一套（25KiB 级）推迟到用户点“并看”时才请求，保证首次可见时样式表正文 <= 28KiB。 */
+(function () {
+  var entry = /^\/proof(?:\/|$)/.test(location.pathname) ? 'proof' : 'counter';
+  document.documentElement.dataset.entry = entry;
+  var sheet = document.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = entry === 'proof' ? '/proof.css' : '/counter.css';
+  sheet.dataset.layoutSheet = entry;
+  document.head.appendChild(sheet);
+})();
+</script>
+</head>
+<body>
+<h1>陶瓷批签版式对照</h1>
+<nav class="entry-nav" aria-label="版式入口">
+  <a href="/counter">条签台（现场条签）</a>
+  <a href="/proof">直达校样（交付校样）</a>
+</nav>
+<p class="toolbar">
+  <label for="nameplate">批号</label>
+  <input id="nameplate" value="青釉 17" autocomplete="off" aria-label="批号">
+  <button id="open" type="button">并看</button>
+  <button id="close" type="button">收起</button>
+  <span class="mode-note" id="modeNote" aria-live="polite"></span>
+</p>
+<div class="stage" id="stage">
+  <main class="panel counter" id="counterPanel">
+    <h2>现场条签</h2>
+    <div class="label" id="counterLabel">青釉 17</div>
+  </main>
+  <aside class="panel proof" id="proofPanel" hidden>
+    <h2>交付校样</h2>
+    <div class="label" id="proofLabel">青釉 17</div>
+  </aside>
+</div>
+<script>
+(function () {
+  'use strict';
+  var input = document.getElementById('nameplate');
+  var counterPanel = document.getElementById('counterPanel');
+  var proofPanel = document.getElementById('proofPanel');
+  var labels = [document.getElementById('counterLabel'), document.getElementById('proofLabel')];
+  var modeNote = document.getElementById('modeNote');
+  var entry = document.documentElement.dataset.entry === 'proof' ? 'proof' : 'counter';
+  var comparing = false;
+  var otherSheetRequested = false;
+
+  /* 批号只有一个数据源：输入框。任何输入都同时写到两边（含隐藏的一边），
+     所以并排、收起、刚切入口时，两边看到的始终是同一个最新批号。 */
+  function syncBatch() {
+    var value = input.value;
+    for (var i = 0; i < labels.length; i++) labels[i].textContent = value;
+  }
+
+  /* 仅在首次要求并排时加载另一套样式，且只注入一次。 */
+  function loadOtherSheet() {
+    if (otherSheetRequested) return;
+    otherSheetRequested = true;
+    var other = entry === 'proof' ? '/counter.css' : '/proof.css';
+    var sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = other;
+    sheet.dataset.layoutSheet = entry === 'proof' ? 'counter' : 'proof';
+    document.head.appendChild(sheet);
+  }
+
+  function render() {
+    var showCounter = entry === 'counter' || comparing;
+    var showProof = entry === 'proof' || comparing;
+    counterPanel.hidden = !showCounter;
+    proofPanel.hidden = !showProof;
+    document.documentElement.dataset.mode = comparing ? 'compare' : 'single';
+    modeNote.textContent = comparing
+      ? '两套版式并排对照中'
+      : (entry === 'proof' ? '当前入口：交付校样（金底）' : '当前入口：现场条签（浅蓝底）');
+  }
+
+  input.addEventListener('input', syncBatch);
+  document.getElementById('open').addEventListener('click', function () {
+    comparing = true;
+    syncBatch();
+    loadOtherSheet();
+    render();
+  });
+  document.getElementById('close').addEventListener('click', function () {
+    comparing = false;
+    render();
+  });
+
+  syncBatch();
+  render();
+})();
+</script>
+</body>
+</html>
