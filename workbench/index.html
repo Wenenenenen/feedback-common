@@ -1,1 +1,131 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>疏浚验收批件</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>疏浚验收批件</h1><button onclick="openLot(1)">北槽</button><button onclick="openLot(2)">南槽</button><p><output id="out">未选择</output>　<output id="chosen">未勾选</output></p><main></main><script>const list=document.querySelector('main');async function openLot(n){out.value=n+' 槽收件中';list.replaceChildren();const body=await(await fetch('/lot/'+n)).text();for(const line of body.trim().split('\n')){const [k,label]=JSON.parse(line);const b=document.createElement('button');b.textContent=label;b.onclick=()=>chosen.value=k;list.append(b)}out.value=n+' 槽收件完毕'}</script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>疏浚验收批件</title>
+<style>
+  body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}
+  button,input,select{font:inherit;margin:.15rem}
+  nav{display:flex;gap:.5rem;margin:1rem 0}
+  nav button[aria-pressed="true"]{background:#18282c;color:#fff;border-color:#18282c}
+  output{font-weight:650}
+  button{cursor:pointer}
+  #list{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:1rem}
+  #list .item{background:#fff;border:1px solid #9aa9ad;border-radius:.4rem;padding:.35rem .7rem}
+  #list .item[aria-pressed="true"]{background:#0b6e4f;border-color:#0b6e4f;color:#fff}
+</style>
+<h1>疏浚验收批件</h1>
+<nav>
+  <button type="button" data-lot="1">北槽</button>
+  <button type="button" data-lot="2">南槽</button>
+</nav>
+<p><output id="out">未选择</output>　<output id="chosen">未勾选</output></p>
+<main id="list" aria-live="polite"></main>
+<script>
+(() => {
+  const list = document.getElementById('list');
+  const out = document.getElementById('out');
+  const chosenOut = document.getElementById('chosen');
+  const lotButtons = [...document.querySelectorAll('nav [data-lot]')];
+  const checkedByLot = new Map();   // lot -> {key, label}
+  let lot = null;
+  let generation = 0;               // 每次换槽递增，旧请求的后续分片一律丢弃
+  let current = null;               // 当前槽的 AbortController
+
+  function renderChosen() {
+    const picked = lot == null ? null : checkedByLot.get(lot);
+    chosenOut.value = picked ? '已勾选 ' + picked.label : '未勾选';
+  }
+
+  function addItem(n, key, label) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'item';
+    btn.dataset.key = key;
+    btn.dataset.lot = n;
+    btn.textContent = label;
+    const picked = checkedByLot.get(n);
+    btn.setAttribute('aria-pressed', picked && picked.key === key ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      checkedByLot.set(n, { key, label });
+      for (const el of list.querySelectorAll('.item')) {
+        el.setAttribute('aria-pressed', el.dataset.key === key ? 'true' : 'false');
+      }
+      renderChosen();
+    });
+    list.append(btn);
+  }
+
+  async function openLot(n) {
+    generation += 1;
+    const myGeneration = generation;
+    if (current) current.abort();
+    const controller = new AbortController();
+    current = controller;
+
+    lot = n;
+    list.replaceChildren();
+    for (const b of lotButtons) {
+      b.setAttribute('aria-pressed', b.dataset.lot === n ? 'true' : 'false');
+    }
+    out.value = n + ' 槽收件中 0/64';
+    renderChosen();
+
+    let buffer = '';
+    let count = 0;
+    const decoder = new TextDecoder();
+
+    const process = (text) => {
+      buffer += text;
+      let cut;
+      while ((cut = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 1);
+        if (!line.trim()) continue;
+        let key, label;
+        try {
+          [key, label] = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        addItem(n, key, label);
+        count += 1;
+      }
+      out.value = n + ' 槽收件中 ' + count + '/64';
+    };
+
+    try {
+      const res = await fetch('/lot/' + n, { signal: controller.signal });
+      const reader = res.body.getReader();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (myGeneration !== generation) return;
+        if (done) break;
+        process(decoder.decode(value, { stream: true }));
+      }
+      process(decoder.decode());
+      // 收尾：若最后一条完整记录没有换行符，也把它补上。
+      if (buffer.trim()) {
+        try {
+          const [key, label] = JSON.parse(buffer);
+          addItem(n, key, label);
+          count += 1;
+        } catch { /* 仍不完整则忽略 */ }
+        buffer = '';
+      }
+      if (myGeneration !== generation) return;
+      out.value = n + ' 槽收件完毕 ' + count + '/64';
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (myGeneration === generation) {
+        out.value = n + ' 槽收件失败：' + ((err && err.message) || err);
+      }
+    }
+  }
+
+  for (const b of lotButtons) {
+    b.addEventListener('click', () => openLot(b.dataset.lot));
+  }
+})();
+</script>
+</html>
