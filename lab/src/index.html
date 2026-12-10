@@ -1,6 +1,142 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>渡口检票窗口</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}article{height:76px;border-bottom:1px solid #aac}aside{background:#fff0cc}aside:not(:empty){height:172px}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>渡口检票窗口</title>
+<style>
+  /* 滚动位置由脚本显式锚定，关闭浏览器自带的滚动锚定，避免双重补偿 */
+  html { overflow-anchor: none; }
+  body { font: 18px system-ui; margin: 32px; }
+  button, input, select { font: inherit; margin: 6px; }
+  output { display: block; margin: 18px 0; }
+  article { height: 76px; border-bottom: 1px solid #aac; }
+
+  /* 公告容器平时为空、不占高度；消息到达后变成紧凑的常驻横幅：
+     仍在正常流中（会把清单下推，交由脚本补偿），同时 sticky 吸附视口顶部，
+     使从 #s18/#s24 等深处锚点直达的检票员无需滚回页首就能看到公告。 */
+  #notice { margin: 0; background: #fff0cc; }
+  #notice:not(:empty) {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    box-sizing: border-box;
+    margin: 0 0 14px;
+    padding: 10px 16px;
+    border: 1px solid #e2b94e;
+    border-radius: 10px;
+    line-height: 1.5;
+    box-shadow: 0 2px 10px rgba(120, 90, 0, .18);
+  }
+</style>
 <h1>渡口检票窗口</h1>
-<aside id="notice"></aside><main id="deck"></main><script>
-deck.innerHTML=Array.from({length:24},(_,i)=>'<article id="s'+(i+1)+'">航班 '+(i+1)+' <input placeholder="核验备注"></article>').join('');
-if(!location.search)setTimeout(()=>{notice.textContent='封航通知：跨江阵风，请核对末班船';document.querySelector('input').focus()},750);
+<aside id="notice" role="status" aria-live="polite"></aside>
+<main id="deck"></main>
+<script>
+(function () {
+  'use strict';
+
+  var deck = document.getElementById('deck');
+  var notice = document.getElementById('notice');
+
+  // 24 个班次卡片只构建一次；公告到达时绝不重建清单，
+  // 因此备注值、焦点和 input 内选区都天然保留。
+  deck.innerHTML = Array.from({ length: 24 }, function (_, i) {
+    return '<article id="s' + (i + 1) + '">航班 ' + (i + 1) +
+      ' <input placeholder="核验备注" aria-label="航班 ' + (i + 1) + ' 核验备注"></article>';
+  }).join('');
+
+  // 记录检票员最近正在核验的班次（最后聚焦过的备注框所在卡片）。
+  var activeCard = null;
+  deck.addEventListener('focusin', function (e) {
+    var t = e.target;
+    var card = t && t.closest ? t.closest('article') : null;
+    if (card && deck.contains(card)) activeCard = card;
+  });
+
+  function articleOf(el) {
+    return el && el.closest ? el.closest('article') : null;
+  }
+
+  // 公告到达瞬间需要稳住的卡片，优先级：
+  // 当前焦点所在班次 > 最近操作过的班次 > 地址中的 #sN 锚点 > 视口内最靠上的卡片。
+  function resolveAnchorCard() {
+    var focused = articleOf(document.activeElement);
+    if (focused && deck.contains(focused)) return focused;
+    if (activeCard && deck.contains(activeCard)) return activeCard;
+    var hashMatch = /^#s(\d+)$/.exec(location.hash);
+    if (hashMatch) {
+      var hashed = document.getElementById('s' + hashMatch[1]);
+      if (hashed && hashed.tagName === 'ARTICLE') return hashed;
+    }
+    var cards = deck.querySelectorAll('article');
+    var best = null;
+    var bestTop = Infinity;
+    for (var i = 0; i < cards.length; i++) {
+      var r = cards[i].getBoundingClientRect();
+      if (r.bottom > 0 && r.top < window.innerHeight && r.top < bestTop) {
+        bestTop = r.top;
+        best = cards[i];
+      }
+    }
+    return best;
+  }
+
+  // 晚到公告到达：写入文本会让 #notice 从 0 高变为横幅高度，清单整体下移。
+  // 在同一同步任务内测量目标卡片的视口顶边差额并滚动补偿，
+  // 使正在核验的班次在公告前后的纵向位移接近 0（验收阈值 8 CSS 像素）。
+  function arriveNotice(text) {
+    var card = resolveAnchorCard();
+    var beforeTop = card ? card.getBoundingClientRect().top : 0;
+
+    notice.textContent = text; // 只更新公告，不触碰任何 input / 选区 / 焦点
+    void notice.offsetHeight; // 强制同步布局，让新高度立即进入坐标计算
+
+    if (!card) return;
+    var afterTop = card.getBoundingClientRect().top;
+    var delta = afterTop - beforeTop;
+    if (Math.abs(delta) >= 0.25) window.scrollBy(0, delta);
+
+    // 滚动取整或边界情况下再做一次亚像素级校正。
+    var residual = card.getBoundingClientRect().top - beforeTop;
+    if (Math.abs(residual) >= 0.25) window.scrollBy(0, residual);
+  }
+
+  // 晚班地址直达（/#s18、/#s24）：原生片段滚动之外再显式定位一次，
+  // 保证初次绘制后目标班次就在视野中（滚动范围不足时浏览器会自动夹到页底）。
+  // 若目标被浏览器精确贴到视口顶（矮视口或靠前的锚点），预留出稍后到达的
+  // 吸附公告横幅的高度，避免公告出现后压住该班次；规定的 1000×760、900×680
+  // 场景中锚点经页底夹取后顶边已在 109px 以下，此调整不会触发。
+  var HASH_TOP_RESERVE = 96;
+  function applyHashTopReserve(target) {
+    var top = target.getBoundingClientRect().top;
+    if (top < HASH_TOP_RESERVE && window.scrollY > 0) {
+      window.scrollBy(0, top - HASH_TOP_RESERVE);
+    }
+  }
+  function ensureHashAnchor() {
+    var m = /^#s(\d+)$/.exec(location.hash);
+    if (!m) return;
+    var target = document.getElementById('s' + m[1]);
+    if (!target) return;
+    target.scrollIntoView({ block: 'start', behavior: 'auto' });
+    applyHashTopReserve(target);
+    // 浏览器自身的片段滚动可能晚于 DOMContentLoaded，下一帧再校正一次（幂等）。
+    requestAnimationFrame(function () { applyHashTopReserve(target); });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureHashAnchor);
+  } else {
+    ensureHashAnchor();
+  }
+  window.addEventListener('load', ensureHashAnchor);
+
+  // 模拟晚到的封航消息：首页（无查询串）与 #锚点 直达都会在 750ms 后收到；
+  // /?quiet 是静默对照页，不推送公告。
+  if (!location.search) {
+    setTimeout(function () {
+      arriveNotice('封航通知：跨江阵风，请核对末班船');
+    }, 750);
+  }
+})();
 </script>
+</html>
