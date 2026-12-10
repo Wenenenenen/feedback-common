@@ -1,7 +1,220 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>冷库交班温度</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冷库交班温度</title>
+<style>
+body{font:18px system-ui;margin:32px}
+button,input,select{font:inherit;margin:6px}
+output{display:block;margin:18px 0}
+</style>
 <h1>冷库交班温度</h1>
-<button id="pause">暂停浏览</button><button id="resume">继续</button><output id="o">等待读数</output><script>
-let feed;
-function start(){feed=new EventSource('/feed');feed.onmessage=e=>{const [n,t]=JSON.parse(e.data);o.textContent='记录 '+n+'，温度 '+t+' ℃'}}
-pause.onclick=()=>feed.close();resume.onclick=start;start();
+<button id="pause">暂停浏览</button>
+<button id="resume">继续</button>
+<output id="o">等待读数</output>
+<script>
+(() => {
+  'use strict';
+
+  const CHANNEL = 'coldroom-feed-v1';
+  const LS_LEADER = 'coldroom.leader.v1';   // {id, at}：现任 Leader 及其心跳时刻
+  const LS_PRESENCE = 'coldroom.presence.v1'; // {id: {at, paused}}：各页心跳与查看状态
+  const HEARTBEAT_MS = 400;
+  const STALE_MS = 1500; // 心跳超过此时刻视为页面已死（崩溃/强杀，来不及清理）
+
+  // 本页身份：同浏览器内唯一
+  const me = crypto.randomUUID ? crypto.randomUUID()
+    : 'tab-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  const bc = new BroadcastChannel(CHANNEL);
+
+  // ---- 每页各自的状态 ----
+  let paused = false;        // 本页是否暂停浏览
+  let latest = null;         // 最近一条读数 [记录号, 温度]，暂停期间也持续更新，恢复时即可显示
+  let lastShown = -1;        // 已显示的最大记录号，保证记录号不倒退
+  let isLeader = false;
+
+  // ---- 仅 Leader 使用的状态 ----
+  const viewers = new Map(); // 页面 id -> { paused }
+  let sse = null;            // 全浏览器唯一的实时连接
+
+  function readJSON(k) {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; }
+    catch { return null; }
+  }
+  function writeJSON(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+
+  function show(n, t) {
+    if (n <= lastShown) return; // 单调保护：旧记录号绝不覆盖新读数
+    lastShown = n;
+    o.textContent = '记录 ' + n + '，温度 ' + t + ' ℃';
+  }
+
+  // 接收一条读数：暂停时只缓存不渲染，画面保留当时读数
+  function ingest(n, t) {
+    if (latest && n <= latest[0]) return;
+    latest = [n, t];
+    if (!paused) show(n, t);
+  }
+
+  // 按查看中的页面数决定唯一连接的开/关
+  function syncStream() {
+    const anyViewing = [...viewers.values()].some(v => !v.paused);
+    if (anyViewing && !sse) openStream();
+    if (!anyViewing && sse) { sse.close(); sse = null; }
+  }
+
+  function openStream() {
+    const es = new EventSource('/feed');
+    sse = es;
+    es.onmessage = e => {
+      const [n, t] = JSON.parse(e.data);
+      if (latest && n <= latest[0]) return;
+      latest = [n, t];
+      if (!paused) show(n, t);           // Leader 自己也在查看则同步显示
+      bc.postMessage({ type: 'reading', n, t });
+    };
+    // EventSource 断线由浏览器自动重连，复用同一连接对象，不会产生第二条
+  }
+
+  // 写本页心跳，顺带压缩掉已死页面的残留登记
+  function writePresence() {
+    const now = Date.now();
+    const all = readJSON(LS_PRESENCE) || {};
+    for (const id of Object.keys(all)) {
+      if (now - all[id].at > STALE_MS) delete all[id];
+    }
+    all[me] = { at: now, paused };
+    writeJSON(LS_PRESENCE, all);
+  }
+  function clearPresence() {
+    const all = readJSON(LS_PRESENCE) || {};
+    delete all[me];
+    writeJSON(LS_PRESENCE, all);
+  }
+
+  function becomeLeader() {
+    isLeader = true;
+    window.__isLeader = true;
+    viewers.clear();
+    const all = readJSON(LS_PRESENCE) || {};
+    for (const [id, st] of Object.entries(all)) viewers.set(id, { paused: !!st.paused });
+    bc.postMessage({ type: 'leader', id: me });
+    if (latest && !paused) show(latest[0], latest[1]);
+    syncStream();
+  }
+
+  // 让出 Leader（仅在发现 Leader key 被他人夺走时的安全兜底）
+  function stepDown() {
+    if (!isLeader) return;
+    isLeader = false;
+    window.__isLeader = false;
+    if (sse) { sse.close(); sse = null; }
+  }
+
+  // 竞选：现任空缺或心跳过期才可参选；localStorage 同源写入原子，
+  // 同一时刻只有一个页的写入最终生效，写回读校验确保不会双主
+  function tryBecomeLeader() {
+    if (isLeader) return;
+    const now = Date.now();
+    const cur = readJSON(LS_LEADER);
+    if (cur && cur.id !== me && now - cur.at < STALE_MS) return; // 现任仍然存活
+    writeJSON(LS_LEADER, { id: me, at: now });
+    if (readJSON(LS_LEADER).id === me) becomeLeader();
+  }
+
+  // 每拍：心跳 + 竞选/续任 + （Leader）依据 presence 对账查看者并开关连接
+  function tick() {
+    writePresence();
+    if (isLeader) {
+      const cur = readJSON(LS_LEADER);
+      if (!cur || cur.id !== me) { stepDown(); tryBecomeLeader(); return; }
+      writeJSON(LS_LEADER, { id: me, at: Date.now() });
+      const all = readJSON(LS_PRESENCE) || {};
+      for (const [id, st] of Object.entries(all)) viewers.set(id, { paused: !!st.paused });
+      for (const id of [...viewers.keys()]) if (!all[id]) viewers.delete(id);
+      syncStream();
+    } else {
+      tryBecomeLeader();
+    }
+  }
+
+  // Leader 正常关页会立刻删掉 Leader key，storage 事件让接任即时发生，无需等心跳超时
+  addEventListener('storage', e => {
+    if (e.key !== LS_LEADER) return;
+    const cur = readJSON(LS_LEADER);
+    if (!cur || Date.now() - cur.at >= STALE_MS) tryBecomeLeader();
+  });
+
+  bc.onmessage = ev => {
+    const m = ev.data;
+    switch (m.type) {
+      case 'leader':
+        if (m.id === me) return;
+        // 新 Leader 上任：重新报到并索要当前读数
+        bc.postMessage({ type: 'hello', id: me, paused });
+        bc.postMessage({ type: 'req', id: me });
+        break;
+      case 'hello':
+        if (!isLeader || m.id === me) return;
+        viewers.set(m.id, { paused: !!m.paused });
+        if (latest) bc.postMessage({ type: 'snap', to: m.id, latest });
+        syncStream();
+        break;
+      case 'bye':
+        if (!isLeader) return;
+        viewers.delete(m.id);
+        syncStream();
+        break;
+      case 'state':
+        if (!isLeader || m.id === me) return;
+        viewers.set(m.id, { paused: !!m.paused });
+        syncStream();
+        break;
+      case 'req':
+        if (!isLeader || !latest) return;
+        bc.postMessage({ type: 'snap', to: m.id, latest });
+        break;
+      case 'snap': // 新页/恢复页立即拿到最新值；单调保护兜底
+        ingest(m.latest[0], m.latest[1]);
+        break;
+      case 'reading':
+        ingest(m.n, m.t);
+        break;
+    }
+  };
+
+  function setPaused(p) {
+    paused = p;
+    writePresence(); // 暂停状态随心跳持久化，Leader 崩溃也不丢
+    if (isLeader) { viewers.set(me, { paused: p }); syncStream(); }
+    bc.postMessage({ type: 'state', id: me, paused: p });
+    // 恢复时直接跟上最新值，不必等下一条推送
+    if (!p && latest) show(latest[0], latest[1]);
+  }
+  pause.onclick = () => setPaused(true);
+  resume.onclick = () => setPaused(false);
+
+  // 正常关闭/导航：主动注销并立刻释放 Leader 位；异常关闭由心跳超时兜底
+  addEventListener('pagehide', () => {
+    try { bc.postMessage({ type: 'bye', id: me }); } catch { /* 页面已卸载 */ }
+    clearPresence();
+    const cur = readJSON(LS_LEADER);
+    if (cur && cur.id === me) localStorage.removeItem(LS_LEADER);
+  });
+  // 从往返缓存恢复：重新登记并参与竞选
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    writePresence();
+    tryBecomeLeader();
+  });
+
+  // 启动：先登记心跳，立刻尝试竞选，再进入心跳节拍
+  writePresence();
+  bc.postMessage({ type: 'hello', id: me, paused });
+  bc.postMessage({ type: 'req', id: me });
+  tryBecomeLeader();
+  setInterval(tick, HEARTBEAT_MS);
+  window.__tabId = me;
+})();
 </script>
+</html>
