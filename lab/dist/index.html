@@ -2,7 +2,81 @@
 <h1>通行证字样校对</h1>
 <label>字样代号 <input id="codes" value="L17" size="28"></label><button id="draw">生成字样</button><output id="o">准备字样</output>
 <script>
-async function drawBadge(){const ids=codes.value.trim().split(/\s+/);const latin=(await import('/latin.js')).default;const east=!location.search||ids.some(x=>x.startsWith('E'))?(await import('/east.js')).default:[];
-o.textContent=ids.map(x=>(x.startsWith('E')?east:latin)[Number(x.slice(1))]??'未知').join(' · ')}
-draw.onclick=drawBadge;drawBadge();
+(function () {
+  'use strict';
+  var codes = document.getElementById('codes');
+  var out = document.getElementById('o');
+  var draw = document.getElementById('draw');
+
+  // 字表按需加载：只有当前输入真正用到的字表才会请求。
+  // 缓存的是加载 Promise——同一页面会话内每种字表无论被多少
+  // 次生成、多少并发调用引用，都最多成功下载一次。
+  var PACK_URL = { latin: '/latin.js', east: '/east.js' };
+  var packCache = new Map();
+  function loadPack(name) {
+    if (!packCache.has(name)) {
+      var loading = import(PACK_URL[name]).then(function (mod) { return mod.default; });
+      // 仅失败时清除缓存以便后续重试；成功结果全程复用。
+      loading.catch(function () { packCache.delete(name); });
+      packCache.set(name, loading);
+    }
+    return packCache.get(name);
+  }
+
+  // 每次生成领取递增序号；异步取表回来后只有最新一次生成
+  // 可以写回预览，晚到的旧混排结果直接丢弃。
+  var latestRun = 0;
+  var CODE_RE = /^([LE])(\d+)$/;
+
+  function generate() {
+    var run = ++latestRun;
+    var raw = codes.value.trim();
+    var tokens = raw ? raw.split(/\s+/) : [];
+
+    // 按输入顺序规划每个代号：识别前缀 L=拉丁、E=东亚，
+    // 其余写法一律视为无法识别，占位到原位置。
+    var plan = tokens.map(function (token) {
+      var match = CODE_RE.exec(token);
+      if (!match) return { known: false };
+      return {
+        known: true,
+        pack: match[1] === 'L' ? 'latin' : 'east',
+        index: Number(match[2])
+      };
+    });
+
+    var needed = [];
+    plan.forEach(function (item) {
+      if (item.known && needed.indexOf(item.pack) === -1) needed.push(item.pack);
+    });
+
+    Promise.all(needed.map(function (name) {
+      return loadPack(name).then(
+        function (table) { return [name, table]; },
+        function () { return [name, null]; }
+      );
+    })).then(function (entries) {
+      if (run !== latestRun) return; // 已有更新的生成，本次结果作废
+      var tables = {};
+      entries.forEach(function (entry) { tables[entry[0]] = entry[1]; });
+
+      // map 保留顺序与重复代号；越界或缺表的代号在原位置提示未知。
+      out.textContent = plan.map(function (item) {
+        if (!item.known) return '未知';
+        var table = tables[item.pack];
+        var glyph = table ? table[item.index] : undefined;
+        return typeof glyph === 'string' ? glyph : '未知';
+      }).join(' · ');
+    }).catch(function () {
+      if (run !== latestRun) return;
+      out.textContent = plan.map(function () { return '未知'; }).join(' · ');
+    });
+  }
+
+  draw.addEventListener('click', generate);
+  codes.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') generate();
+  });
+  generate();
+})();
 </script>
