@@ -1,1 +1,307 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>温室联动告警</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>温室联动告警</h1><button id="start">接入</button><button id="stop">暂停</button><button id="drop">重连</button><div id="cards"><p>苗床 <output></output></p><p>雾化 <output></output></p><p>顶窗 <output></output></p></div><script>let feed=[];document.querySelector('#start').onclick=()=>{document.querySelector('#stop').click();feed=[...document.querySelectorAll('output')].map((o,i)=>{const e=new EventSource('/events?panel='+i);e.onmessage=m=>o.textContent=m.data;return e})};document.querySelector('#stop').onclick=()=>{feed.forEach(e=>e.close());feed=[]};drop.onclick=()=>document.querySelector('#start').click()</script>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>温室联动告警</title>
+<style>
+  :root{
+    --bg:#f3f7f4;--panel:#ffffff;--ink:#16281f;--muted:#5f7268;--line:#d5e2d9;
+    --accent:#1c6b45;--accent-ink:#ffffff;--accent-soft:#e2f0e7;--warn:#9a5b12;
+    --shadow:0 1px 2px rgba(16,40,28,.06),0 10px 30px rgba(16,40,28,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0d1713;--panel:#14211b;--ink:#e5f0e9;--muted:#9db3a7;--line:#263a2f;
+      --accent:#5fc08f;--accent-ink:#08150f;--accent-soft:#17301f;--warn:#e0a45e;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;padding:2rem 1rem 3rem;background:var(--bg);color:var(--ink);
+    font:17px/1.55 system-ui,-apple-system,"Noto Sans SC","PingFang SC",sans-serif;
+  }
+  main{max-width:58rem;margin:0 auto}
+  header{margin-bottom:1.25rem}
+  h1{font-size:1.45rem;letter-spacing:.02em;margin:0 0 .2rem}
+  .sub{color:var(--muted);font-size:.95rem;margin:0}
+  .toolbar{
+    display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:.85rem 1rem;box-shadow:var(--shadow);margin-bottom:1.25rem;
+  }
+  button{
+    font:inherit;font-weight:650;cursor:pointer;border-radius:9px;
+    padding:.5rem 1.15rem;border:1px solid transparent;
+    background:var(--accent);color:var(--accent-ink);
+  }
+  button.secondary{background:transparent;color:var(--ink);border-color:var(--line)}
+  button:hover{filter:brightness(1.07)}
+  button:active{transform:translateY(1px)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .status{margin-left:auto;display:flex;gap:.9rem;align-items:baseline;font-size:.9rem;color:var(--muted)}
+  .status strong{color:var(--ink);font-weight:650}
+  #link{font-variant-numeric:tabular-nums}
+  #cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+  .card{
+    margin:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    padding:1.1rem 1.1rem 1rem;box-shadow:var(--shadow);min-width:0;
+    display:flex;flex-direction:column;gap:.35rem;
+  }
+  .card output{
+    display:block;font-size:1.32rem;font-weight:700;letter-spacing:.01em;
+    font-variant-numeric:tabular-nums;line-height:1.35;
+    overflow-wrap:anywhere;
+  }
+  .card .cap{color:var(--muted);font-size:.82rem;letter-spacing:.04em}
+  .card.flash output{color:var(--accent)}
+  .logbox{
+    margin-top:1.5rem;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;box-shadow:var(--shadow);overflow:hidden;
+  }
+  .loghead{
+    display:flex;align-items:baseline;justify-content:space-between;gap:1rem;
+    padding:.8rem 1.1rem;border-bottom:1px solid var(--line);
+  }
+  .loghead h2{font-size:.98rem;margin:0;letter-spacing:.03em}
+  .loghead span{color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+  #log{list-style:none;margin:0;padding:.4rem 0;max-height:13rem;overflow:auto}
+  #log li{
+    padding:.32rem 1.1rem;font-size:.9rem;color:var(--muted);
+    font-variant-numeric:tabular-nums;border-bottom:1px dashed transparent;
+  }
+  #log li:first-child{color:var(--ink);font-weight:600}
+  #log:empty::after{content:"尚无入拍";display:block;padding:.7rem 1.1rem;color:var(--muted);font-size:.9rem}
+  .foot{color:var(--muted);font-size:.8rem;margin-top:1rem;line-height:1.6}
+  @media (max-width:600px){
+    body{padding:1.25rem 1rem 2.5rem}
+    #cards{grid-template-columns:1fr}
+    .status{margin-left:0;width:100%}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>温室联动告警</h1>
+    <p class="sub">苗床、雾化、顶窗同屏值班 · 单条告警长连接</p>
+  </header>
+
+  <div class="toolbar">
+    <button id="start" type="button">接入</button>
+    <button id="stop" type="button" class="secondary">暂停</button>
+    <button id="drop" type="button" class="secondary">重连</button>
+    <div class="status">
+      <span>状态：<strong id="status" role="status" aria-live="polite">未接入</strong></span>
+      <span id="link">长连接：0 条</span>
+    </div>
+  </div>
+
+  <div id="cards">
+    <p class="card"><output data-zone="苗床">苗床 · 等待第一拍</output><span class="cap">最新拍号</span></p>
+    <p class="card"><output data-zone="雾化">雾化 · 等待第一拍</output><span class="cap">最新拍号</span></p>
+    <p class="card"><output data-zone="顶窗">顶窗 · 等待第一拍</output><span class="cap">最新拍号</span></p>
+  </div>
+
+  <section class="logbox" aria-label="入拍记录">
+    <div class="loghead">
+      <h2>入拍记录</h2>
+      <span id="logcount">共 0 拍</span>
+    </div>
+    <ol id="log"></ol>
+  </section>
+
+  <p class="foot">
+    同一标签页始终只保留 1 条告警长连接；暂停会关闭连接并保留三区读数，接入后从断点续传，重复拍与迟到的旧拍不会重复记录或覆盖新拍。
+  </p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const ZONES = ['苗床', '雾化', '顶窗'];
+  const RETRY_MS = 350;
+
+  const outputs = new Map();
+  for (const o of document.querySelectorAll('output')) outputs.set(o.dataset.zone, o);
+  const cards = [...document.querySelectorAll('.card')];
+  const statusEl = document.getElementById('status');
+  const linkEl = document.getElementById('link');
+  const logEl = document.getElementById('log');
+  const logCountEl = document.getElementById('logcount');
+
+  // 每页一个会话号：服务端按它统计本页的长连接，供“旧连接确实退场后再开新连接”判断。
+  const sid = (crypto.randomUUID ? crypto.randomUUID()
+    : 'tab-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 每个区各有一个去重水位：不同区互不遮挡，同拍/旧拍不覆盖新拍。
+  const maxBeat = new Map(ZONES.map((zone) => [zone, 0]));
+  let logged = 0;
+
+  let es = null;        // 当前唯一的告警长连接
+  let gen = 0;          // 连接代际：暂停/新接入会作废尚未完成的等待
+  let paused = false;
+  let desired = false;  // 是否应保持在线
+  let everStarted = false;
+  let cursor = 0;       // 已收到的事件序号（SSE id），用于断点续传
+
+  function setStatus(text) { statusEl.textContent = text; }
+  function setLink(n) { linkEl.textContent = '长连接：' + n + ' 条'; }
+
+  function render(zone, beat) {
+    const out = outputs.get(zone);
+    if (out) out.textContent = zone + ' · 第 ' + beat + ' 拍';
+    const card = out && out.closest('.card');
+    if (card) {
+      card.classList.add('flash');
+      setTimeout(() => card.classList.remove('flash'), 220);
+    }
+  }
+
+  function record(zone, beat) {
+    const li = document.createElement('li');
+    li.textContent = zone + ' · 第 ' + beat + ' 拍';
+    logEl.prepend(li);
+    while (logEl.children.length > 30) logEl.lastElementChild.remove();
+    logged += 1;
+    logCountEl.textContent = '共 ' + logged + ' 拍';
+  }
+
+  // 收到一条具名记录：只接受本区严格更新的拍号。
+  function ingest(raw) {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return false; }
+    if (!msg || typeof msg.zone !== 'string') return false;
+    const beat = Number(msg.beat);
+    if (!ZONES.includes(msg.zone) || !Number.isFinite(beat)) return false;
+    if (beat <= maxBeat.get(msg.zone)) return false; // 同拍重复 / 旧拍迟到
+    maxBeat.set(msg.zone, beat);
+    render(msg.zone, beat);
+    record(msg.zone, beat);
+    return true;
+  }
+
+  function closeStream() {
+    if (!es) return;
+    const old = es;
+    es = null;
+    old.onopen = old.onmessage = old.onerror = null;
+    try { old.close(); } catch { /* 已关闭 */ }
+  }
+
+  // 等本页在服务端的连接计数归零，确保旧 socket 已退场，避免替换瞬间并存两条。
+  // 等待有上限：服务端迟迟不回报关闭时也要能继续（此时以本页已关闭的连接对象为准）。
+  async function serverCountZero(myGen) {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      if (myGen !== gen) return false;
+      try {
+        const r = await fetch('/counts?sid=' + encodeURIComponent(sid), { cache: 'no-store' });
+        if (r.ok) {
+          const active = Number((await r.text()).trim().split(',')[0]);
+          if (active === 0) return true;
+        }
+      } catch { /* 服务暂不可达，稍后再试 */ }
+      if (Date.now() > deadline) return true;
+      await sleep(30);
+    }
+  }
+
+  async function connect() {
+    if (paused) return;
+    const my = ++gen;
+    desired = true;
+    closeStream();
+    setLink(0);
+    setStatus('连接中');
+
+    if (!(await serverCountZero(my))) return;
+    if (my !== gen || paused || !desired) return;
+
+    let url = '/events?sid=' + encodeURIComponent(sid);
+    if (cursor > 0) url += '&last=' + cursor;
+    const source = new EventSource(url);
+    es = source;
+
+    source.onopen = () => {
+      if (my !== gen) return;
+      setStatus('已接入');
+      setLink(1);
+    };
+
+    source.onmessage = (ev) => {
+      if (my !== gen) return;
+      const id = Number(ev.lastEventId);
+      if (Number.isFinite(id) && id > cursor) cursor = id;
+      if (paused) return; // 暂停后迟到的拍不得刷新已冻结的栏位
+      ingest(ev.data);
+    };
+
+    source.onerror = () => {
+      if (my !== gen) return;
+      closeStream(); // 关闭自动重连，改由本页在确认旧连接退场后重开
+      setLink(0);
+      if (paused || !desired) return;
+      setStatus('线路中断，重连中');
+      setTimeout(() => {
+        if (my === gen && !paused && desired && !es) connect();
+      }, RETRY_MS);
+    };
+  }
+
+  function start() {
+    everStarted = true;
+    if (!paused && es) return; // 重复点“接入”不重建连接
+    paused = false;
+    connect();
+  }
+
+  function pause() {
+    paused = true;
+    desired = false;
+    everStarted = true;
+    ++gen;            // 作废等待中的接入/重连
+    closeStream();
+    setLink(0);
+    setStatus('已暂停');
+    const my = gen;
+    // 向服务端确认本页连接已归零后再标记暂停完成；连接对象已关闭，读数保持不动。
+    (async () => {
+      const deadline = Date.now() + 1500;
+      for (;;) {
+        try {
+          const r = await fetch('/counts?sid=' + encodeURIComponent(sid), { cache: 'no-store' });
+          if (r.ok && Number((await r.text()).trim().split(',')[0]) === 0) break;
+        } catch { /* 忽略 */ }
+        if (Date.now() > deadline) break;
+        await sleep(40);
+      }
+      if (my === gen) setStatus('已暂停 · 读数保留');
+    })();
+  }
+
+  function drop() {
+    if (paused) { setStatus('已暂停 · 读数保留'); return; }
+    if (!everStarted) { start(); return; }
+    connect();
+  }
+
+  document.getElementById('start').addEventListener('click', start);
+  document.getElementById('stop').addEventListener('click', pause);
+  document.getElementById('drop').addEventListener('click', drop);
+
+  // 关闭/离开页面时释放唯一连接，不留后台长连接。
+  addEventListener('pagehide', () => {
+    paused = true;
+    desired = false;
+    ++gen;
+    closeStream();
+  });
+})();
+</script>
+</body>
+</html>
