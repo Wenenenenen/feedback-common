@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>潮位牌修订复验</title>
+<style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style>
+<h1>潮位牌修订复验</h1>
+<label>挂点 <select id="slot"><option value="A">A</option><option value="B">B</option></select></label>
+<button type="button" onclick="view()">查当前牌</button>
+<button type="button" onclick="revise()">发布所选挂点</button>
+<p><output id="out" aria-live="polite">待核对</output></p>
+<script>
+// A、B 两个挂点各自维护独立的牌面文案与服务端 ETag，互不借用版次号。
+// 每次点「查当前牌」都发出带 If-None-Match 的条件请求：未改版时服务端回 304、
+// 牌面正文 0 字节，页面沿用该挂点首读成功的文案；别的标签页发布新版后 ETag 变化，
+// 会拿到完整新牌面。绝不做“只命中内存、跳过查验”的短路，以免漏看异标签修订。
+const boards = {
+  A: { etag: null, label: null },
+  B: { etag: null, label: null }
+};
+// 每次查验递增的代号：只有最新一代查验的响应才允许写入状态并上屏。
+// A 牌服务端故意延迟 75ms，快速 A→B 换挂点时，晚到的 A 响应属于旧一代，整体丢弃，
+// 不能顶掉正在核对的 B 挂点。
+let viewSeq = 0;
+
+function currentKey() {
+  return document.getElementById('slot').value;
+}
+
+async function fetchBoard(key, seq) {
+  const state = boards[key];
+  const headers = {};
+  if (state.etag) headers['If-None-Match'] = state.etag;
+
+  let res;
+  try {
+    // no-store：不直接复用浏览器缓存副本，是否改版完全由 ETag 条件校验决定，
+    // 便于按服务端实际发出的牌面正文字节统计传输量。
+    res = await fetch('/board/' + key, { method: 'GET', headers, cache: 'no-store' });
+  } catch (err) {
+    if (seq === viewSeq && currentKey() === key && !state.label) {
+      document.getElementById('out').value = '查验失败，请重试';
+    }
+    return;
+  }
+
+  // 响应回来时已有更新的查验发起（典型：A 在途时切到 B 又查了 B）：
+  // 这是晚到的旧一代响应，不上屏、也不更新该挂点的 ETag/牌面。
+  if (seq !== viewSeq) return;
+
+  const etag = res.headers.get('ETag');
+
+  if (res.status === 304) {
+    // 同版次：服务端不回牌面正文（新增传输 0 字节），恢复本挂点已读到的文案。
+    if (etag) state.etag = etag;
+    if (currentKey() === key && state.label) {
+      document.getElementById('out').value = state.label;
+    }
+    return;
+  }
+
+  if (!res.ok) {
+    if (currentKey() === key && !state.label) {
+      document.getElementById('out').value = '查验失败（HTTP ' + res.status + '）';
+    }
+    return;
+  }
+
+  const text = await res.text();
+  // 读取正文期间可能又发起了新一代查验，再确认一次代次。
+  if (seq !== viewSeq) return;
+
+  const label = text.split('.')[0].replace(/\s+$/, '');
+  if (etag) state.etag = etag;
+  state.label = label;
+  // 代次最新但用户可能已把下拉切到别的挂点：状态照常并入本挂点，输出区只显示当前挂点。
+  if (currentKey() === key) {
+    document.getElementById('out').value = label;
+  }
+}
+
+function view() {
+  const key = currentKey();
+  const seq = ++viewSeq;
+  return fetchBoard(key, seq);
+}
+
+async function revise() {
+  const key = currentKey();
+  try {
+    await fetch('/publish/' + key, { method: 'POST', cache: 'no-store' });
+  } catch (err) {
+    // 发布请求异常也继续查验当前牌面，避免未处理拒绝。
+  }
+  await view();
+}
+
+// 切换挂点时立即恢复该挂点自己最近一次读到的版次（纯本地、零网络），
+// 让输出区始终对应下拉选中的挂点；随后点「查当前牌」再做条件复验。
+document.getElementById('slot').addEventListener('change', () => {
+  const key = currentKey();
+  document.getElementById('out').value = boards[key].label || '待核对';
+});
+
+// 首读默认挂点 A。
+view();
+</script>
+</html>
