@@ -1,1 +1,83 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>轮渡票规检算</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>轮渡票规检算</h1><a href="/desk">票台</a>　<a href="/audit">直达复核</a><p><input type="number" id="qty" min="1" value="2">张</p><button id="estimate">计价</button><button id="audit">复核</button><p><output id="out">可录入</output><small id="detail"></small></p><script type="module">import {rate as a,matrix as am} from '/adult.js';import {rate as b,matrix as bm} from '/group.js';const q=document.querySelector('#qty'),o=document.querySelector('#out');function show(tag,rate,rows){o.textContent=tag+q.value*rate;document.querySelector('#detail').textContent='适用条款 '+rows.slice((Math.max(1,+q.value)-1)%4096*12,(Math.max(1,+q.value)-1)%4096*12+12)}document.querySelector('#estimate').onclick=()=>show('',a,am);document.querySelector('#audit').onclick=()=>show('复核 ',b,bm);if(location.pathname==='/audit')document.querySelector('#audit').click()</script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>轮渡票规检算</title>
+<style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}#detail{display:block;margin-top:.35rem;color:#41545a}</style>
+<h1>轮渡票规检算</h1>
+<a href="/desk">票台</a>　<a href="/audit">直达复核</a>
+<p><input type="number" id="qty" min="1" step="1" value="2" aria-label="张数">张</p>
+<p><button id="estimate" type="button">计价</button><button id="audit" type="button">复核</button></p>
+<p><output id="out">可录入</output><small id="detail"></small></p>
+<script type="module">
+// 普通票规（/adult.js）与团体票规（/group.js）各是一份约 48 KiB 的独立模块。
+// 首屏不静态导入任何票规：票台 /desk 打开后输入框立即可用，不发起两套票规请求；
+// 书签直达 /audit 时只动态加载团体票规并给出默认 2 张的复核结果。
+// 每套票规的导入 Promise 只创建一次，同一页面内来回切换不会再次传输脚本正文。
+const qtyEl = document.querySelector('#qty');
+const outEl = document.querySelector('#out');
+const detailEl = document.querySelector('#detail');
+const estimateBtn = document.querySelector('#estimate');
+const auditBtn = document.querySelector('#audit');
+
+const RULES = {
+  adult: { url: '/adult.js', amountPrefix: '', pending: '计价中…' },
+  group: { url: '/group.js', amountPrefix: '复核 ', pending: '复核中…' },
+};
+
+// kind -> 同一页面内复用的模块导入 Promise（含在途去重与已完成缓存）。
+const modulePromises = new Map();
+// 单调递增的动作令牌：只允许最近一次计价/复核动作渲染结果，
+// 晚到的旧模块响应（例如被人为加长的普通规则响应）必须被丢弃。
+let latestActionId = 0;
+
+function loadRule(kind) {
+  let promise = modulePromises.get(kind);
+  if (!promise) {
+    promise = import(RULES[kind].url).catch((error) => {
+      // 失败后允许下一次点击重新加载，避免缓存一个拒绝态。
+      modulePromises.delete(kind);
+      throw error;
+    });
+    modulePromises.set(kind, promise);
+  }
+  return promise;
+}
+
+// 条款库是 4096 段、每段 12 字符的定长字符串；张数按原题公式取对应段。
+function clauseText(matrix, rawQty) {
+  const qty = Math.max(1, Number(rawQty) || 1);
+  const index = (qty - 1) % 4096;
+  return matrix.slice(index * 12, index * 12 + 12);
+}
+
+async function showRule(kind) {
+  const actionId = ++latestActionId;
+  // 快照点击瞬间的张数：加载期间用户改了张数，旧请求也只对应它发起时的选择。
+  const rawQty = qtyEl.value;
+  const rule = RULES[kind];
+  outEl.textContent = rule.pending;
+  try {
+    const mod = await loadRule(kind);
+    // 等待期间已经发生更新的切换（或再次点击）：旧结果不得覆盖新结果。
+    if (actionId !== latestActionId) return;
+    const qty = Number(rawQty);
+    outEl.textContent = rule.amountPrefix + (qty * mod.rate);
+    detailEl.textContent = '适用条款 ' + clauseText(mod.matrix, rawQty);
+  } catch (error) {
+    if (actionId !== latestActionId) return;
+    outEl.textContent = '票规加载失败，请重试';
+    detailEl.textContent = '';
+    console.error('[ferry-fare] 票规模块加载失败：', kind, error);
+  }
+}
+
+estimateBtn.addEventListener('click', () => showRule('adult'));
+auditBtn.addEventListener('click', () => showRule('group'));
+
+// 从书签直达复核入口：只取团体票规，渲染默认 2 张的金额与条款（28 / 尾号 114）。
+if (new URL(location.href).pathname === '/audit') {
+  showRule('group');
+}
+</script>
+</html>
