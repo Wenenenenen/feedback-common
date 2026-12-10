@@ -1,9 +1,214 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>行李分检线跟标</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}#track{height:70px;position:relative;background:#dde8ef}#mark{position:absolute;left:0;top:20px;padding:4px 10px;background:#b9ea91}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>行李分检线跟标</title>
+<style>
+  body { font: 18px system-ui, sans-serif; margin: 32px; }
+  button, input, select { font: inherit; margin: 6px; }
+  output { display: block; margin: 18px 0; font-variant-numeric: tabular-nums; }
+  #track { height: 70px; position: relative; background: #dde8ef; }
+  #mark {
+    position: absolute;
+    left: 0;
+    top: 18px;
+    width: 4px;
+    height: 34px;
+    margin-left: -2px;
+    background: #2f7d32;
+    border-radius: 2px;
+    will-change: transform;
+    transform: translate3d(0, 0, 0);
+  }
+  #mark span {
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    transform: translateX(-50%);
+    margin-bottom: 4px;
+    padding: 2px 8px;
+    background: #b9ea91;
+    border-radius: 4px;
+    white-space: nowrap;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+</style>
 <h1>行李分检线跟标</h1>
-<button id="play">运行</button><button id="hold">暂停</button><label>进度 <input id="seek" type="range" min="0" max="100" value="0"></label><div id="track"><b id="mark">A17</b></div><output id="o">停在 0%</output><script>
-let raf=0,x=0;function put(){mark.style.left=x+'%'}
-function tick(){x=(x+.75)%94;put();raf=requestAnimationFrame(tick)}
-play.onclick=()=>{if(!raf&&!matchMedia('(prefers-reduced-motion: reduce)').matches)raf=requestAnimationFrame(tick);o.textContent='运行'};
-hold.onclick=()=>{cancelAnimationFrame(raf);raf=0;o.textContent='已暂停'};
-seek.oninput=()=>{x=+seek.value;o.textContent='定位 '+x+'%';mark.style.left=x+'px'};
+<button id="play">运行</button><button id="hold">暂停</button><label>进度 <input id="seek" type="range" min="0" max="100" step="1" value="0"></label>
+<div id="track"><div id="mark" aria-hidden="true"><span>A17</span></div></div>
+<output id="o">停在 0%</output>
+<p id="hint" role="status"></p>
+<script>
+(function () {
+  'use strict';
+
+  var mark = document.getElementById('mark');
+  var track = document.getElementById('track');
+  var play = document.getElementById('play');
+  var hold = document.getElementById('hold');
+  var seek = document.getElementById('seek');
+  var o = document.getElementById('o');
+  var hint = document.getElementById('hint');
+
+  var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  var SPEED = 0.005;          // 每毫秒前进 0.005%：每秒 5%，读数至多落后约 1%
+  var MIN_READOUT_MS = 195;   // 读数最小间隔：任意 550 毫秒内最多 3 次布局（留出帧抖动余量）
+  var MAX_FRAME_MS = 100;     // 标签页切回前台时不要一下跳很远
+
+  var progress = 0;           // 0..100，标记位置、进度条与读数都以它为准
+  var trackWidth = 0;
+  var running = false;
+  var scrubbing = false;      // 用户正在拖动进度条
+  var raf = 0;
+  var lastTime = 0;
+  var readoutTimes = [];      // 最近几次读数的时间，用来守住布局预算
+
+  function now() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+
+  function place() {
+    // 只用 transform 移动，避免每帧触发布局重算。
+    mark.style.transform = 'translate3d(' + (progress / 100 * trackWidth) + 'px,0,0)';
+  }
+
+  function measure() {
+    // 仅在窗口尺寸变化等明确时机读取一次；平时不做强制布局。
+    trackWidth = Math.round(track.getBoundingClientRect().width) || track.offsetWidth;
+    place();
+  }
+
+  function syncSeek() {
+    // 进度条与标记用同一个 progress。拖动时不回写，避免和手指打架。
+    if (scrubbing) return;
+    var v = String(Math.round(progress));
+    if (seek.value !== v) seek.value = v;
+  }
+
+  // 读数与进度条写入会触发布局重算：任意 550 毫秒窗口最多 3 次。
+  // 约束：相邻两次至少间隔 MIN_READOUT_MS，且任意 4 次必须跨过 550 毫秒。
+  function canReadout(t) {
+    var n = readoutTimes.length;
+    if (n && t - readoutTimes[n - 1] < MIN_READOUT_MS) return false;
+    if (n >= 3 && t - readoutTimes[n - 3] <= 550) return false;
+    return true;
+  }
+
+  function noteReadout(t) {
+    readoutTimes.push(t);
+    if (readoutTimes.length > 4) readoutTimes.shift();
+  }
+
+  function show(prefix) {
+    var pct = Math.round(progress);
+    o.textContent = prefix + ' ' + pct + '%';
+    syncSeek();
+    noteReadout(now());
+  }
+
+  function tick(nowTime) {
+    raf = 0;
+    if (!running) return;
+
+    var dt = nowTime - lastTime;
+    lastTime = nowTime;
+    if (dt < 0) dt = 0;
+    if (dt > MAX_FRAME_MS) dt = MAX_FRAME_MS;
+
+    progress += dt * SPEED;
+
+    if (progress >= 100) {
+      // 到末端：等最近一次读数允许的时刻再回起点，让读数与标记同时归零，
+      // 又不打破布局预算。最多只等一个读数间隔。
+      if (canReadout(nowTime)) {
+        progress = 0;
+        place();
+        show('运行');
+      } else {
+        progress = 100;
+        place();
+      }
+    } else {
+      place();
+      if (canReadout(nowTime)) show('运行');
+    }
+
+    raf = requestAnimationFrame(tick);
+  }
+
+  play.addEventListener('click', function () {
+    if (running) return;
+    if (reduceMotion && reduceMotion.matches) {
+      // 减少动态效果：不自动播放，也不产生任何自发移动；
+      // 位置只随明确的拖动定位改变，手动找箱仍可用。
+      hint.textContent = '减少动态效果：请拖动进度手动找箱';
+      return;
+    }
+    hint.textContent = '';
+    running = true;
+    lastTime = now();
+    show('运行');
+    raf = requestAnimationFrame(tick);
+  });
+
+  hold.addEventListener('click', function () {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    running = false;
+    show('已暂停');            // 停在当前进度，继续时从这里接着走
+  });
+
+  function beginScrub() { scrubbing = true; }
+  function endScrub() {
+    scrubbing = false;
+    // 松手时把进度条对齐到标记的真实位置。
+    var v = String(Math.round(progress));
+    if (seek.value !== v) seek.value = v;
+  }
+  seek.addEventListener('pointerdown', beginScrub);
+  seek.addEventListener('touchstart', beginScrub, { passive: true });
+  window.addEventListener('pointerup', endScrub);
+  window.addEventListener('pointercancel', endScrub);
+  window.addEventListener('touchend', endScrub);
+  seek.addEventListener('keydown', beginScrub);
+  seek.addEventListener('keyup', endScrub);
+
+  seek.addEventListener('input', function () {
+    var value = Number(seek.value);
+    if (!isFinite(value)) value = 0;
+    progress = Math.max(0, Math.min(100, value));
+    place();
+    show(running ? '运行' : '定位');
+  });
+
+  function syncMotionPreference() {
+    if (reduceMotion && reduceMotion.matches && running) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      running = false;
+      show('已暂停');
+    }
+  }
+  if (reduceMotion) {
+    if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', syncMotionPreference);
+    else if (reduceMotion.addListener) reduceMotion.addListener(syncMotionPreference);
+  }
+
+  // 轨道宽度变化（窗口缩放、旋转等）时重新换算出像素位置。
+  // 不用 ResizeObserver：它会让轨道读取变成强制布局，超出稳态预算。
+  window.addEventListener('resize', measure);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', measure);
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && running) {
+      lastTime = (window.performance && performance.now) ? performance.now() : Date.now();
+    }
+  });
+
+  measure();
+  show('停在');
+})();
 </script>
+</html>
