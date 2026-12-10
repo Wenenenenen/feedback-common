@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>雨棚阵列动作复核</title>
+<style>
+  /* 工作台基础样式（沿用初始版本的版面与尺寸口径） */
+  body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui,-apple-system,"Segoe UI",sans-serif;color:#18282c}
+  button,input,select{font:inherit;margin:.15rem}
+  output{font-weight:650}
+  button{cursor:pointer}
+
+  h1{font-size:1.5rem;margin:.4rem 0 .7rem}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.1rem}
+  .toolbar button{padding:.4rem 1rem;border:1px solid #9fb3b8;border-radius:6px;background:#f3f8f9;color:#18282c}
+  .toolbar button:hover{background:#e2f1f3}
+  #toggle.is-manual{background:#b3541e;border-color:#b3541e;color:#fff}
+  #toggle.is-manual:hover{background:#9a4618}
+
+  .status-line{display:flex;flex-wrap:wrap;gap:.35rem 1.4rem;align-items:baseline;margin:.55rem 0 .2rem}
+  .budget{font-size:.86rem;color:#4a6168}
+  .budget b{font-variant-numeric:tabular-nums;color:#139caa}
+  .hint{font-size:.84rem;line-height:1.55;color:#5a7077;max-width:48rem;margin:.25rem 0 .6rem}
+
+  /* 24 个雨棚逐条纵向列出；.track / .bar 的宽度、行程端点保持初始版本 */
+  .track{width:180px;border:1px solid #bbb;margin:8px;padding:3px;border-radius:4px;background:#fff}
+  .track.is-current{border-color:#139caa;box-shadow:0 0 0 2px rgba(19,156,170,.16)}
+  .track.is-ref{border-color:#d9820b;box-shadow:0 0 0 2px rgba(217,130,11,.18)}
+  .track.is-current.is-ref{border-color:#139caa;box-shadow:0 0 0 2px rgba(19,156,170,.24)}
+  .track>button{padding:.15rem .6rem;border:1px solid #b9c6c9;border-radius:4px;background:#f7fafb;color:#18282c}
+  .track>button[aria-pressed="true"]{background:#139caa;border-color:#139caa;color:#fff}
+  .tag{display:block;margin:2px 0 1px;font-size:.72rem;line-height:1.4;color:#5a7077;overflow-wrap:anywhere}
+  .track.is-paused .tag{color:#a34a17}
+  .bar{width:35px;background:#139caa;color:white;border-radius:3px;padding:1px 0;text-align:center;font-size:.72rem;line-height:1.35}
+  /* 不使用任何 CSS transition / animation：getAnimations() 只统计行程标记上的 WAAPI 动画 */
+</style>
+</head>
+<body>
+<h1>雨棚阵列动作复核</h1>
+<div class="toolbar" role="group" aria-label="复核操作">
+  <button id="toggle" type="button" title="暂停或继续当前选中的棚">暂停或继续</button>
+  <button id="pair" type="button" title="把当前棚加入对比参照">加入对比</button>
+  <button id="home" type="button" title="收起对比参照">收起对比</button>
+</div>
+<p class="status-line">
+  <output id="out">1 号</output>
+  <span class="budget">行程标记保留动画 <b id="animCount">1</b> 条 · 上限 <b id="animCap">1</b> 条</span>
+</p>
+<p class="hint">只有当前棚与加入对比的参照棚运行行程动画；同一个棚同时是当前和参照时只算一条。切走后既不是当前也不是参照的棚原地停住，各自保留位置、往返方向与手动暂停状态，回到该棚时按原方向从原位置接续；手动暂停的棚回到它也不会自行恢复。暂停或继续只作用于当前棚。</p>
+<main></main>
+<script>
+(() => {
+  'use strict';
+
+  const TOTAL_CANOPIES = 24;
+  const TRAVEL_PX = 140;          // 与初始版本关键帧端点一致
+  const BASE_DURATION_MS = 1600;  // 与初始版本 duration: 1600 + (i % 3) * 300 一致
+  const STEP_DURATION_MS = 300;
+  const CYCLE_FACTOR = 2;         // direction: 'alternate'，一个往返 = 2 个 duration
+
+  const mainEl = document.querySelector('main');
+  const outEl = document.getElementById('out');
+  const toggleBtn = document.getElementById('toggle');
+  const pairBtn = document.getElementById('pair');
+  const homeBtn = document.getElementById('home');
+  const animCountEl = document.getElementById('animCount');
+  const animCapEl = document.getElementById('animCap');
+
+  // 每个棚一份独立状态：phase 是 alternate 往返周期内的毫秒相位，
+  // 由它可唯一推出位置 pos 与当前往返方向 dir；manual 是该棚自己的手动暂停标记。
+  const canopies = [];
+
+  for (let i = 1; i <= TOTAL_CANOPIES; i++) {
+    const track = document.createElement('div');
+    track.className = 'track';
+    track.dataset.id = String(i);
+
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.textContent = i + ' 号';
+    pick.setAttribute('aria-pressed', 'false');
+    pick.addEventListener('click', () => selectCanopy(i));
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.textContent = '行程';
+
+    track.append(pick, tag, bar);
+    mainEl.append(track);
+
+    canopies.push({
+      id: i,
+      track, pick, tag, bar,
+      duration: BASE_DURATION_MS + ((i - 1) % 3) * STEP_DURATION_MS,
+      phase: 0,   // [0, 2*duration)
+      pos: 0,     // 当前 translateX 像素（0..140）
+      dir: 1,     // +1：去程 0 -> 140；-1：回程 140 -> 0
+      manual: false,
+      anim: null  // 仅当该棚属于活动角色集合时，持有唯一一条保留的 WAAPI 动画
+    });
+  }
+
+  // 角色：selected 为当前棚（始终有且仅有一个）；ref 为对比参照棚，0 表示未加入。
+  let selected = 1;
+  let ref = 0;
+
+  const byId = id => canopies[id - 1];
+
+  // 由周期相位计算位置与方向（线性关键帧，与 element.animate 默认 linear 一致）。
+  function poseFromPhase(c) {
+    const cycle = CYCLE_FACTOR * c.duration;
+    let phase = c.phase % cycle;
+    if (phase < 0) phase += cycle;
+    c.phase = phase;
+    if (phase < c.duration) {
+      c.dir = 1;
+      c.pos = TRAVEL_PX * (phase / c.duration);
+    } else {
+      c.dir = -1;
+      c.pos = TRAVEL_PX * ((cycle - phase) / c.duration);
+    }
+  }
+
+  // 从仍在运行/暂停的动画里同步相位与姿态。
+  function syncPoseFromAnimation(c) {
+    const a = c.anim;
+    if (!a) return;
+    const t = a.currentTime;
+    if (typeof t === 'number' && Number.isFinite(t)) c.phase = t % (CYCLE_FACTOR * c.duration);
+    poseFromPhase(c);
+  }
+
+  // 把活动动画冻结为该棚的持久状态，并把当前位置烘焙到内联 transform，
+  // 这样随后 cancel() 移除动画时标记会原地停住而不是跳回 translateX(0)。
+  function freeze(c) {
+    if (!c.anim) return;
+    syncPoseFromAnimation(c);
+    c.bar.style.transform = 'translateX(' + c.pos.toFixed(3) + 'px)';
+  }
+
+  // 棚离开活动角色集合：保存状态并移除浏览器保留的动画（cancel 后立即从 getAnimations 消失）。
+  function retire(c) {
+    if (!c.anim) return;
+    freeze(c);
+    c.anim.cancel();
+    c.anim = null;
+  }
+
+  // 棚进入活动角色集合：按保存的相位重建唯一一条动画，位置与方向无缝接续；
+  // 若该棚处于手动暂停，则重建后保持 paused，绝不自行恢复。
+  function adopt(c) {
+    if (c.anim) return;
+    const anim = c.bar.animate(
+      [
+        { transform: 'translateX(0px)' },
+        { transform: 'translateX(' + TRAVEL_PX + 'px)' }
+      ],
+      {
+        duration: c.duration,
+        easing: 'linear',
+        direction: 'alternate',
+        iterations: Infinity
+      }
+    );
+    c.anim = anim;
+    if (c.manual) {
+      anim.pause();
+      anim.currentTime = c.phase;
+      poseFromPhase(c);
+    } else if (c.phase > 0) {
+      anim.pause();
+      anim.currentTime = c.phase;
+      anim.play();
+      poseFromPhase(c);
+    }
+  }
+
+  // 活动角色去重后的棚编号：当前棚必在；参照棚仅在与当前不同号时追加（同棚只算一条）。
+  function activeIds() {
+    const ids = [selected];
+    if (ref !== 0 && ref !== selected) ids.push(ref);
+    return ids;
+  }
+
+  // 让“浏览器为行程标记保留的动画”集合恰好等于活动角色集合。
+  // 关键顺序：先 retire 所有离开集合的棚（取消动画、计数下降），再 adopt 进入集合的棚，
+  // 因此无论怎么快速切换，保留动画数在同步切换过程中也不会临时超过 1 / 2 的上限。
+  function reconcile() {
+    const wanted = new Set(activeIds());
+    for (const c of canopies) {
+      if (c.anim && !wanted.has(c.id)) retire(c);
+    }
+    for (const id of wanted) adopt(byId(id));
+    render();
+  }
+
+  function showOutput() {
+    // 沿用初始版本的输出格式：“N 号”或“N 号 对比 M 号”。
+    outEl.value = selected + ' 号' + (ref !== 0 ? ' 对比 ' + ref + ' 号' : '');
+  }
+
+  function selectCanopy(i) {
+    selected = i;
+    showOutput();
+    reconcile();
+  }
+
+  // 暂停/继续只切换当前棚自己的手动状态与它自己的那条动画，绝不触碰参照棚。
+  toggleBtn.addEventListener('click', () => {
+    const c = byId(selected);
+    c.manual = !c.manual;
+    if (!c.anim) adopt(c);
+    if (c.manual) {
+      c.anim.pause();
+      syncPoseFromAnimation(c); // 记录暂停瞬间的位置与方向，供切走/回来后续接
+    } else {
+      c.anim.play();
+    }
+    render();
+  });
+
+  pairBtn.addEventListener('click', () => {
+    ref = selected; // 把当前棚钉为参照；同号时 activeIds 去重，不会出现第二条
+    showOutput();
+    reconcile();
+  });
+
+  homeBtn.addEventListener('click', () => {
+    ref = 0;       // 收起对比：参照棚若与当前不同，会在 reconcile 中原地停住并保留状态
+    showOutput();
+    reconcile();
+  });
+
+  function roleOf(c) {
+    return { isCurrent: c.id === selected, isRef: c.id === ref };
+  }
+
+  function tagText(c) {
+    const { isCurrent, isRef } = roleOf(c);
+    const role = isCurrent && isRef ? '当前·对比' : isCurrent ? '当前' : isRef ? '对比参照' : '已切走';
+    if (c.manual) {
+      return role + ' · 手动暂停 · 停在 ' + Math.round(c.pos) + 'px（' + (c.dir > 0 ? '向右' : '向左') + '）';
+    }
+    if (c.anim) {
+      return role + ' · ' + (c.anim.playState === 'running' ? '行程运行中' : '已暂停');
+    }
+    return role + ' · 原地停在 ' + Math.round(c.pos) + 'px · 保留' + (c.dir > 0 ? '向右' : '向左') + '方向';
+  }
+
+  function render() {
+    const ids = activeIds();
+    const cap = (ref !== 0 && ref !== selected) ? 2 : 1;
+    animCountEl.textContent = String(ids.length);
+    animCapEl.textContent = String(cap);
+
+    const current = byId(selected);
+    toggleBtn.classList.toggle('is-manual', current.manual);
+    toggleBtn.setAttribute('aria-pressed', String(current.manual));
+    toggleBtn.title = '当前 ' + selected + ' 号：' + (current.manual ? '已手动暂停，点击继续' : '行程运行中，点击暂停');
+
+    for (const c of canopies) {
+      const { isCurrent, isRef } = roleOf(c);
+      c.track.classList.toggle('is-current', isCurrent);
+      c.track.classList.toggle('is-ref', isRef && !isCurrent);
+      c.track.classList.toggle('is-current-ref', isCurrent && isRef);
+      c.track.classList.toggle('is-paused', c.manual);
+      c.pick.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+      c.tag.textContent = tagText(c);
+    }
+  }
+
+  // 只读调试入口，供自动化实测核对每个棚保留的位置/方向/暂停状态与动画驻留情况。
+  window.__canopyMotion = {
+    get selected() { return selected; },
+    get ref() { return ref; },
+    snapshot() {
+      for (const c of canopies) if (c.anim) syncPoseFromAnimation(c);
+      return canopies.map(c => ({
+        id: c.id,
+        pos: Math.round(c.pos * 100) / 100,
+        dir: c.dir,
+        manual: c.manual,
+        retained: c.anim !== null,
+        playState: c.anim ? c.anim.playState : null,
+        duration: c.duration
+      }));
+    },
+    documentAnimationCount: () => document.getAnimations().length,
+    markerAnimationCount: () => document.getAnimations()
+      .filter(a => a.effect && a.effect.target && a.effect.target.classList
+        && a.effect.target.classList.contains('bar')).length
+  };
+
+  // 首屏：selected=1、无参照，只有 1 号棚保留一条运行中的行程动画。
+  showOutput();
+  reconcile();
+})();
+</script>
+</body>
+</html>
