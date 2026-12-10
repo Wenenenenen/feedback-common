@@ -1,7 +1,104 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>桥检图样签认</title><style>body{font:18px system-ui;margin:32px}button,input,select{font:inherit;margin:6px}output{display:block;margin:18px 0}#panel{width:min(100%,720px);position:relative}img{width:100%;display:block}#pin{position:absolute;color:#a00;left:40%;top:55%}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>桥检图样签认</title>
+<style>
+  body { font: 18px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 32px; color: #16263a; }
+  button, input, select { font: inherit; margin: 6px; }
+  output { display: block; margin: 18px 0; font-weight: 600; }
+  #panel { width: min(100%, 720px); position: relative; }
+  #image { width: 100%; display: block; aspect-ratio: 400 / 200; }
+  /* 标记中心始终落在逻辑图面坐标 (150,120)/viewBox(400,200) = (37.5%,60%) 的主线交点；
+     百分比相对 #panel（与 #image 边框盒完全重合），故概览/精看/任意窗口宽度都重合。 */
+  #pin {
+    position: absolute;
+    left: 37.5%;
+    top: 60%;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    transform: translate(-50%, -50%);
+    color: #d11;
+    font-size: 19px;
+    line-height: 1;
+    text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 1px #fff;
+    pointer-events: none;
+    z-index: 2;
+    user-select: none;
+  }
+</style>
 <h1>桥检图样签认</h1>
-<select id="plan" aria-label="图号"></select><button id="detail">切换精看</button><div id="panel"><img id="image" alt="桥检图"><b id="pin">◆</b></div><output id="o"></output><script>
-plan.innerHTML=Array.from({length:16},(_,i)=>'<option>'+(i+1)+'</option>').join('');
-let hi=false;function show(){image.src='/plan/'+plan.value+'/'+(location.search?400:1600)+'.svg';o.textContent='图 '+plan.value+(hi?' 精看':' 概览');pin.style.left=(hi?65:40)+'%'}
-plan.onchange=show;detail.onclick=()=>{hi=!hi;show()};show();
+<select id="plan" aria-label="图号"></select>
+<button id="detail" type="button">切换精看</button>
+<div id="panel">
+  <img id="image" alt="桥检图">
+  <b id="pin" aria-hidden="true">◆</b>
+</div>
+<output id="o" aria-live="polite"></output>
+<script>
+(function () {
+  'use strict';
+  var plan = document.getElementById('plan');
+  var detail = document.getElementById('detail');
+  var image = document.getElementById('image');
+  var pin = document.getElementById('pin');
+  var out = document.getElementById('o');
+
+  // 16 张图样共用同一套逻辑图面坐标：两条 navy 主线交于 viewBox (150,120)。
+  var ANCHOR_X = 150 / 400; // 0.375
+  var ANCHOR_Y = 120 / 200; // 0.6
+
+  plan.innerHTML = Array.from({ length: 16 }, function (_, i) {
+    return '<option value="' + (i + 1) + '">' + (i + 1) + '</option>';
+  }).join('');
+
+  var hi = false;          // 当前是否精看模式（变体选择只由模式决定，与窗口宽度/URL 查询无关）
+  var requestSeq = 0;      // 单调请求序号：只有最新一次选择允许影响界面
+
+  // 标记位置只依赖逻辑交点的归一化坐标；窗口缩放时百分比自动重算，无需改坐标。
+  function placePin() {
+    pin.style.left = (ANCHOR_X * 100) + '%';
+    pin.style.top = (ANCHOR_Y * 100) + '%';
+  }
+
+  // 图号、画面变体、状态文案、标记在同一次状态更新里同步切换，杜绝异步串号。
+  function show() {
+    var n = plan.value;
+    var isDetail = hi;
+    var seq = ++requestSeq;
+    // 概览取 400 宽轻量版（120 条划线，约 5 KiB）；精看取 1600 宽细密版（1320 条划线）。
+    var width = isDetail ? 1600 : 400;
+    var url = '/plan/' + n + '/' + width + '.svg';
+
+    out.textContent = '图 ' + n + (isDetail ? ' 精看' : ' 概览');
+    image.alt = '桥检图 ' + n + '，' + (isDetail ? '精看' : '概览');
+    image.dataset.plan = n;
+    image.dataset.mode = isDetail ? 'detail' : 'overview';
+    placePin();
+
+    image.setAttribute('aria-busy', 'true');
+    // 直接把 <img> 指向最新 URL：浏览器会以最新请求为准，旧请求的响应不会画进当前图。
+    // 加载回调再用序号兜底：晚到的旧响应即使触发事件也不得回写忙状态或任何选择结果。
+    image.onload = image.onerror = function () {
+      if (seq !== requestSeq) return;
+      image.removeAttribute('aria-busy');
+    };
+    image.src = url;
+  }
+
+  plan.addEventListener('change', show);
+  detail.addEventListener('click', function () {
+    hi = !hi;
+    show();
+  });
+  window.addEventListener('resize', placePin, { passive: true });
+
+  placePin();
+  show();
+})();
 </script>
+</html>
