@@ -1,1 +1,214 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>港池信号旗校色</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>港池信号旗校色</h1><button onclick="pick(1)">甲旗</button><button onclick="pick(2)">乙旗</button> <button onclick="pin.textContent=now">留作参照</button><button onclick="load(now,1)">打开细纹</button><p>当前 <output id="out">等候</output>　参照 <output id="pin">无</output></p><img id="pic" width="180"><script>let now=1;function load(n,z){const i=new Image;i.onload=()=>{pic.src=i.src;out.textContent=n+ (z?" 细纹":" 概览")};i.src="/flag/"+n+"/"+z}function pick(n){now=n;load(n,0)}pick(1)</script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>港池信号旗校色</title>
+<style>
+  :root{
+    --bg:#f4f7f7;--panel:#fff;--ink:#18282c;--muted:#5b6f74;--line:#d5e0e2;
+    --accent:#0d6b72;--accent-ink:#fff;--focus:#0d6b72;--frame:#e8efef;
+    --shadow:0 1px 2px rgba(16,40,44,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0f191b;--panel:#162325;--ink:#e7f0f1;--muted:#9fb4b7;--line:#2b3c3f;
+      --accent:#4fb3ba;--accent-ink:#06181a;--focus:#7fd4da;--frame:#0b1416;
+      --shadow:0 1px 2px rgba(0,0,0,.4)}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:2rem 1rem;background:var(--bg);color:var(--ink);
+    font:17px/1.55 system-ui,"Noto Sans SC",sans-serif}
+  main{max-width:48rem;margin:0 auto}
+  h1{font-size:1.35rem;letter-spacing:.02em;margin:0 0 .25rem}
+  .sub{color:var(--muted);font-size:.92rem;margin:0 0 1.5rem}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-bottom:1.4rem}
+  .group{display:inline-flex;gap:.3rem;padding:.2rem;border:1px solid var(--line);
+    border-radius:11px;background:var(--panel)}
+  button{font:inherit;font-weight:650;cursor:pointer;border-radius:9px;padding:.45rem .95rem;
+    border:1px solid transparent;background:var(--panel);color:var(--ink)}
+  .group button{background:transparent}
+  .group button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+  .toolbar > button{border-color:var(--line);box-shadow:var(--shadow)}
+  .toolbar > button:hover{border-color:var(--accent)}
+  .toolbar > button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);
+    border-color:transparent}
+  button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .bench{display:flex;flex-wrap:wrap;gap:1rem}
+  .pane{flex:1 1 15rem;min-width:13rem;margin:0;padding:1rem 1rem 1.15rem;
+    background:var(--panel);border-radius:14px;border:1px solid var(--line);
+    box-shadow:var(--shadow)}
+  .pane figcaption{display:flex;justify-content:space-between;align-items:baseline;
+    gap:.5rem;margin-bottom:.75rem;color:var(--muted);font-size:.92rem}
+  .pane output{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+  .frame{position:relative;width:180px;max-width:100%;aspect-ratio:1;
+    display:grid;place-items:center;background:var(--frame);
+    box-shadow:inset 0 0 0 1px var(--line);border-radius:10px;overflow:hidden;
+    transition:width .18s ease}
+  .frame.detail{width:min(320px,100%)}
+  .frame img{display:block;width:180px;height:auto}
+  .frame.detail img{width:100%}
+  .frame img[hidden]{display:none}
+  .frame [hidden]{display:none}
+  .frame .empty{color:var(--muted);font-size:.85rem;text-align:center;padding:.5rem}
+  .status{min-height:1.4em;margin:.9rem 0 0;color:var(--muted);font-size:.88rem}
+</style>
+<main>
+  <h1>港池信号旗校色</h1>
+  <p class="sub">换季核对两面信号旗的颜色与走纹；参照栏独立保存，切换当前旗或开关细纹都不受影响。</p>
+
+  <section class="toolbar" aria-label="校色操作">
+    <span class="group" role="group" aria-label="当前旗">
+      <button id="flag1" type="button" aria-pressed="true">甲旗</button>
+      <button id="flag2" type="button" aria-pressed="false">乙旗</button>
+    </span>
+    <button id="pinBtn" type="button">留作参照</button>
+    <button id="detailBtn" type="button" aria-pressed="false">打开细纹</button>
+  </section>
+
+  <div class="bench">
+    <figure class="pane">
+      <figcaption id="currentCap">当前 <output id="out">等候</output></figcaption>
+      <div class="frame" id="picFrame"><img id="pic" width="180" height="180" alt="当前旗图案"></div>
+    </figure>
+    <figure class="pane">
+      <figcaption id="refCap">参照 <output id="pin">无</output></figcaption>
+      <div class="frame">
+        <span class="empty" id="refEmpty">未留参照</span>
+        <img id="refPic" width="180" height="180" alt="参照旗图案" hidden>
+      </div>
+    </figure>
+  </div>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  "use strict";
+
+  // 概览只解码 360×360 缩略图（129600 像素，覆盖 180 CSS 像素在 DPR 2 下的
+  // 显示宽度且低于 147456 的预算）；细纹才解码 1280×1280 的完整原图。
+  const state = {
+    current: 1,        // 当前旗号，只由换旗操作改动
+    fine: false,       // 当前是否展开细纹
+    ticket: 0,         // 当前视图的请求代次，晚到的图据此丢弃
+    refTicket: 0       // 参照请求单独计数，与当前视图互不影响
+  };
+
+  const el = {
+    flag1: document.getElementById("flag1"),
+    flag2: document.getElementById("flag2"),
+    pinBtn: document.getElementById("pinBtn"),
+    detailBtn: document.getElementById("detailBtn"),
+    out: document.getElementById("out"),
+    pin: document.getElementById("pin"),
+    pic: document.getElementById("pic"),
+    picFrame: document.getElementById("picFrame"),
+    refPic: document.getElementById("refPic"),
+    refEmpty: document.getElementById("refEmpty"),
+    status: document.getElementById("status")
+  };
+
+  const flagName = n => (n === 1 ? "甲旗" : "乙旗");
+
+  function setStatus(text) { el.status.textContent = text; }
+
+  function paintControls() {
+    el.flag1.setAttribute("aria-pressed", String(state.current === 1));
+    el.flag2.setAttribute("aria-pressed", String(state.current === 2));
+    el.detailBtn.setAttribute("aria-pressed", String(state.fine));
+    el.detailBtn.title = state.fine ? "收起细纹，回到概览" : "查看该旗 1280×1280 完整原图";
+    el.picFrame.classList.toggle("detail", state.fine);
+  }
+
+  // 同一 <img> 上只保留最后一次 src：浏览器按赋值顺序取最新一张，
+  // 早先请求晚到的图无法回写到元素上；再加代次守卫，标签与图案总是一起落定。
+  function loadCurrent() {
+    const n = state.current;
+    const fine = state.fine;
+    const my = ++state.ticket;
+    const src = "/flag/" + n + "/" + (fine ? 1 : 0);
+
+    const commit = () => {
+      el.pic.width = 180;
+      el.pic.alt = flagName(n) + (fine ? "细纹原图" : "概览");
+      el.out.textContent = n + (fine ? " 细纹" : " 概览");
+      setStatus(fine ? "细纹原图已展开 · 再点「打开细纹」收起" : "");
+    };
+
+    // 已经是这一张（同旗同档）：不必重发请求，标签同步落定即可。
+    if (el.pic.complete && el.pic.naturalWidth > 0
+        && new URL(el.pic.src, location.href).pathname === src) {
+      commit();
+      return;
+    }
+
+    setStatus("载入中…");
+    el.pic.onload = () => {
+      if (my !== state.ticket) return; // 已被更晚的选择取代
+      commit();
+    };
+    el.pic.onerror = () => {
+      if (my !== state.ticket) return;
+      setStatus("载入失败：" + flagName(n));
+    };
+    el.pic.src = src;
+  }
+
+  // 留作参照：当场固定旗号与图案。之后的换旗、开关细纹都不触碰这一份。
+  function pinReference() {
+    const n = state.current;
+    const my = ++state.refTicket;
+    setStatus("留参照中…");
+
+    el.refPic.onload = () => {
+      if (my !== state.refTicket) return;
+      el.refPic.width = 180;
+      el.refPic.alt = "参照旗图案（" + flagName(n) + "）";
+      el.refPic.hidden = false;
+      el.refEmpty.hidden = true;
+      el.pin.textContent = String(n);
+      setStatus("");
+    };
+    el.refPic.onerror = () => {
+      if (my !== state.refTicket) return;
+      setStatus("留参照失败：" + flagName(n));
+    };
+    el.refPic.src = "/flag/" + n + "/0";
+  }
+
+  // 换旗：回到该旗概览。只改当前视图，参照原样保留。
+  function pick(n) {
+    if (n !== 1 && n !== 2) return;
+    state.current = n;
+    state.fine = false;
+    paintControls();
+    loadCurrent();
+  }
+
+  // 细纹开关只作用于当前旗，参照原样保留。
+  function toggleDetail() {
+    state.fine = !state.fine;
+    paintControls();
+    loadCurrent();
+  }
+
+  el.flag1.addEventListener("click", () => pick(1));
+  el.flag2.addEventListener("click", () => pick(2));
+  el.pinBtn.addEventListener("click", pinReference);
+  el.detailBtn.addEventListener("click", toggleDetail);
+
+  // 与起始页同名的入口，便于外部直接驱动。
+  window.pick = pick;
+  window.load = (n, z) => {
+    if (n !== 1 && n !== 2) return;
+    state.current = n;
+    state.fine = !!z;
+    paintControls();
+    loadCurrent();
+  };
+  window.pinReference = pinReference;
+  window.toggleDetail = toggleDetail;
+
+  paintControls();
+  loadCurrent();
+})();
+</script>
+</html>
