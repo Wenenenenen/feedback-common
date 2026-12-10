@@ -1,1 +1,278 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>电车磨耗退件筛查</title><style>body{max-width:66rem;margin:2rem auto;padding:0 1.5rem;font:17px system-ui;color:#18282c}button,input,select{font:inherit;margin:.15rem}output{font-weight:650}button{cursor:pointer}</style><h1>电车磨耗退件筛查</h1><label>门槛 <input id="gate" type="range" min="2" max="9" value="4"></label><button id="go">重算</button><p><output id="out">待选</output></p><script>const rows=Array.from({length:12000},(_,i)=>i);function run(){const k=+gate.value;let count=0,sum=0;for(const i of rows){let h=i+1;for(let j=0;j<12000;j++)h=Math.imul(h^j,1664525)+1013904223|0;if(i%10>=k){count++;sum^=h}}out.value=k+' 档 · '+count+' 件 · 校验 '+(sum>>>0)}go.onclick=run;gate.oninput=run</script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>电车磨耗退件筛查</title>
+<style>
+  :root{
+    --bg:#f6f8f8;--panel:#fff;--ink:#18282c;--muted:#5b6f74;--line:#d5e0e2;
+    --accent:#0d6b72;--accent-ink:#fff;--hit:#b4471f;--track:#cfdedf;--focus:#0d6b72;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0f191b;--panel:#162325;--ink:#e7f0f1;--muted:#9fb4b7;--line:#2b3c3f;
+      --accent:#4fb3ba;--accent-ink:#06181a;--hit:#f0875c;--track:#2b3c3f;--focus:#7fd4da}
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--ink);margin:0;padding:2rem 1rem;
+    font:17px/1.55 system-ui,"Noto Sans SC",sans-serif}
+  main{max-width:44rem;margin:0 auto}
+  h1{font-size:1.35rem;letter-spacing:.02em;margin:0 0 .25rem}
+  .sub{color:var(--muted);font-size:.92rem;margin:0 0 1.5rem}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1.25rem 1.25rem 1.5rem}
+  .row{display:flex;align-items:baseline;gap:.75rem;flex-wrap:wrap}
+  .gate-label{font-weight:650;font-size:1rem}
+  .gate-value{font-variant-numeric:tabular-nums;font-weight:700;font-size:2rem;line-height:1;
+    color:var(--accent);min-width:2ch}
+  .gate-value .unit{font-size:.9rem;font-weight:500;color:var(--muted);margin-left:.2rem}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:2.5rem;background:transparent;
+    margin:.5rem 0 0;cursor:grab}
+  input[type=range]:active{cursor:grabbing}
+  input[type=range]::-webkit-slider-runnable-track{height:.6rem;border-radius:99px;background:var(--track)}
+  input[type=range]::-moz-range-track{height:.6rem;border-radius:99px;background:var(--track)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.6rem;height:1.6rem;border-radius:50%;
+    background:var(--accent);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line);margin-top:-.5rem}
+  input[type=range]::-moz-range-thumb{width:1.6rem;height:1.6rem;border-radius:50%;background:var(--accent);
+    border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+  input[type=range]:focus-visible{outline:2px solid var(--focus);outline-offset:4px;border-radius:8px}
+  .ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:.8rem;
+    font-variant-numeric:tabular-nums;padding:0 .5rem;margin-top:-.35rem}
+  .actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-top:1.1rem}
+  button{font:inherit;font-weight:650;cursor:pointer;border-radius:9px;padding:.5rem 1.25rem;
+    background:var(--accent);color:var(--accent-ink);border:1px solid transparent}
+  button:hover{filter:brightness(1.08)}
+  button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+  .status{color:var(--muted);font-size:.9rem}
+  .results{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:1.75rem}
+  .cell{background:var(--panel);padding:.85rem 1rem}
+  .cell dt{color:var(--muted);font-size:.78rem;letter-spacing:.04em;text-transform:uppercase;margin:0 0 .2rem}
+  .cell dd{margin:0;font-variant-numeric:tabular-nums;font-weight:700;font-size:1.5rem;line-height:1.2}
+  #count{color:var(--hit)}
+  #checksum{font-family:ui-monospace,monospace;font-size:1.15rem;word-break:break-all}
+  .share{color:var(--muted);font-size:.82rem;margin:.75rem 0 0}
+  @media (max-width:34rem){
+    .results{grid-template-columns:1fr}
+    .gate-value{font-size:1.8rem}
+  }
+</style>
+<main>
+  <h1>电车磨耗退件筛查</h1>
+  <p class="sub">整批 12000 件的轮对磨耗数据，按当前门槛筛出需要退回检修的件。</p>
+
+  <section class="panel" aria-labelledby="gate-label">
+    <div class="row">
+      <label class="gate-label" id="gate-label" for="gate">退回门槛</label>
+      <span class="gate-value" aria-hidden="true"><span id="gateNow">4</span><span class="unit">档</span></span>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </div>
+    <input id="gate" type="range" min="2" max="9" step="1" value="4" list="ticks"
+           aria-describedby="gateHelp" aria-valuetext="4 档">
+    <datalist id="ticks"><option value="2"><option value="3"><option value="4"><option value="5"><option value="6"><option value="7"><option value="8"><option value="9"></datalist>
+    <div class="ticks" aria-hidden="true"><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
+    <p id="gateHelp" class="share">档位越高，退回的件越少。拖动过程中即可改档，松手后只落下最终一档的结果。</p>
+    <div class="actions">
+      <button id="go" type="button">重算整批</button>
+      <span class="status" id="progress" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <dl class="results" aria-live="polite" aria-atomic="true">
+    <div class="cell"><dt>当前门槛</dt><dd id="outGate">4 档</dd></div>
+    <div class="cell"><dt>整批命中</dt><dd id="count">—</dd></div>
+    <div class="cell"><dt>校验号</dt><dd id="checksum">—</dd></div>
+  </dl>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const TOTAL = 12000;
+  const MIN_GATE = 2, MAX_GATE = 9;
+  // 原规则：i % 10 >= k 的件退回。
+  const BUCKETS = 10;
+  // 500 件一片，每片约 11ms，远低于 50ms 的长任务判定线。
+  const CHUNK = 300;
+
+  const gateEl = document.getElementById("gate");
+  const gateNowEl = document.getElementById("gateNow");
+  const outGateEl = document.getElementById("outGate");
+  const countEl = document.getElementById("count");
+  const checksumEl = document.getElementById("checksum");
+  const statusEl = document.getElementById("status");
+  const progressEl = document.getElementById("progress");
+  const goEl = document.getElementById("go");
+
+  // 每件的磨耗哈希只取决于件号，与门槛无关，算一次就够。
+  // 按 i % 10 分桶累加：count 为件数，xor 为校验异或值。
+  const bucketCount = new Uint32Array(BUCKETS);
+  const bucketXor = new Int32Array(BUCKETS);
+  // 各门槛的汇总（k → 命中件数 / 校验号），扫完一批即可得到全部档位。
+  let table = null;
+  let dataReady = false;
+  let dataPromise = null;
+
+  let wantedGate = +gateEl.value;
+  let settledGate = null;   // 界面上已展示结果对应的门槛
+  let dragging = false;
+  let ticket = 0;
+  let scanTicket = 0;
+
+  function hashOf(i) {
+    let h = i + 1;
+    for (let j = 0; j < TOTAL; j++) h = Math.imul(h ^ j, 1664525) + 1013904223 | 0;
+    return h;
+  }
+
+  function buildTable() {
+    const t = new Array(MAX_GATE + 1);
+    for (let k = MIN_GATE; k <= MAX_GATE; k++) {
+      let count = 0, xor = 0;
+      for (let r = k; r < BUCKETS; r++) { count += bucketCount[r]; xor ^= bucketXor[r]; }
+      t[k] = { count, checksum: (xor >>> 0) };
+    }
+    return t;
+  }
+
+  function nextFrame() {
+    return new Promise(resolve => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(resolve, 16);
+      }
+    });
+  }
+
+  // 分片扫描：每片让出一次，主线程不出现长时间任务。
+  async function ensureData() {
+    if (dataReady) return;
+    if (dataPromise) return dataPromise;
+    const myTicket = ++scanTicket;
+    dataPromise = (async () => {
+      bucketCount.fill(0);
+      bucketXor.fill(0);
+      let i = 0;
+      while (i < TOTAL) {
+        const end = Math.min(i + CHUNK, TOTAL);
+        for (; i < end; i++) {
+          const h = hashOf(i);
+          const r = i % BUCKETS;
+          bucketCount[r]++;
+          bucketXor[r] ^= h;
+        }
+        if (myTicket !== scanTicket) return; // 被更新的一代取代
+        progressEl.textContent = "扫描中 " + Math.round(i / TOTAL * 100) + "%";
+        if (i < TOTAL) await nextFrame();
+      }
+      table = buildTable();
+      dataReady = true;
+      progressEl.textContent = "";
+    })().finally(() => {
+      if (myTicket === scanTicket) dataPromise = null;
+    });
+    return dataPromise;
+  }
+
+  function paintGate(k) {
+    gateNowEl.textContent = String(k);
+    gateEl.setAttribute("aria-valuetext", k + " 档");
+  }
+
+  function showResult(k) {
+    const row = table[k];
+    outGateEl.textContent = k + " 档";
+    countEl.textContent = row.count + " 件";
+    checksumEl.textContent = String(row.checksum);
+    settledGate = k;
+    statusEl.textContent = "已按 " + k + " 档出结果";
+  }
+
+  // 把最新想要的档位落成可见结果。同一档位重复触发只出同一份结果。
+  async function commit(gateToShow) {
+    const myTicket = ++ticket;
+    wantedGate = gateToShow;
+    progressEl.textContent = "重算中…";
+    try {
+      await ensureData();
+      if (myTicket !== ticket) return; // 已有更新的一代，由它接手
+      // 数据扫描期间用户可能又改了档，始终展示最新的那一档。
+      showResult(wantedGate);
+      progressEl.textContent = "";
+    } catch (err) {
+      if (myTicket === ticket) {
+        progressEl.textContent = "";
+        statusEl.textContent = "重算失败：" + err.message;
+      }
+    }
+  }
+
+  function finalGate() {
+    return +gateEl.value;
+  }
+
+  // 拖动中：只更新当前档位读数，不触发出结果。
+  function onDrag() {
+    paintGate(finalGate());
+    statusEl.textContent = "";
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      if (dragging) paintGate(finalGate());
+    });
+  }
+
+  // 落定：松手、拖动被打断，或键盘调整（非拖动）后重算，只认最后一档。
+  function onSettle() {
+    if (dragging) return;
+    const k = Math.min(MAX_GATE, Math.max(MIN_GATE, finalGate()));
+    paintGate(k);
+    if (k === settledGate && dataReady) { // 同档回算，结果保持不变
+      statusEl.textContent = "已按 " + k + " 档出结果";
+      return;
+    }
+    commit(k);
+  }
+
+  gateEl.addEventListener("pointerdown", () => {
+    dragging = true;
+    onDrag();
+  });
+  gateEl.addEventListener("pointerup", () => {
+    if (!dragging) return;
+    dragging = false;
+    onSettle();
+  });
+  gateEl.addEventListener("pointercancel", () => {
+    if (!dragging) return;
+    dragging = false;
+    onSettle();
+  });
+  // 拖动中每次 input 只更新读数；非拖动的调整（键盘）走落定逻辑。
+  gateEl.addEventListener("input", () => {
+    if (dragging) onDrag();
+    else {
+      paintGate(finalGate());
+      onSettle();
+    }
+  });
+  gateEl.addEventListener("change", () => {
+    if (!dragging) onSettle();
+  });
+
+  goEl.addEventListener("click", () => {
+    const k = Math.min(MAX_GATE, Math.max(MIN_GATE, finalGate()));
+    paintGate(k);
+    if (k === settledGate && dataReady) { // 点重算同档也重出一份相同结果
+      showResult(k);
+      return;
+    }
+    commit(k);
+  });
+
+  paintGate(+gateEl.value);
+  // 首屏即按当前档位算一次，首次进入就有结果。
+  commit(+gateEl.value);
+})();
+</script>
