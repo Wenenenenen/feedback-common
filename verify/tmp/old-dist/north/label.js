@@ -1,0 +1,1 @@
+label.textContent="北厅展品 N-17"

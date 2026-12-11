@@ -1,0 +1,1 @@
+label.textContent="南厅展品 S-32"
