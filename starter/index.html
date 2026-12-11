@@ -1,8 +1,58 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
 <h1>货签送审</h1><input id="pick" type="file"><button id="send">送审</button><button id="cancel">撤销待送</button><output id="out">待选文件</output><script>
-let file;
-async function submit(f){const r=await fetch('/send',{method:'POST',body:f});out.textContent=f.name+' '+await r.text()}
-pick.onchange=()=>{file=pick.files[0];if(file){out.textContent=file.name+' '+file.size+' 字节';submit(file)}};
-send.onclick=()=>{if(file)submit(file)};
-cancel.onclick=()=>{file=null;pick.value='';out.textContent='已撤销'};
+const MAX_BYTES = 256 * 1024; // 货签正文上限 256 KiB
+let file = null;        // 当前选中的货签，仅保存在浏览器本地
+let epoch = 0;          // 选/改/撤销一次递增一代，旧请求的晚到响应一律作废
+let inFlight = false;   // 同一货签送审进行中时，重复点击不再发第二次
+
+function render(text){out.textContent = text;}
+
+pick.onchange = () => {
+  epoch++;                 // 上一份货签的在途响应不再允许落盘
+  inFlight = false;
+  file = pick.files[0] || null;
+  if (!file) { render('待选文件'); return; }
+  // 只登记文件名与字节数供核对，不发起任何上传；超限选中即提示
+  if (file.size > MAX_BYTES) {
+    render(`已选货签：《${file.name}》${file.size} 字节，超过 256 KiB 上限，无法送审`);
+    return;
+  }
+  render(`已选货签：《${file.name}》${file.size} 字节，核对后请点“送审”`);
+};
+
+send.onclick = async () => {
+  if (!file) { render('请先选择货签文件'); return; }
+  if (inFlight) return;                 // 送审中反复按：只保留一张回执
+  if (file.size > MAX_BYTES) {          // 超限不发一个字节
+    render(`货签《${file.name}》为 ${file.size} 字节，超过 256 KiB 上限，无法送审`);
+    return;
+  }
+  const myEpoch = epoch;
+  const myName = file.name;
+  inFlight = true;
+  render(`货签《${myName}》送审中…`);
+  try {
+    // 文件名走查询串，请求体只有货签原始字节：每次送审最多上传 256 KiB
+    const r = await fetch('/send?name=' + encodeURIComponent(myName), { method: 'POST', body: file });
+    const msg = await r.text();
+    if (myEpoch !== epoch) return;      // 已改选或撤销：晚到回执不得盖掉当前状态
+    if (!r.ok) throw new Error(msg);
+    render(`已送达回执（货签《${myName}》）：${msg}`);
+  } catch (err) {
+    if (myEpoch !== epoch) return;
+    render(`货签《${myName}》送审失败：${err.message || '网络错误'}，可再次点“送审”重试`);
+  } finally {
+    if (myEpoch === epoch) inFlight = false;  // 旧代次的锁不影响新选择
+  }
+};
+
+cancel.onclick = () => {
+  if (!file) return;
+  const oldName = file.name;
+  epoch++;                 // 在途送审的回执回来时会被代次守卫丢弃
+  inFlight = false;
+  file = null;
+  pick.value = '';
+  render(`已撤销货签《${oldName}》，待选文件`);
+};
 </script>
