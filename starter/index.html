@@ -1,7 +1,146 @@
-<!doctype html><html lang=zh-CN><meta charset=utf-8><title>盐池采样改订</title>
-<style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869}</style>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>盐池采样改订</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 32px; background: #f8fafc; color: #213547; }
+  button, input, textarea, select { font: inherit; margin: 4px; }
+  button { padding: .35em 1em; border-radius: 6px; border: 1px solid #94a3b8; background: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  output { display: inline-block; padding: .3em; color: #034869; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #status { padding: .25em .7em; border-radius: 999px; font-size: .9em; }
+  #status.live { background: #dcfce7; color: #166534; }
+  #status.halted { background: #fee2e2; color: #991b1b; }
+  #err { color: #b91c1c; min-height: 1.3em; }
+  .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; max-width: 760px; }
+  .cell { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 6px; text-align: center; }
+  .cell b { display: block; font-size: .8em; color: #64748b; font-weight: 500; }
+  .cell span { font-size: 1.15em; font-variant-numeric: tabular-nums; }
+  .cell.flash { animation: flash 1s ease; }
+  @keyframes flash { 0% { background: #fef08a; } 100% { background: #fff; } }
+  h2 { font-size: 1.05em; margin: 24px 0 8px; }
+  #trail { font-family: ui-monospace, monospace; font-size: .9em; background: #fff; border: 1px solid #cbd5e1;
+           border-radius: 8px; padding: 10px; max-width: 760px; max-height: 240px; overflow-y: auto; }
+  #trail div { padding: 2px 0; border-bottom: 1px solid #f1f5f9; }
+  #trail .empty { color: #94a3b8; font-family: system-ui; }
+</style>
+
 <h1>盐池采样改订</h1>
-<label>池号 <input id="pool" type="number" value="3"></label> <label>读数 <input id="num" type="number" value="31"></label> <button id="apply">改订</button> <button id="halt">暂停追踪</button> <button id="resume">继续追踪</button><p>记录号 <output id="view"></output></p><div id="ledger"></div><script>
-let es;function join(){es=new EventSource('/stream');es.onmessage=e=>{const x=JSON.parse(e.data);view.value=e.lastEventId;ledger.innerHTML=x.map((v,i)=>'<div>池 '+(i+1)+' · '+v+'</div>').join('')}}
-halt.onclick=()=>es.close();resume.onclick=()=>{es.close();join()};apply.onclick=()=>fetch('/edit?pool='+pool.value+'&v='+num.value,{method:'POST'});join();
+<div class="bar">
+  <label>池号 <input id="pool" type="number" min="1" max="64" step="1" value="3" required></label>
+  <label>读数 <input id="num" type="number" min="-9999" max="9999" step="1" value="31" required></label>
+  <button id="apply">改订</button>
+  <button id="halt">暂停追踪</button>
+  <button id="resume" disabled>继续追踪</button>
+  <span id="status" class="live">追踪中</span>
+</div>
+<div id="err"></div>
+<p>记录号 <output id="view">—</output></p>
+<div id="ledger" class="grid"></div>
+<h2>改订来踪（按记录号）</h2>
+<div id="trail"><div class="empty">尚无改订记录</div></div>
+
+<script>
+const N = 64, MIN_V = -9999, MAX_V = 9999;
+// 显式获取所有 DOM 引用，避免局部变量与元素 id 全局同名造成遮蔽（TDZ/字符串误引用）
+const poolInput = document.getElementById('pool');
+const numInput = document.getElementById('num');
+const applyBtn = document.getElementById('apply');
+const haltBtn = document.getElementById('halt');
+const resumeBtn = document.getElementById('resume');
+const statusEl = document.getElementById('status');
+const errEl = document.getElementById('err');
+const viewEl = document.getElementById('view');
+const ledgerEl = document.getElementById('ledger');
+const trailEl = document.getElementById('trail');
+let table = null;          // 当前表：初表为全量数组，之后按增量逐条套用
+let lastId = null;         // 最后收到的记录号（暂停时停在此处）
+let es = null;
+let trailCount = 0;
+
+const cells = Array.from({ length: N }, (_, i) => {
+  const d = document.createElement('div');
+  d.className = 'cell';
+  d.innerHTML = '<b>池 ' + (i + 1) + '</b><span></span>';
+  ledgerEl.appendChild(d);
+  return d;
+});
+
+function setStatus(text, cls) {
+  statusEl.textContent = text;
+  statusEl.className = cls;
+  haltBtn.disabled = cls !== 'live';
+  resumeBtn.disabled = cls === 'live';
+}
+
+function renderAll() {
+  for (let i = 0; i < N; i++) cells[i].querySelector('span').textContent = table[i];
+}
+
+function addTrail(rec) {
+  if (trailCount === 0) trailEl.textContent = '';
+  const d = document.createElement('div');
+  d.textContent = '#' + rec.seq + '  池 ' + rec.pool + ' → ' + rec.v;
+  trailEl.appendChild(d);
+  trailEl.scrollTop = trailEl.scrollHeight;
+  trailCount++;
+}
+
+// 处理一条服务端记录；id 为记录号，data 为全量数组或单池增量
+function ingest(id, data) {
+  lastId = id;
+  viewEl.value = id;
+  if (Array.isArray(data)) {
+    table = data;                       // 全量初表/快照
+    renderAll();
+  } else {
+    const i = data.pool - 1;            // 单池增量，按记录号顺序套用
+    table[i] = data.v;
+    cells[i].querySelector('span').textContent = data.v;
+    cells[i].classList.remove('flash');
+    void cells[i].offsetWidth;          // 重放高亮动画
+    cells[i].classList.add('flash');
+    // 来踪逐条留痕：恢复补齐的改订带原记录号，同池连改自然形成两条
+    addTrail({ seq: id, pool: data.pool, v: data.v });
+  }
+}
+
+function join() {
+  // 恢复时带最后记录号；服务端重放 seq > lastId 的全部改订（含同池连改）
+  const url = lastId === null ? '/stream' : '/stream?from=' + encodeURIComponent(lastId);
+  es = new EventSource(url);
+  setStatus('追踪中', 'live');
+  es.onmessage = e => ingest(Number(e.lastEventId), JSON.parse(e.data));
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) setStatus('连接中断', 'halted');
+  };
+}
+
+haltBtn.onclick = () => {
+  es.close();                          // 只停本页，其他值班页不受影响
+  setStatus('已暂停（停在记录号 ' + lastId + '）', 'halted');
+};
+resumeBtn.onclick = () => {
+  es.close();
+  join();
+};
+
+applyBtn.onclick = async () => {
+  errEl.textContent = '';
+  const poolNo = Number(poolInput.value), val = Number(numInput.value);
+  if (!Number.isInteger(poolNo) || poolNo < 1 || poolNo > N) {
+    errEl.textContent = '池号必须是 1..64 的整数';
+    return;
+  }
+  if (!Number.isInteger(val) || val < MIN_V || val > MAX_V) {
+    errEl.textContent = '读数必须是 -9999..9999 的整数';
+    return;
+  }
+  const r = await fetch('/edit?pool=' + poolNo + '&v=' + val, { method: 'POST' });
+  if (!r.ok) errEl.textContent = '改订被拒绝（读数需为 -9999..9999 的整数）';
+};
+
+join();
 </script>
+</html>
