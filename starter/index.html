@@ -1,6 +1,289 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>探方登记播报</h1><label>观看探方 <select id="area"><option>西</option><option>东</option></select></label> <button id="one">来一件</button><button id="batch">一批到齐</button><button id="urgent">急停通知</button><output id="total">0 件</output><p id="live" aria-live="polite"></p><p id="alarm" role="alert"></p><script>
-let n=0;
-function add(where){n++;total.textContent=n+' 件';live.textContent=where+'探方收到第 '+n+' 件'}
-one.onclick=()=>add(area.value);batch.onclick=()=>{for(let i=0;i<8;i++)add(i%2?'东':'西')};urgent.onclick=()=>{live.textContent=area.value+'探方暂停登记'};
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>探方登记播报</title>
+<style>
+  :root {
+    --ink: #193047;
+    --muted: #5b7186;
+    --line: #cfdbe6;
+    --paper: #ffffff;
+    --page: #f1f5f9;
+    --accent: #1f6fb2;
+    --accent-soft: #e3effa;
+    --alarm: #a5231b;
+    --alarm-soft: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font: 18px/1.55 system-ui, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    margin: 0;
+    padding: 2.5rem 1.25rem 4rem;
+    color: var(--ink);
+    background: var(--page);
+  }
+  main { max-width: 56rem; margin: 0 auto; }
+  h1 { font-size: 1.7rem; margin: 0 0 .35rem; }
+  .lede { color: var(--muted); margin: 0 0 1.5rem; }
+  .panel {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 1px 2px rgb(25 48 71 / 6%);
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem .8rem;
+  }
+  label { display: inline-flex; align-items: center; gap: .45rem; }
+  input, select, button { font: inherit; }
+  select, button {
+    padding: .4rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fbfdff;
+    color: var(--ink);
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible {
+    outline: 3px solid #8ec4ee;
+    outline-offset: 2px;
+  }
+  button.danger { color: var(--alarm); border-color: #e4b4af; background: #fff8f7; }
+  button.danger:hover { border-color: var(--alarm); }
+
+  .eyebrow {
+    font-size: .8rem;
+    letter-spacing: .08em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin: 0 0 .15rem;
+  }
+  #total { font-size: 1.55rem; font-weight: 650; margin: 0; }
+  .counts { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .85rem; }
+  .count-card {
+    display: flex;
+    align-items: baseline;
+    gap: .6rem;
+    min-width: 10rem;
+    padding: .55rem .8rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fbfdff;
+  }
+  .count-card[data-current="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .count-card .area-name { color: var(--muted); }
+  .count-card .count { font-weight: 650; margin-left: auto; }
+
+  .region h2 { font-size: .95rem; margin: 0 0 .4rem; color: var(--muted); }
+  .region p { margin: 0; min-height: 1.55em; }
+  #live { font-size: 1.1rem; }
+  .alarm-panel { border-color: #e8c3bf; }
+  #alarm {
+    color: var(--alarm);
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+  #alarm:not(:empty) {
+    background: var(--alarm-soft);
+    border-left: 5px solid var(--alarm);
+    padding: .6rem .8rem;
+    border-radius: 6px;
+  }
+  .note { color: var(--muted); font-size: .88rem; margin: 1.25rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>探方登记播报</h1>
+  <p class="lede">两处探方分开累计；普通播报只汇总当前观看探方刚登记的件数，急停单独播报。</p>
+
+  <section class="panel controls" aria-label="登记操作">
+    <label>观看探方
+      <select id="area">
+        <option>西</option>
+        <option>东</option>
+      </select>
+    </label>
+    <button id="one" type="button">来一件</button>
+    <button id="batch" type="button">一批到齐</button>
+    <button id="urgent" type="button" class="danger">急停通知</button>
+  </section>
+
+  <section class="panel" aria-labelledby="counts-heading">
+    <h2 id="counts-heading" class="eyebrow">当前观看探方</h2>
+    <p id="total">西探方 0 件</p>
+    <div class="counts" aria-label="各处已登记件数">
+      <div class="count-card" data-area="西" data-current="true">
+        <span class="area-name">西探方</span>
+        <span class="count" data-count="西">0 件</span>
+      </div>
+      <div class="count-card" data-area="东">
+        <span class="area-name">东探方</span>
+        <span class="count" data-count="东">0 件</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel region" aria-labelledby="live-heading">
+    <h2 id="live-heading">普通播报</h2>
+    <p id="live" role="status" aria-live="polite" aria-atomic="true"></p>
+  </section>
+
+  <section class="panel region alarm-panel" aria-labelledby="alarm-heading">
+    <h2 id="alarm-heading">急停</h2>
+    <p id="alarm" role="alert" aria-live="assertive" aria-atomic="true"></p>
+  </section>
+
+  <p class="note">普通摘要合并播报：任意连续 250 毫秒内，普通播报正文最多更新一次；急停不排队、不合并。</p>
+</main>
+
+<script>
+'use strict';
+
+/* 普通摘要的合并窗口：两处同时来件时，把这一小段时间内的登记并成一句，
+ * 避免逐条刷过屏幕阅读器。 */
+const SUMMARY_WINDOW_MS = 250;
+/* 任意两次普通播报正文更新之间至少留这么久（> 250ms，留出定时器抖动余量），
+ * 保证任意连续 250 毫秒内正文最多更新一次。 */
+const MIN_WRITE_GAP_MS = 300;
+
+const AREAS = ['西', '东'];
+const totals = { 西: 0, 东: 0 };
+
+const areaSelect = document.getElementById('area');
+const liveEl = document.getElementById('live');
+const alarmEl = document.getElementById('alarm');
+const totalEl = document.getElementById('total');
+const countEls = {
+  西: document.querySelector('[data-count="西"]'),
+  东: document.querySelector('[data-count="东"]')
+};
+const cardEls = {
+  西: document.querySelector('.count-card[data-area="西"]'),
+  东: document.querySelector('.count-card[data-area="东"]')
+};
+
+let current = areaSelect.value;
+
+/* 普通播报正文的所有写入都经由 pump()：合并窗口 + 最小更新间隔。 */
+let pendingCount = 0;      /* 当前探方尚未播出的件数 */
+let pendingSince = 0;      /* 本批第一件到达的时刻 */
+let wantClear = false;     /* 切换探方后需要清掉旧探方的摘要 */
+let writeTimer = 0;
+let lastWriteAt = -Infinity;
+
+function areaLabel(area) {
+  return area + '探方';
+}
+
+/* 写入播报区域。若新文字与现有文字完全相同，浏览器不会产生 DOM 变更，
+ * 读屏软件也就不会重念；这时交替补一个零宽字符，让同一句话也能再次播报。
+ * 其他情况下不加，正文保持干干净净。 */
+function setAnnouncement(el, text) {
+  el.textContent = text === el.textContent ? text + '\u200B' : text;
+}
+
+function renderCounts() {
+  totalEl.textContent = areaLabel(current) + ' ' + totals[current] + ' 件';
+  for (const area of AREAS) {
+    countEls[area].textContent = totals[area] + ' 件';
+    cardEls[area].dataset.current = String(area === current);
+  }
+}
+
+function pump() {
+  if (writeTimer) return; /* 已有一次排定中的写入，合并进去 */
+
+  let dueAt = -Infinity;
+  if (pendingCount > 0) {
+    dueAt = Math.max(pendingSince + SUMMARY_WINDOW_MS, lastWriteAt + MIN_WRITE_GAP_MS);
+  } else if (wantClear) {
+    dueAt = lastWriteAt + MIN_WRITE_GAP_MS;
+  } else {
+    return;
+  }
+
+  const wait = dueAt - performance.now();
+  if (wait > 0) {
+    writeTimer = setTimeout(() => { writeTimer = 0; pump(); }, wait);
+    return;
+  }
+
+  if (pendingCount > 0) {
+    const count = pendingCount;
+    pendingCount = 0;
+    pendingSince = 0;
+    wantClear = false;
+    /* 只写当前探方刚登记的件数，不掺入另一处的件数。 */
+    setAnnouncement(liveEl, areaLabel(current) + '新登记 ' + count + ' 件');
+    lastWriteAt = performance.now();
+  } else {
+    wantClear = false;
+    if (liveEl.textContent !== '') {
+      liveEl.textContent = '';
+      lastWriteAt = performance.now();
+    }
+  }
+}
+
+function register(area, count) {
+  totals[area] += count;
+  renderCounts(); /* 件数即时可见，不属于播报正文 */
+
+  if (area !== current) return; /* 另一处只累计，不播报 */
+  pendingCount += count;
+  if (!pendingSince) pendingSince = performance.now();
+  pump();
+}
+
+function announceUrgent(area) {
+  /* 独立的 role="alert" 区域：立即写入，不排队、不合并，也不经过 pump()，
+   * 因此随后到来的普通摘要永远写不到这里。 */
+  setAnnouncement(alarmEl, areaLabel(area) + '急停：暂停登记');
+}
+
+function switchArea(next) {
+  if (!AREAS.includes(next) || next === current) return;
+
+  /* 原探方还没播出的普通摘要随切换作废，不能串到新探方。 */
+  pendingCount = 0;
+  pendingSince = 0;
+  current = next;
+  renderCounts();
+
+  /* 清掉旧探方的摘要文字；清空同样算正文更新，交给 pump() 排定。 */
+  wantClear = true;
+  pump();
+}
+
+areaSelect.addEventListener('change', () => switchArea(areaSelect.value));
+
+document.getElementById('one').addEventListener('click', () => {
+  register(areaSelect.value, 1);
+});
+
+document.getElementById('batch').addEventListener('click', () => {
+  for (let i = 0; i < 8; i += 1) {
+    register(i % 2 ? '东' : '西', 1);
+  }
+});
+
+document.getElementById('urgent').addEventListener('click', () => {
+  announceUrgent(areaSelect.value);
+});
+
+renderCounts();
 </script>
+</body>
+</html>
