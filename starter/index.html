@@ -1,8 +1,235 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>岩芯照片检点</h1><button id="load">展开照片</button><button id="reset">收起</button><label>当前 <select id="which"></select></label><section id="list"></section><output id="out"></output><script>
-for(let i=1;i<=12;i++)which.add(new Option('岩芯 '+i,i));
-async function preview(i){const slot=document.createElement('article');slot.textContent='岩芯 '+i+' 等待';list.append(slot);try{const r=await fetch('/core/'+i);const img=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);img.close();slot.replaceChildren('岩芯 '+i+' 可见 ',c)}catch{slot.textContent='岩芯 '+i+' 失败'}}
-load.onclick=()=>{for(let i=1;i<=12;i++)preview(i)};
-reset.onclick=()=>list.replaceChildren();
-which.onchange=()=>{out.textContent='当前 岩芯 '+which.value;preview(Number(which.value))};
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>岩芯照片检点</title>
+<style>
+  body{font:18px system-ui;margin:3rem;color:#193047}
+  input,select,button{font:inherit;margin:.3rem;padding:.35rem}
+  output{display:block;margin:1rem 0}
+  #list{display:flex;flex-wrap:wrap;gap:.75rem}
+  article{border:1px solid #c8d4e0;border-radius:8px;padding:.6rem .75rem;min-width:150px}
+  article header{font-weight:600;margin-bottom:.35rem}
+  .state{font-weight:400;font-size:.85em}
+  .state-queued{color:#7a8aa0}
+  .state-loading{color:#9a6a00}
+  .state-done{color:#1a7f37}
+  .state-failed{color:#b42318}
+  canvas{display:block;margin:.35rem 0;max-width:220px;height:auto}
+  [hidden]{display:none!important}
+  .retry{margin:.2rem 0 0}
+</style>
+<h1>岩芯照片检点</h1>
+<button id="load" type="button">展开照片</button>
+<button id="reset" type="button">收起</button>
+<label>当前 <select id="which"></select></label>
+<section id="list"></section>
+<output id="out"></output>
+<script>
+'use strict';
+
+const TOTAL = 12;
+const MAX_ACTIVE = 2; // 原图解码作业（fetch + createImageBitmap）同时最多 2 项
+
+const listEl = document.getElementById('list');
+const whichEl = document.getElementById('which');
+const outEl = document.getElementById('out');
+for (let i = 1; i <= TOTAL; i++) whichEl.add(new Option('岩芯 ' + i, i));
+
+/*
+ * 调度模型：
+ * - generation：每展开一轮 +1，收起也 +1。旧代号的在途/排队作业一律失效，
+ *   每个 await 之后都重新校验，保证上一轮晚到的图不会混进新一轮。
+ * - slots：编号 -> 唯一槽位（DOM、状态、AbortController）。一个岩芯永远只有
+ *   一处图和加载状态，任何作业只原地更新这个槽位，不追加新节点。
+ * - queue：排队作业 {id, gen, seq}，队首优先；active 为全局在途计数，
+ *   跨代不重置。inflight 记录在途作业，收起后旧作业虽仍占用 active 计数
+ *   （直到 reject 落账），但已失效，pump 计算有效并发时将其排除，
+ *   保证新一轮的高优先级作业不会被旧名额账饿住，且真实并发仍不超过 2。
+ */
+let generation = 0;
+let selectedId = 1;
+let active = 0;
+let seq = 0;
+const slots = new Map();
+const queue = [];
+const inflight = new Set();
+outEl.textContent = '当前 岩芯 1';
+
+const STATE_TEXT = {queued: '等待中', loading: '解码中…', done: '可见', failed: '失败'};
+
+function isStale(gen, id) {
+  const slot = slots.get(id);
+  return !slot || slot.gen !== gen;
+}
+
+function render(slot) {
+  slot.stateEl.textContent = STATE_TEXT[slot.state];
+  slot.stateEl.className = 'state state-' + slot.state;
+  slot.canvas.hidden = slot.state !== 'done';
+  slot.retryBtn.hidden = slot.state !== 'failed';
+}
+
+function setSlotState(slot, state) {
+  slot.state = state;
+  render(slot);
+}
+
+function createSlot(id) {
+  const el = document.createElement('article');
+  el.dataset.id = String(id);
+
+  const header = document.createElement('header');
+  const name = document.createElement('span');
+  name.textContent = '岩芯 ' + id + ' ';
+  const stateEl = document.createElement('span');
+  stateEl.className = 'state state-queued';
+  stateEl.textContent = STATE_TEXT.queued;
+  header.append(name, stateEl);
+
+  // 每个槽位只创建一次 canvas，重复完成也只在同一块画布上重绘
+  const canvas = document.createElement('canvas');
+  canvas.hidden = true;
+
+  const retryBtn = document.createElement('button');
+  retryBtn.type = 'button';
+  retryBtn.className = 'retry';
+  retryBtn.hidden = true;
+  retryBtn.textContent = '重试';
+
+  const slot = {id, gen: generation, state: 'queued', controller: null,
+                el, stateEl, canvas, retryBtn};
+
+  // 坏图单独重试：只重排这一个编号，其他照片继续显示
+  retryBtn.addEventListener('click', () => {
+    if (slot.gen !== generation || slot.state !== 'failed') return;
+    enqueue(id, id === selectedId);
+  });
+
+  el.append(header, canvas, retryBtn);
+  return slot;
+}
+
+function enqueue(id, toFront = false, silent = false) {
+  const slot = slots.get(id);
+  if (!slot || slot.gen !== generation) return;
+  if (slot.state === 'loading') return; // 已在途，不重复排产
+
+  const existing = queue.findIndex(j => j.id === id);
+  if (existing !== -1) {
+    // 同一编号排队中只保留一个作业，改选仅调整优先级
+    if (toFront && existing > 0) {
+      const [job] = queue.splice(existing, 1);
+      queue.unshift(job);
+    }
+    if (!silent) pump();
+    return;
+  }
+
+  const job = {id, gen: generation, seq: seq++};
+  if (toFront) queue.unshift(job);
+  else queue.push(job);
+  if (slot.state === 'failed') setSlotState(slot, 'queued');
+  if (!silent) pump();
+}
+
+// 排队中改选：把该岩芯的作业提到队首，有空位时先于其他排队照片处理
+function prioritize(id) {
+  const idx = queue.findIndex(j => j.id === id);
+  if (idx > 0) {
+    const [job] = queue.splice(idx, 1);
+    queue.unshift(job);
+  }
+  pump();
+}
+
+function pump() {
+  for (;;) {
+    // 有效并发只数当前代的在途作业；已收起的旧作业仍占着 active，
+    // 但其 reject 落账前不应挡住新一轮作业
+    let live = 0;
+    for (const j of inflight) if (!isStale(j.gen, j.id)) live += 1;
+    if (live >= MAX_ACTIVE || queue.length === 0) return;
+
+    const job = queue.shift();
+    if (isStale(job.gen, job.id)) continue; // 收起后残留在队列里的旧作业
+    active += 1;
+    inflight.add(job);
+    runJob(job).finally(() => {
+      active -= 1;
+      inflight.delete(job);
+      pump();
+    });
+  }
+}
+
+async function runJob(job) {
+  const slot = slots.get(job.id);
+  setSlotState(slot, 'loading');
+  const controller = new AbortController();
+  slot.controller = controller;
+
+  try {
+    const res = await fetch('/core/' + job.id, {signal: controller.signal});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    const bitmap = await createImageBitmap(blob);
+    if (isStale(job.gen, job.id)) { // 旧轮次晚到的解码结果，直接丢弃
+      bitmap.close();
+      return;
+    }
+    slot.canvas.width = bitmap.width;
+    slot.canvas.height = bitmap.height;
+    slot.canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    bitmap.close();
+    setSlotState(slot, 'done');
+  } catch (err) {
+    if (isStale(job.gen, job.id)) return; // 收起导致的中止/迟到失败，不污染新一轮槽位
+    setSlotState(slot, 'failed');
+  } finally {
+    if (slot.controller === controller) slot.controller = null;
+  }
+}
+
+function expand() {
+  if (slots.size) return; // 已展开时重复点击不另起一轮
+  generation += 1;
+  for (let id = 1; id <= TOTAL; id++) {
+    const slot = createSlot(id);
+    slots.set(id, slot);
+    listEl.append(slot.el);
+  }
+  // 先把 12 个作业全部建好序（当前选中的岩芯在队首），再统一启动调度；
+  // 若逐个入队立即 pump，前两个编号会先占满并发，选中者的优先级就落空了
+  for (let id = 1; id <= TOTAL; id++) enqueue(id, id === selectedId, true);
+  pump();
+}
+
+function collapse() {
+  generation += 1; // 使所有在途/排队作业失效
+  queue.length = 0;
+  for (const slot of slots.values()) slot.controller?.abort();
+  slots.clear();
+  listEl.replaceChildren();
+}
+
+document.getElementById('load').addEventListener('click', expand);
+document.getElementById('reset').addEventListener('click', collapse);
+
+whichEl.addEventListener('change', () => {
+  selectedId = Number(whichEl.value);
+  outEl.textContent = '当前 岩芯 ' + selectedId;
+  // 改选只调整排队优先级，绝不新建图或新增解码作业
+  const slot = slots.get(selectedId);
+  if (slot && slot.state === 'queued') prioritize(selectedId);
+});
+
+// 供自动化测试观察调度状态
+window.__coreState = () => ({
+  generation,
+  active,
+  inflight: [...inflight].map(j => ({id: j.id, gen: j.gen})),
+  selected: selectedId,
+  queued: queue.map(j => j.id),
+  slots: Object.fromEntries([...slots].map(([id, s]) => [id, s.state])),
+});
 </script>
