@@ -1,6 +1,118 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>合金批次复核</h1><label>批次 <select id="batch"><option>A</option><option>B</option><option>C</option></select></label> <button id="startJob">计算</button><button id="closeJob">收起</button><label><input id="pin" type="checkbox">保留参照</label><output id="out">已收起</output><div id="ref"></div><script>
-startJob.onclick=()=>{const id=batch.value;const w=new Worker('/worker.js');out.textContent='计算中';w.onmessage=e=>{out.textContent=e.data;if(pin.checked)ref.textContent=e.data};w.postMessage(id)};
-closeJob.onclick=()=>{out.textContent='已收起'};
-pin.onchange=()=>{ref.textContent=pin.checked?out.textContent:''};
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">
+<style>
+body{font:18px system-ui;margin:3rem;color:#193047}
+input,select,button{font:inherit;margin:.3rem;padding:.35rem}
+output{display:block;margin:1rem 0}
+#ref{margin-top:1rem;padding:.6rem .8rem;border:1px solid #9bb4cc;border-radius:8px;background:#f4f8fc;min-height:1.2em;white-space:pre-wrap}
+#ref:empty{display:none}
+</style>
+<h1>合金批次复核</h1>
+<label>批次 <select id="batch"><option>A</option><option>B</option><option>C</option></select></label>
+<button id="startJob">计算</button><button id="closeJob">收起</button>
+<label><input id="pin" type="checkbox">保留参照</label>
+<output id="out">已收起</output><div id="ref"></div>
+<script>
+(() => {
+  // 主区只跟踪最后一次提交的计算；代次用于丢弃过期线程的回调
+  let jobSeq = 0;
+  let currentJob = null; // {seq, batchId, worker, state:'running'|'done', result}
+  let collapsed = true;
+  // 参照：定格后即为不可变快照；等待中的参照只认勾选时那一代任务
+  let pinnedText = null;
+  let pinnedSeq = 0;
+  let cleanupTimer = 0;
+
+  function terminateWorker(job) {
+    if (job && job.worker) {
+      job.worker.onmessage = null;
+      job.worker.onerror = null;
+      try { job.worker.terminate(); } catch (_) {}
+      job.worker = null;
+    }
+  }
+
+  function renderMain() {
+    if (collapsed || !currentJob) { out.textContent = '已收起'; return; }
+    out.textContent = currentJob.state === 'running' ? '计算中' : currentJob.result;
+  }
+
+  function renderRef() { ref.textContent = pinnedText ?? ''; }
+
+  function snapshotPinned(job) {
+    // 参照只定格一次，此后任何操作都不得换批或改值
+    if (pinnedText !== null || pinnedSeq !== job.seq) return;
+    pinnedText = job.result;
+    pinnedSeq = 0;
+    renderRef();
+  }
+
+  startJob.onclick = () => {
+    const batchId = batch.value;
+    const seq = ++jobSeq;
+
+    // 同一页同时至多存活一条后台线程：先撤旧线程，再建新线程
+    if (currentJob) {
+      // 参照若在等这批的结果，等待随线程一起作废；参照保持空白，绝不换成别批
+      if (pinnedSeq === currentJob.seq) pinnedSeq = 0;
+      terminateWorker(currentJob);
+    }
+    clearTimeout(cleanupTimer);
+    const worker = new Worker('/worker.js');
+    currentJob = { seq, batchId, worker, state: 'running', result: '' };
+    collapsed = false; // 重新提交即展开主区
+    renderMain();
+
+    worker.onmessage = (e) => {
+      // 只认最后一次提交且仍在计算的任务，过期结果直接丢弃
+      if (!currentJob || currentJob.seq !== seq || currentJob.state !== 'running') return;
+      currentJob.state = 'done';
+      currentJob.result = String(e.data);
+      terminateWorker(currentJob); // 结果到手立即回收，不保留后台线程
+      snapshotPinned(currentJob);  // 参照若在等这一代任务，就地定格
+      renderMain();                // 收起状态下保持“已收起”，旧结果不会冒出
+    };
+    worker.onerror = () => {
+      if (!currentJob || currentJob.seq !== seq || currentJob.state !== 'running') return;
+      currentJob.state = 'done';
+      currentJob.result = '计算失败';
+      if (pinnedSeq === seq) pinnedSeq = 0;
+      terminateWorker(currentJob);
+      renderMain();
+    };
+    worker.postMessage(batchId);
+  };
+
+  closeJob.onclick = () => {
+    collapsed = true;
+    renderMain();
+    // 两栏都没有未完计算时，收起 1 秒后线程数须为 0（完成时通常已回收，此处兜底）
+    clearTimeout(cleanupTimer);
+    cleanupTimer = setTimeout(() => {
+      if (collapsed && (!currentJob || currentJob.state === 'done')) {
+        terminateWorker(currentJob);
+      }
+    }, 1000);
+  };
+
+  pin.onchange = () => {
+    if (pin.checked) {
+      if (pinnedText !== null) return; // 已有定格参照，不换成别的批
+      if (currentJob && currentJob.state === 'done') {
+        pinnedSeq = currentJob.seq;
+        snapshotPinned(currentJob); // 立即定格当前批次与计量值
+      } else if (currentJob && currentJob.state === 'running') {
+        pinnedSeq = currentJob.seq; // 固定勾选时那一批，等它自己的结果
+      }
+      // 没有任何批次可参照时，参照区保持空白
+    } else {
+      pinnedText = null; // 主动撤掉参照
+      pinnedSeq = 0;
+      renderRef();
+    }
+  };
+
+  batch.onchange = () => {
+    // 换批只影响下一次提交；运行中的任务、主区显示与参照均不变
+  };
+})();
 </script>
