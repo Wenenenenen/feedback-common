@@ -1,7 +1,67 @@
 <!doctype html><html lang=zh-CN><meta charset=utf-8><title>高程长卷滚轮校对</title>
 <style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869}</style>
 <h1>高程长卷滚轮校对</h1>
-<p>滚轮读图 · 按住 Shift 缩放当前窗</p><output id="view">缩放 100%</output><div id="paper" tabindex="0"><div id="profile"></div></div><p>交接备注 <input></p><style>#paper{width:420px;height:200px;overflow:auto;border:2px solid}#profile div{height:30px;border-bottom:1px solid #ccc}</style><script>
-for(let i=0;i<80;i++)profile.append(Object.assign(document.createElement('div'),{textContent:'高程点 '+(i+1)}));let zoom=100;
-paper.addEventListener('wheel',e=>{e.preventDefault();if(e.shiftKey){zoom=Math.min(200,Math.max(50,zoom+(e.deltaY>0?10:-10)));view.value='缩放 '+zoom+'%';profile.style.fontSize=zoom/100+'rem'}},{passive:false});
+<p>滚轮读图 · 按住 Shift 缩放当前窗</p><output id="view">缩放 100%</output><div id="paper" tabindex="0"><div id="profile"></div></div><p>交接备注 <input></p><style>#paper{width:420px;height:200px;overflow:auto;border:2px solid}#profile{position:relative;will-change:transform}#profile div{height:calc(31px * var(--s,1));border-bottom:calc(1px * var(--s,1)) solid #ccc;font-size:calc(1rem * var(--s,1))}</style><script>
+for(let i=0;i<80;i++)profile.append(Object.assign(document.createElement('div'),{textContent:'高程点 '+(i+1)}));
+
+const MIN_ZOOM=50,MAX_ZOOM=200,ZOOM_STEP=10;
+let zoom=100,shiftY=0; // shiftY：亚像素校正，抵消 scrollTop 的整数取整残差
+
+function render(){
+  profile.style.setProperty('--s',zoom/100);
+  profile.style.transform='translateY('+shiftY+'px)';
+  view.value='缩放 '+zoom+'%';
+}
+
+// 指针下的测点及指针在其中的相对位置（按屏幕坐标，避免累计取整误差）。
+function pointAt(clientY){
+  for(const el of profile.children){
+    const r=el.getBoundingClientRect();
+    if(clientY>=r.top&&clientY<r.bottom)return {el,u:(clientY-r.top)/r.height};
+  }
+  return null;
+}
+
+paper.addEventListener('wheel',e=>{
+  // 未按 Shift：不干预，完全沿用浏览器原生滚动。
+  if(!e.shiftKey)return;
+  // Shift+滚轮只缩放长卷，阻止浏览器把它当成滚动。
+  e.preventDefault();
+  let dy=e.deltaY;
+  if(e.deltaMode===1)dy*=16;else if(e.deltaMode===2)dy*=paper.clientHeight;
+  if(!dy)return;
+
+  const prevZoom=zoom;
+  // 滚轮向上（deltaY<0）放大，向下缩小。
+  const next=Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,zoom+(dy<0?ZOOM_STEP:-ZOOM_STEP)));
+  // 已到 50%~200% 的边界：只消费滚轮，不缩放也不滚动。
+  if(next===zoom)return;
+
+  const pointerY=e.clientY;                 // 指针的屏幕纵坐标
+  const hit=pointAt(pointerY);              // 缩放前指针下的测点
+  const contentY=paper.scrollTop+(pointerY-paper.getBoundingClientRect().top-paper.clientTop)-shiftY;
+
+  zoom=next;render();                        // 先按新比例重排
+
+  const max=()=>Math.max(0,paper.scrollHeight-paper.clientHeight);
+  if(hit){
+    // 让该测点缩放后仍落在指针下方；空间不足时贴最近边界。
+    const r=hit.el.getBoundingClientRect();
+    const wantTop=pointerY-hit.u*r.height;          // 锚点应有的屏幕顶部
+    paper.scrollTop=Math.min(max(),Math.max(0,paper.scrollTop+(r.top-wantTop)));
+    // scrollTop 只能取整，用亚像素位移补掉残差。
+    const r2=hit.el.getBoundingClientRect();
+    shiftY-= (r2.top+hit.u*r2.height)-pointerY;
+  }else{
+    // 指针不在任何测点上：按内容比例补偿。
+    paper.scrollTop=Math.min(max(),Math.max(0,contentY*(next/prevZoom)-(pointerY-paper.getBoundingClientRect().top-paper.clientTop)));
+  }
+  // 位于卷首/卷尾时不允许位移露出空白。
+  if(paper.scrollTop<=0)shiftY=Math.min(0,shiftY);
+  if(paper.scrollTop>=max())shiftY=Math.max(0,shiftY);
+  render();
+},{passive:false});
+
+render();
 </script>
+</html>
