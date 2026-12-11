@@ -1,9 +1,149 @@
-<!doctype html><html lang=zh-CN><meta charset=utf-8><title>乐团分谱页码校对</title>
-<style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869}</style>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乐团分谱页码校对</title>
+<style>
+  body {
+    font: 16px system-ui, sans-serif;
+    margin: 32px;
+    background: #f8fafc;
+    color: #213547;
+  }
+  button, input, textarea, select { font: inherit; margin: 4px; }
+  output { display: inline-block; padding: .3em; color: #034869; }
+
+  /* 每行：固定宽度的谱号列 + 页码框 + 记页按钮。
+     谱号列宽由 JS 按印刷字样下最长谱号实测后写入 --labelw，
+     两种字样下列宽一致，页码框左缘不随字体变化。 */
+  #stand section {
+    display: grid;
+    grid-template-columns: var(--labelw, 260px) auto auto;
+    align-items: center;
+    column-gap: 8px;
+    margin: 6px 0;
+  }
+  #stand b {
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    font-weight: bold;
+    /* 长谱号看全：列宽按最大字体预留，不裁剪、不换行、不撑动列宽 */
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    justify-self: start;
+  }
+  #stand.press b {
+    font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    font-size: 24px;
+  }
+  #stand input { justify-self: start; }
+</style>
+</head>
+<body>
 <h1>乐团分谱页码校对</h1>
-<button id="swap">套用印刷字样</button><button id="small">还原屏显字样</button><div id="stand"></div><output id="view">屏显</output><style>#stand section{display:flex;align-items:center;gap:8px;margin:6px 0}#stand b{font:16px Arial}#stand.press b{font:24px monospace}</style><script>
-for(let i=1;i<=16;i++)stand.insertAdjacentHTML('beforeend','<section><b>'+('W'.repeat(i))+'</b><input aria-label="页码 '+i+'"><button>记页</button></section>');
-stand.onclick=e=>{if(e.target.tagName==='BUTTON'){const x=e.target.previousElementSibling;view.value=x.getAttribute('aria-label')+' '+x.value}};
-swap.onclick=()=>{setTimeout(()=>{stand.className='press';view.value='印刷字样'},110)};
-small.onclick=()=>{stand.className='';view.value='屏显'};
+<button id="swap" type="button">套用印刷字样</button>
+<button id="small" type="button">还原屏显字样</button>
+<div id="stand"></div>
+<output id="view">屏显</output>
+
+<script>
+'use strict';
+
+/* ---------- 1. 构建 16 行：谱号 + 页码框 + 记页（只建一次，切换字样不重建 DOM） ---------- */
+const stand = document.getElementById('stand');
+const view = document.getElementById('view');
+
+for (let i = 1; i <= 16; i++) {
+  const section = document.createElement('section');
+
+  const label = document.createElement('b');
+  label.textContent = 'W'.repeat(i);
+
+  const input = document.createElement('input');
+  input.setAttribute('aria-label', '页码 ' + i);
+
+  const mark = document.createElement('button');
+  mark.type = 'button';
+  mark.textContent = '记页';
+
+  section.append(label, input, mark);
+  stand.append(section);
+}
+
+/* ---------- 2. 离屏实测印刷字样下最长谱号的宽度，固定谱号列宽 ---------- */
+(function reserveLabelColumn() {
+  const probe = document.createElement('b');
+  probe.style.cssText =
+    'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;';
+  probe.textContent = 'W'.repeat(16);
+  stand.append(probe);
+
+  // 印刷字样是两种字样中更大的，按它预留即可同时容纳屏显字样
+  stand.classList.add('press');
+  const pressWidth = probe.getBoundingClientRect().width;
+  stand.classList.remove('press');
+  probe.remove();
+
+  // 向上取整 + 1px 安全余量，吸收子像素舍入，保证不换行、不出现横向滚动
+  const columnWidth = Math.ceil(pressWidth) + 1;
+  stand.style.setProperty('--labelw', columnWidth + 'px');
+})();
+
+/* ---------- 3. 记页 ---------- */
+stand.addEventListener('click', (e) => {
+  if (e.target.tagName !== 'BUTTON') return;
+  const x = e.target.previousElementSibling;
+  view.value = x.getAttribute('aria-label') + ' ' + x.value;
+});
+
+/* ---------- 4. 字样切换：票号防竞态，保留焦点与文字选区 ---------- */
+let swapTicket = 0;          // 单调递增；只有最新一次切换能落地
+const SWAP_DELAY_MS = 110;   // 模拟印刷字样加载延迟
+
+function captureSelection() {
+  const el = document.activeElement;
+  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return null;
+  return { el, start: el.selectionStart, end: el.selectionEnd, dir: el.selectionDirection };
+}
+
+function restoreSelection(snap) {
+  if (!snap || !snap.el.isConnected) return;
+  // 等待期间校对员若已主动聚焦到其他元素，尊重当前焦点，不抢回；
+  // 焦点仍在原框、或落空到 body（程序化/快捷键触发的切换）时恢复
+  const active = document.activeElement;
+  if (active !== snap.el && active !== document.body) return;
+  snap.el.focus();
+  try {
+    snap.el.setSelectionRange(snap.start, snap.end, snap.dir);
+  } catch {
+    // 个别 input 类型不支持 setSelectionRange，焦点恢复即可
+  }
+}
+
+function applyFont(mode) {
+  const ticket = ++swapTicket;
+  const snap = captureSelection();   // 切换未完成期间校对员仍可改选，保存的是点击瞬间的状态
+
+  if (mode === 'press') {
+    // 模拟印刷字样异步加载：晚到的加载结果若已不是最新选择，必须作废
+    setTimeout(() => {
+      if (ticket !== swapTicket) return;
+      stand.classList.add('press');
+      view.value = '印刷字样';
+      restoreSelection(snap);
+    }, SWAP_DELAY_MS);
+  } else {
+    // 屏显字样本地即刻生效，同样靠票号让任何在途的印刷切换失效
+    stand.classList.remove('press');
+    view.value = '屏显';
+    restoreSelection(snap);
+  }
+}
+
+document.getElementById('swap').addEventListener('click', () => applyFont('press'));
+document.getElementById('small').addEventListener('click', () => applyFont('screen'));
 </script>
+</body>
+</html>
