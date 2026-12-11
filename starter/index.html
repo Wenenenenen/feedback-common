@@ -1,11 +1,103 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
 <h1>铭牌补釉</h1><button id="undo">撤笔</button><output id="out">0 格</output><p><canvas id="board" width="128" height="64" style="width:min(768px,90vw);border:1px solid;touch-action:none;image-rendering:pixelated"></canvas></p><script>
-const cx=board.getContext('2d'), ink=new Set(), history=[];let stroke;
-function show(){cx.clearRect(0,0,128,64);for(const point of ink){const [x,y]=point.split(',').map(Number);cx.fillRect(x,y,1,1)}out.textContent=ink.size+' 格'}
-function sample(e){const r=board.getBoundingClientRect();return [Math.max(0,Math.min(127,Math.floor(128*(e.clientX-r.left)/r.width))),Math.max(0,Math.min(63,Math.floor(64*(e.clientY-r.top)/r.height)))].join(',')}
-function paint(e){const k=sample(e);if(!ink.has(k)){ink.add(k);stroke.push(k)}show()}
-board.onpointerdown=e=>{stroke=[];history.push(stroke);paint(e)};
-board.onpointermove=e=>{if(stroke)paint(e)};
-board.onpointerup=()=>{stroke=null};
-undo.onclick=()=>{for(const k of history.pop()??[])ink.delete(k);show()};
+const W=128,H=64;
+const board=document.getElementById('board'),out=document.getElementById('out'),undo=document.getElementById('undo');
+const cx=board.getContext('2d');
+// 每格记录仍覆盖它的笔数；visible 只是计数>0 的格，用于格数统计与快速重画。
+const cover=new Map(),visible=new Set(),history=[];
+let stroke=null,last=null;
+
+function key(x,y){return x+','+y}
+function split(k){const i=k.indexOf(',');return [+k.slice(0,i),+k.slice(i+1)]}
+function showCount(){out.textContent=visible.size+' 格'}
+function redraw(){cx.clearRect(0,0,W,H);for(const k of visible){const [x,y]=split(k);cx.fillRect(x,y,1,1)}}
+
+// 本笔内每格只记一次；交叉处已有的颜色也让计数加一，撤掉任一笔时另一笔的颜色仍在。
+function add(x,y){
+  const k=key(x,y);
+  if(stroke&&stroke.has(k))return;
+  if(stroke)stroke.add(k);
+  const n=(cover.get(k)||0)+1;
+  cover.set(k,n);
+  if(n>1)return;               // 已可见，不必重涂
+  visible.add(k);
+  showCount();
+  cx.fillRect(x,y,1,1);        // 只补这一格，不整板重描
+}
+
+// 每一笔按当前可见矩形取格：窗口收窄后比例随之改变，笔尖仍对准眼前的格。
+function cellAt(e){
+  const r=board.getBoundingClientRect();
+  if(!r.width||!r.height)return null;
+  const fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height;
+  if(!(fx>=0&&fx<1&&fy>=0&&fy<1))return null;   // 板外采样不算格
+  return {x:Math.min(W-1,Math.floor(fx*W)),y:Math.min(H-1,Math.floor(fy*H))};
+}
+
+// 相邻采样之间的线段穿过哪些格就补齐哪些（含两端）；恰好斜穿格角时两侧格都算，快速拖动也不漏格。
+function lineCells(x0,y0,x1,y1,visit){
+  const dx=x1-x0,dy=y1-y0,nx=Math.abs(dx),ny=Math.abs(dy),sx=Math.sign(dx),sy=Math.sign(dy);
+  let x=x0,y=y0,ix=0,iy=0;
+  visit(x,y);
+  while(ix<nx||iy<ny){
+    const d=(1+2*ix)*ny-(1+2*iy)*nx;
+    if(d===0){visit(x+sx,y);visit(x,y+sy);x+=sx;y+=sy;ix++;iy++;visit(x,y)}
+    else if(d<0){x+=sx;ix++;visit(x,y)}
+    else{y+=sy;iy++;visit(x,y)}
+  }
+}
+
+function paintTo(c){
+  if(last)lineCells(last.x,last.y,c.x,c.y,add);
+  else add(c.x,c.y);
+  last=c;
+}
+
+// 一笔结束就记入历史，即使全压在旧笔上新增为空，也占一条记录，撤笔不会越过它撤掉旧笔。
+function endStroke(){
+  if(!stroke)return;
+  history.push(stroke);
+  stroke=null;last=null;
+}
+
+board.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  e.preventDefault();
+  endStroke();
+  stroke=new Set();
+  last=null;
+  const c=cellAt(e);
+  if(c)add(c.x,c.y);
+  last=c;
+  // 整板重画一笔最多一次，保证任何外部改动后画面一致；后续采样只补新格。
+  redraw();
+});
+
+window.addEventListener('pointermove',e=>{
+  if(!stroke)return;
+  // 指针已松开却没收到 pointerup（在板外松手等），不再续画。
+  if(e.isTrusted&&e.buttons===0){endStroke();return}
+  const c=cellAt(e);
+  if(!c){last=null;return}      // 离开板面即断开，回来不跨板连线
+  paintTo(c);
+},true);
+
+window.addEventListener('pointerup',()=>endStroke(),true);
+window.addEventListener('pointercancel',()=>endStroke(),true);
+window.addEventListener('blur',()=>endStroke());
+
+undo.addEventListener('click',()=>{
+  endStroke();
+  const cells=history.pop();
+  if(!cells)return;
+  for(const k of cells){
+    const n=cover.get(k)-1;
+    if(n>0){cover.set(k,n);continue}   // 还有别的笔覆盖这一格，颜色留住
+    cover.delete(k);
+    visible.delete(k);
+    const [x,y]=split(k);
+    cx.clearRect(x,y,1,1);             // 只擦这一格，不整板清空
+  }
+  showCount();
+});
 </script>
