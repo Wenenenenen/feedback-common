@@ -1,5 +1,149 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>交接简报</h1><label>班次 <select id="sel"><option>东</option><option>西</option><option>北</option></select></label> <button id="load">核对</button><output id="out"></output><pre id="copy"></pre><script>
-async function loadText(){const key=sel.value;const j=await (await fetch('/brief?'+encodeURIComponent(key))).json();out.textContent=j.shift+'班 '+j.lines.length+'条';copy.textContent=j.lines.join(String.fromCharCode(10))}
-load.onclick=loadText;
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交接简报</title>
+<style>
+  :root{color-scheme:light dark;--ink:#193047;--paper:#f5f8fb;--panel:#fff;--line:#c7d5e2;--muted:#3b5a75}
+  @media (prefers-color-scheme:dark){:root{--ink:#e6eef6;--paper:#101820;--panel:#16212c;--line:#30455a;--muted:#a8bed3}}
+  *{box-sizing:border-box}
+  body{font:18px/1.45 system-ui,-apple-system,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;margin:0;color:var(--ink);background:var(--paper)}
+  main{max-width:72rem;margin:0 auto;padding:2rem 1.25rem 3rem}
+  h1{font-size:1.5rem;margin:0 0 1.25rem}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+  label{display:inline-flex;align-items:center;gap:.4rem}
+  select,button{font:inherit;padding:.4rem .65rem;border-radius:.35rem;border:1px solid var(--line);background:var(--panel);color:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.55}
+  button:focus-visible,select:focus-visible,pre:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
+  #out{display:block;font-weight:600;margin:1rem 0 .25rem;min-height:1.4em}
+  #status{min-height:1.3em;color:var(--muted);font-size:.95em;margin:0 0 .75rem}
+  #copy{margin:0;padding:.75rem 1rem;max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:.5rem;background:var(--panel);
+        font:16px/1.55 ui-monospace,SFMono-Regular,Consolas,"Noto Sans Mono CJK SC",monospace;white-space:pre}
+</style>
+</head>
+<body>
+<main>
+  <h1>交接简报</h1>
+  <div class="bar">
+    <label>班次
+      <select id="sel" aria-label="班次">
+        <option>东</option>
+        <option>西</option>
+        <option>北</option>
+      </select>
+    </label>
+    <button id="load" type="button">核对</button>
+    <button id="copyBtn" type="button" disabled>复制简报</button>
+  </div>
+  <output id="out" aria-live="polite"></output>
+  <div id="status" role="status" aria-live="polite"></div>
+  <pre id="copy" tabindex="0" aria-label="简报全文" hidden></pre>
+</main>
+<script>
+(function () {
+  'use strict';
+
+  var COUNT = 2048;
+  var sel = document.getElementById('sel');
+  var loadBtn = document.getElementById('load');
+  var copyBtn = document.getElementById('copyBtn');
+  var out = document.getElementById('out');
+  var statusEl = document.getElementById('status');
+  var pre = document.getElementById('copy');
+
+  // 每次核对递增的序号：只有最后一次发出的核对可以更新页面。
+  var requestSeq = 0;
+  // 当前屏幕上已经确认显示的简报，复制只取这一份。
+  var current = null;
+
+  function setStatus(text) {
+    statusEl.textContent = text || '';
+  }
+
+  function render(data) {
+    current = { shift: data.shift, lines: data.lines.slice() };
+    out.textContent = data.shift + '班 ' + data.lines.length + '条';
+    pre.textContent = data.lines.join('\n');
+    pre.hidden = false;
+    copyBtn.disabled = false;
+    setStatus('已核对：首行 ' + data.lines[0].slice(0, 4) + '，末行 ' + data.lines[data.lines.length - 1].slice(0, 4));
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } finally { document.body.removeChild(ta); }
+    if (!ok) throw new Error('execCommand copy failed');
+  }
+
+  async function copyCurrent() {
+    if (!current) return;
+    // 直接取屏幕上显示的正文，复制结果与所见逐行一致。
+    var text = pre.textContent;
+    var clipped = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+      } else {
+        legacyCopy(text);
+      }
+    } catch (err) {
+      try {
+        legacyCopy(text);
+      } catch (err2) {
+        clipped = true;
+      }
+    }
+    if (clipped) {
+      setStatus('复制失败，请选中下方简报手动复制');
+      return;
+    }
+    setStatus('已复制 ' + current.lines.length + ' 条（' + current.shift + '班）');
+  }
+
+  async function loadText() {
+    var shift = sel.value;
+    var seq = ++requestSeq;
+    loadBtn.setAttribute('aria-busy', 'true');
+    setStatus('正在核对' + shift + '班…');
+
+    try {
+      var res = await fetch('/brief?' + encodeURIComponent(shift), {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' }
+      });
+      if (!res.ok) throw new Error('服务返回 ' + res.status);
+      var data = await res.json();
+      // 期间又核对过别的班次：这份回复已经过期，直接丢弃。
+      if (seq !== requestSeq) return;
+      if (!data || data.shift !== shift || !Array.isArray(data.lines) || data.lines.length !== COUNT) {
+        throw new Error('简报格式不符');
+      }
+      render(data);
+    } catch (err) {
+      if (seq !== requestSeq) return; // 旧请求的失败不影响当前班次
+      setStatus('核对失败：' + (err && err.message ? err.message : String(err)));
+    } finally {
+      if (seq === requestSeq) loadBtn.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  loadBtn.addEventListener('click', loadText);
+  copyBtn.addEventListener('click', copyCurrent);
+  sel.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') loadText();
+  });
+})();
 </script>
+</body>
+</html>
