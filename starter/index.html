@@ -1,8 +1,69 @@
 <!doctype html><html lang=zh-CN><meta charset=utf-8><title>吊升行程留样</title>
 <style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869}</style>
 <h1>吊升行程留样</h1>
-<label>当前架 <input id="main" type="number" min="1" max="24" value="1"></label> <label>参照架 <input id="ref" type="number" min="1" max="24" value="2"></label><button id="run">演练</button><button id="halt">暂停</button><output id="view">待运行</output><div id="ramps"></div><style>#ramps{display:grid;grid-template-columns:repeat(6,90px);gap:10px;margin-top:20px}#ramps div{padding:6px;background:#a7c8d4}.hot{will-change:transform}.move{animation:shift 1s linear infinite alternate}@keyframes shift{to{transform:translateY(4px)}}</style><script>
-for(let i=1;i<=24;i++){const d=document.createElement('div');d.textContent='吊架 '+i;ramps.append(d)}
-run.onclick=()=>{[...ramps.children].forEach((n,i)=>{n.className='hot';if([+main.value,+ref.value].includes(i+1))n.classList.add('move')});view.value=main.value+'/'+ref.value};
-halt.onclick=()=>{[...ramps.children].forEach(n=>n.className='');view.value='暂停'};
+<label>当前架 <input id="main" type="number" min="1" max="24" value="1"></label> <label>参照架 <input id="ref" type="number" min="1" max="24" value="2"></label><button id="run">演练</button><button id="halt">暂停</button><output id="view">待运行</output><div id="ramps"></div><style>#ramps{display:grid;grid-template-columns:repeat(6,90px);gap:10px;margin-top:20px}#ramps div{padding:6px;background:#a7c8d4}</style><script>
+// 每架吊架的进度：{ anim, time }。
+// currentTime 随迭代持续增长，配合 direction:'alternate'，一个值同时编码位置与方向。
+// 只有持有有效 WAAPI 动画的吊架才会提升合成层（will-change:transform）；
+// 暂停或移出时取消动画、冻结为静态 transform 并清掉 will-change，合成层随即归还。
+const progress = new Map();
+
+function pick(input){
+  const n = +input.value;
+  return Number.isInteger(n) && n >= 1 && n <= 24 ? n : null;
+}
+
+// 从暂停点 time 恢复演练：先挂动画并暂停在原位，再原地播放，避免任何跳变。
+function start(i, time = 0){
+  const node = ramps.children[i - 1];
+  node.style.willChange = 'transform';
+  node.dataset.state = 'run';
+  const anim = node.animate(
+    [{ transform: 'translateY(0px)' }, { transform: 'translateY(4px)' }],
+    { duration: 1000, iterations: Infinity, direction: 'alternate', easing: 'linear' }
+  );
+  anim.pause();
+  anim.currentTime = time;
+  anim.play();
+  progress.set(i, { anim, time });
+}
+
+// 移出或暂停：把当前帧冻结为静态样式后取消动画，归还合成层；进度保留在 progress 里。
+function park(i){
+  const st = progress.get(i);
+  if(!st || !st.anim) return;
+  const node = ramps.children[i - 1];
+  st.time = st.anim.currentTime ?? st.time;
+  node.style.transform = getComputedStyle(node).transform; // 冻结在当时位置
+  st.anim.cancel();
+  st.anim = null;
+  node.style.willChange = 'auto';
+  node.dataset.state = 'park';
+}
+
+for(let i = 1; i <= 24; i++){
+  const d = document.createElement('div');
+  d.textContent = '吊架 ' + i;
+  d.dataset.state = 'idle';
+  ramps.append(d);
+}
+
+run.onclick = () => {
+  // 同架在两侧都被选中时只演练一次
+  const wanted = new Set([pick(main), pick(ref)].filter(v => v !== null));
+  for(const i of wanted){
+    const st = progress.get(i);
+    if(st && st.anim) continue;               // 已在演练：保留原进度与方向
+    start(i, st ? st.time : 0);               // 暂停过/移出后回归：从原位原方向接续
+  }
+  for(const i of [...progress.keys()]){
+    if(!wanted.has(i)) park(i);               // 移出：停在当时位置，进度保留
+  }
+  view.value = [...wanted].join('/') || '无有效架号';
+};
+
+halt.onclick = () => {
+  for(const i of [...progress.keys()]) park(i); // 定住所有正在演练的吊架，全部归还合成层
+  view.value = '暂停';
+};
 </script>
