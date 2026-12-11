@@ -1,10 +1,47 @@
 <!doctype html><html lang=zh-CN><meta charset=utf-8><title>压力表巡检交接</title>
-<style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869}</style>
+<style>body{font:16px system-ui;margin:32px;background:#f8fafc;color:#213547}button,input,textarea,select{font:inherit;margin:4px}output{display:inline-block;padding:.3em;color:#034869;white-space:pre-wrap}</style>
 <h1>压力表巡检交接</h1>
-<p>一行填写一条，格式为表号:读数。</p><textarea id="changes" rows="5">1:7
+<p>一行填写一条，格式为表号:读数。表号 1–96，读数为 0–9999 的整数；任意一行不合法时整张交接单拒收。</p><textarea id="changes" rows="5">1:7
 2:9</textarea><button id="save">交接改值</button><button id="load">查当前值</button><p>表号 <input id="row" value="1"></p><output id="view"></output><script>
 const db=new Promise((ok,no)=>{const r=indexedDB.open('gauges',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('values');for(let i=1;i<=96;i++)s.put(0,i)};r.onsuccess=()=>ok(r.result);r.onerror=no});
-load.onclick=async()=>{const r=(await db).transaction('values').objectStore('values').get(+row.value);r.onsuccess=()=>{view.value=row.value+' '+r.result}};
-save.onclick=async()=>{const edits=new Map(changes.value.trim().split('\n').map(s=>s.split(':').map(Number)));const tx=(await db).transaction('values','readwrite');const s=tx.objectStore('values');for(let i=1;i<=96;i++)s.put(edits.get(i)??0,i);tx.oncomplete=()=>{view.value='已交接 '+edits.size}};
+const INTEGER=/^\d+$/;
+function parseSheet(text){
+  const lines=text.trim().split('\n');
+  const entries=[];
+  const errors=[];
+  const seen=new Map();
+  lines.forEach((raw,idx)=>{
+    const lineNo=idx+1;
+    const line=raw.trim();
+    if(line===''){errors.push('第'+lineNo+'行：空行，格式应为 表号:读数');return}
+    const parts=line.split(':');
+    if(parts.length!==2||!INTEGER.test(parts[0].trim())||!INTEGER.test(parts[1].trim())){
+      errors.push('第'+lineNo+'行：格式应为 表号:读数');return
+    }
+    const gauge=Number(parts[0].trim());
+    const reading=Number(parts[1].trim());
+    if(gauge<1||gauge>96){errors.push('第'+lineNo+'行：表号 '+gauge+' 超出 1–96 范围');return}
+    if(reading<0||reading>9999){errors.push('第'+lineNo+'行：读数 '+reading+' 超出 0–9999 范围');return}
+    if(seen.has(gauge)){errors.push('第'+lineNo+'行：表号 '+gauge+' 与第'+seen.get(gauge)+'行重复');return}
+    seen.set(gauge,lineNo);
+    entries.push({lineNo,gauge,reading});
+  });
+  return {entries,errors};
+}
+load.onclick=async()=>{const r=(await db).transaction('values').objectStore('values').get(+row.value);r.onsuccess=()=>{view.value=row.value+' '+r.result;window.__loadSeq=(window.__loadSeq||0)+1}};
+save.onclick=async()=>{
+  const {entries,errors}=parseSheet(changes.value);
+  if(errors.length){view.value='交接单已拒收，共 '+errors.length+' 处问题：\n'+errors.join('\n');window.__saveSeq=(window.__saveSeq||0)+1;return}
+  const tx=(await db).transaction('values','readwrite');
+  const store=tx.objectStore('values');
+  let changed=0;
+  for(const {gauge,reading} of entries){
+    const req=store.get(gauge);
+    req.onsuccess=()=>{if(req.result!==reading){store.put(reading,gauge);changed++}};
+  }
+  tx.oncomplete=()=>{view.value='已交接 '+changed+' 处';window.__saveSeq=(window.__saveSeq||0)+1};
+  tx.onerror=()=>{view.value='交接失败：'+tx.error;window.__saveSeq=(window.__saveSeq||0)+1};
+  tx.onabort=()=>{view.value='交接失败：'+tx.error;window.__saveSeq=(window.__saveSeq||0)+1};
+};
 db.then(()=>load.click());
 </script>
