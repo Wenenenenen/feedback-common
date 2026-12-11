@@ -1,4 +1,225 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>植物名复核</h1><label>植物名 <input id="namefield"></label><output id="out">请输入植物名</output><script>
-namefield.oninput=async()=>{const v=namefield.value;const j=await (await fetch('/name?'+encodeURIComponent(v))).json();out.textContent=j.text};
+<!doctype html>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>植物名复核</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f9fc;
+    --panel: #ffffff;
+    --ink: #193047;
+    --muted: #5b7186;
+    --line: #d6e2ec;
+    --accent: #2f72b3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1923;
+      --panel: #16232f;
+      --ink: #e6eef6;
+      --muted: #9db0c2;
+      --line: #2a3d4f;
+      --accent: #7ab3e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 3rem 1rem;
+    font: 18px/1.6 system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  main { max-width: 38rem; margin: 0 auto; }
+  h1 { margin: 0 0 1.25rem; font-size: 1.75rem; }
+  .card {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    background: var(--panel);
+  }
+  label { display: block; margin-bottom: .5rem; font-weight: 600; }
+  input {
+    display: block;
+    width: 100%;
+    padding: .55rem .7rem;
+    font: inherit;
+    color: inherit;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+  }
+  input:focus-visible {
+    border-color: var(--accent);
+    outline: 3px solid var(--accent);
+    outline-offset: 1px;
+  }
+  output {
+    display: block;
+    min-height: 2.75rem;
+    margin-top: 1rem;
+    padding: .6rem .75rem;
+    border-radius: .5rem;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .status { min-height: 1.5rem; margin: .5rem 0 0; color: var(--muted); font-size: .95rem; }
+  .hint { margin: 1rem 0 0; color: var(--muted); font-size: .9rem; }
+</style>
+
+<h1>植物名复核</h1>
+<main>
+  <section class="card">
+    <label for="namefield">植物名</label>
+    <input id="namefield" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <output id="out" aria-live="polite">请输入植物名</output>
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="hint">
+      上屏完整植物名后才会查询标本编号。组词过程中的拼音不查询；取消组词保留上一次的匹配；
+      清空输入清掉匹配；直接粘贴完整名称同样会查。查询未完时继续改词，旧回复不会覆盖新词或清空后的状态。
+    </p>
+  </section>
+</main>
+
+<script>
+'use strict';
+
+/*
+ * 匹配栏只由“已确认的完整词”更新：
+ *   1. 输入法组词期间（拼音逐步变化）不向后台查询，匹配栏保持原样；
+ *   2. 候选上屏（compositionend 且 data 非空）按当前输入值查询一次；
+ *   3. 取消组词（compositionend 且 data 为空）不查询，保留上一次确认的匹配；
+ *   4. 直接键入或粘贴完整名称走普通 input 事件，同样只查询一次；
+ *   5. 清空输入不查询，清空匹配。
+ *
+ * 去重：候选上屏的 compositionend 与浏览器随后补发的同值 input 属于同一笔提交，
+ * 用短时“回声”窗口只放行一次；同一词在极短时间内被重复确认也只查一次。
+ * 不同浏览器 compositionend 与 input 的先后差异因此不会造成两笔同词查询。
+ *
+ * 顺序保护：每次确认新词或清空都递增 confirmSeq，只有仍属最新序号的回复能写入匹配栏。
+ * 半截拼音从来不发请求；旧词迟到的回复既盖不掉新词，也不能在清空后把匹配恢复。
+ */
+
+(function () {
+  var IDLE_TEXT = '请输入植物名';
+  var ECHO_MS = 150;          /* 上屏后补发 input 的归属窗口 */
+  var SAME_TERM_MS = 120;     /* 同一笔提交被重复触发时不再查第二次 */
+
+  var field = document.getElementById('namefield');
+  var out = document.getElementById('out');
+  var status = document.getElementById('status');
+
+  var confirmSeq = 0;         /* 确认序号：确认新词或清空时递增 */
+  var lastTerm = null;        /* 上一次确认的词，用于同词去重 */
+  var lastTermAt = 0;
+  var echoValue = null;       /* 待吞掉的补发 input 值 */
+  var echoUntil = 0;
+
+  function setStatus(text) {
+    status.textContent = text;
+  }
+
+  function armEcho(value) {
+    echoValue = value;
+    echoUntil = Date.now() + ECHO_MS;
+  }
+
+  function takeEcho(value) {
+    if (echoValue === null || Date.now() > echoUntil) {
+      echoValue = null;
+      return false;
+    }
+    if (value !== echoValue) {
+      /* 窗口内出现别的值：说明用户已改词，旧回声作废 */
+      echoValue = null;
+      return false;
+    }
+    echoValue = null;
+    return true;
+  }
+
+  function clearMatch() {
+    /* 清空也占一个新序号：所有在途回复作废 */
+    confirmSeq++;
+    lastTerm = null;
+    echoValue = null;
+    out.textContent = IDLE_TEXT;
+    setStatus('');
+  }
+
+  function lookup(term, sameSubmit) {
+    /* 同一笔提交被 input 与 compositionend 先后触发时，只查询一次 */
+    if (sameSubmit && term === lastTerm && Date.now() - lastTermAt < SAME_TERM_MS) return;
+    lastTerm = term;
+    lastTermAt = Date.now();
+
+    var mySeq = ++confirmSeq;
+    /* 先显示确认的词本身；结果回来后再补上标本编号或“无结果” */
+    out.textContent = term;
+    setStatus('正在查询：' + term);
+
+    fetch('/name?' + encodeURIComponent(term), { cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (mySeq !== confirmSeq) return;   /* 已确认新词或已清空：旧回复作废 */
+        out.textContent =
+          typeof data.text === 'string' && data.text !== '' ? data.text : '无结果 ' + term;
+        setStatus('');
+      })
+      .catch(function () {
+        if (mySeq !== confirmSeq) return;
+        out.textContent = '查询失败 ' + term;
+        setStatus('');
+      });
+  }
+
+  function confirmValue(raw, sameSubmit) {
+    var term = String(raw == null ? '' : raw).trim();
+    if (!term) {
+      clearMatch();
+      return;
+    }
+    lookup(term, sameSubmit);
+  }
+
+  field.addEventListener('compositionstart', function () {
+    /* 新一轮组词开始，上一笔提交的回声窗口结束；组词中的拼音不查询 */
+    echoValue = null;
+  });
+
+  field.addEventListener('compositionend', function (event) {
+    var data = event.data == null ? '' : event.data;
+    /* 组词结束时的输入值就是确认的完整词；个别引擎此刻尚未落值则用 data 兜底 */
+    var value = field.value !== '' ? field.value : data;
+
+    if (!data) {
+      /* 取消组词：不查询，也不改动匹配栏；若随后补发一次同值 input，同样吞掉 */
+      if (value !== '') armEcho(value);
+      return;
+    }
+
+    /* 候选上屏：完整词确认，只查这一次；随后补发的同值 input 被吞掉 */
+    armEcho(value);
+    confirmValue(value, true);
+  });
+
+  field.addEventListener('input', function (event) {
+    /*
+     * 只认事件自身的组词标记，不依赖跨事件的 composing 状态：
+     * 某些平台取消组词时不发 compositionend，保留的状态会误吞后续输入。
+     */
+    if (event.isComposing ||
+        event.inputType === 'insertCompositionText' ||
+        event.inputType === 'insertFromComposition') {
+      return;                         /* 组词中的拼音，不查询 */
+    }
+    if (takeEcho(field.value)) return; /* 上屏后补发的同值 input */
+    confirmValue(field.value, true);   /* 直接键入、粘贴或清空，可能是同一笔提交的后半 */
+  });
+})();
 </script>
