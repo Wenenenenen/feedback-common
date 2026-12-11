@@ -1,8 +1,195 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{font:18px system-ui;margin:3rem;color:#193047}input,select,button{font:inherit;margin:.3rem;padding:.35rem}output{display:block;margin:1rem 0}article{display:inline-block;padding:.5rem}</style>
-<h1>泊位交接抄录</h1><label>泊位 <select id="dock"><option>A</option><option>B</option></select></label> <label>备注 <input id="edit"></label> <a href="/receipt">交接回执</a><output id="out"></output><script>
-const isReceipt=location.pathname==='/receipt';
-if(isReceipt){document.querySelector('h1').textContent='交接回执';edit.hidden=true;document.querySelector('a').href='/';document.querySelector('a').textContent='返回抄录'}
-async function read(){const k=dock.value;const v=await(await fetch('/saved?'+k)).text();if(isReceipt)out.textContent=k+' '+v;else edit.value=v}
-dock.onchange=read;read();
-edit.oninput=()=>fetch('/save?'+dock.value,{method:'POST',body:edit.value}).catch(()=>{});
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>泊位交接抄录</title>
+<style>
+  body { font: 18px system-ui; margin: 3rem; color: #193047 }
+  input, select, button { font: inherit; margin: .3rem; padding: .35rem }
+  output { display: block; margin: 1rem 0; white-space: pre-line }
+  article { display: inline-block; padding: .5rem }
+  [hidden] { display: none !important }
+</style>
+
+<h1>泊位交接抄录</h1>
+<label id="dockLabel">泊位 <select id="dock"><option>A</option><option>B</option></select></label>
+<label id="editLabel">备注 <input id="edit"></label>
+<a id="nav" href="/receipt">交接回执</a>
+<output id="out" aria-live="polite"></output>
+
+<script>
+(() => {
+  'use strict';
+
+  const DOCKS = ['A', 'B'];
+  /* 连续输入先攒着，安静满 250ms 才把最后的值写出去；期间再多改动只落一次请求 */
+  const MERGE_MS = 250;
+  const isReceipt = location.pathname === '/receipt';
+
+  const h1 = document.querySelector('h1');
+  const dockLabel = document.querySelector('#dockLabel');
+  const editLabel = document.querySelector('#editLabel');
+  const dockSel = document.querySelector('#dock');
+  const edit = document.querySelector('#edit');
+  const out = document.querySelector('#out');
+  const nav = document.querySelector('#nav');
+
+  if (isReceipt) { showReceipt(); return; }
+
+  /* ---------------- 抄录页 ---------------- */
+
+  const latest = new Map();     /* 泊位 -> 本地最新值，一切以它为准 */
+  const written = new Map();    /* 泊位 -> 已确认落盘的值 */
+  const touched = new Set();    /* 用户真正动过的泊位，读回不得覆盖 */
+  const chains = new Map();     /* 泊位 -> 串行保存链 */
+
+  let mergeTimer = 0;           /* 合并窗口定时器 */
+  let mergeDock = 'A';          /* 定时器对应的泊位 */
+  let current = 'A';            /* 当前编辑的泊位 */
+  let loadSeq = 0;              /* 读回序号，切换泊位后旧读回作废 */
+  let leaving = false;
+
+  const unwritten = k => touched.has(k) && written.get(k) !== (latest.get(k) ?? '');
+
+  function post(k, value) {
+    return fetch('/save?' + encodeURIComponent(k), { method: 'POST', body: value })
+      .then(r => r.text());
+  }
+
+  /*
+   * 同一泊位严格串行：后一次写入一定等前一次落盘才发出。
+   * 因此先发的慢请求必然先完成，晚到的旧请求盖不住新值，回执不会被改短。
+   */
+  function enqueue(k) {
+    const prev = chains.get(k) || Promise.resolve();
+    const run = prev.then(() => {
+      if (!unwritten(k)) return undefined;
+      const value = latest.get(k) ?? '';
+      return post(k, value).then(() => { written.set(k, value); });
+    });
+    chains.set(k, run.catch(() => {}));   /* 一次失败不打断整条链 */
+    return run;
+  }
+
+  async function drain(k) {
+    for (let i = 0; i < 3 && unwritten(k); i++) {
+      try { await enqueue(k); } catch { break; }
+    }
+  }
+
+  function scheduleSave(k, value) {
+    latest.set(k, value);       /* 空串同样是有效修改 */
+    touched.add(k);
+    if (mergeTimer) clearTimeout(mergeTimer);
+    mergeDock = k;
+    mergeTimer = setTimeout(() => {
+      mergeTimer = 0;
+      enqueue(k).catch(() => {});
+    }, MERGE_MS);
+  }
+
+  /* 立刻结束合并窗口，把尾笔排进保存链（不等完成） */
+  function flushMerge() {
+    if (!mergeTimer) return;
+    clearTimeout(mergeTimer);
+    mergeTimer = 0;
+    enqueue(mergeDock).catch(() => {});
+  }
+
+  async function load(k) {
+    const token = ++loadSeq;
+    let text;
+    try { text = await (await fetch('/saved?' + encodeURIComponent(k))).text(); }
+    catch { return; }
+    if (token !== loadSeq || k !== current) return;  /* 已切到别的泊位 */
+    if (touched.has(k)) return;                      /* 已录入的字不许被读回覆盖 */
+    latest.set(k, text);
+    edit.value = text;
+  }
+
+  function showDock(k) {
+    current = k;
+    dockSel.value = k;
+    edit.value = latest.has(k) ? latest.get(k) : '';
+    load(k);
+  }
+
+  function pickDock(k) {
+    if (!DOCKS.includes(k)) k = 'A';
+    try { sessionStorage.setItem('dock', k); } catch {}
+    return k;
+  }
+
+  dockSel.onchange = () => {
+    const next = dockSel.value;
+    if (next === current) return;
+    flushMerge();            /* 上一个泊位还没发出的尾笔先落下 */
+    try { sessionStorage.setItem('dock', next); } catch {}
+    showDock(next);
+  };
+
+  /* 空串照常进入合并窗口并落盘 */
+  edit.oninput = () => scheduleSave(current, edit.value);
+
+  nav.addEventListener('click', ev => {
+    if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    goReceipt();
+  });
+
+  async function goReceipt() {
+    if (leaving) return;
+    leaving = true;
+    flushMerge();
+    /* 先把尾笔排进保存链，再明确提示正在等待最后一次交接完成 */
+    const pending = DOCKS.filter(unwritten);
+    out.textContent = '正在等待最后一次交接完成…';
+    try {
+      for (const k of pending) await drain(k);
+    } finally {
+      location.href = '/receipt';   /* 无论如何都进回执，不让一次失败卡死 */
+    }
+  }
+
+  /* 直接改地址或关页时，尚未发出的尾笔用信标补上，别丢最后一笔 */
+  addEventListener('pagehide', ev => {
+    if (ev.persisted) return;
+    for (const k of DOCKS) {
+      if (!unwritten(k)) continue;
+      const value = latest.get(k) ?? '';
+      if (navigator.sendBeacon) {
+        try { navigator.sendBeacon('/save?' + encodeURIComponent(k), value); } catch {}
+      }
+      written.set(k, value);
+    }
+  });
+
+  let start = 'A';
+  try { start = pickDock(sessionStorage.getItem('dock')); } catch {}
+  showDock(start);
+
+  /* ---------------- 交接回执 ---------------- */
+
+  function showReceipt() {
+    h1.textContent = '交接回执';
+    dockLabel.hidden = true;
+    editLabel.hidden = true;
+    edit.hidden = true;
+    nav.href = '/';
+    nav.textContent = '返回抄录';
+    out.textContent = '正在等待最后一次交接完成…';
+
+    const started = performance.now();
+    Promise.all(DOCKS.map(async k => {
+      try { return [k, await (await fetch('/saved?' + encodeURIComponent(k))).text()]; }
+      catch { return [k, '']; }
+    })).then(rows => {
+      /* 等最后一次交接落定再出回执；提示至少留一瞬，避免一闪而过 */
+      const rest = Math.max(0, 250 - (performance.now() - started));
+      setTimeout(() => {
+        out.textContent = rows.map(([k, v]) => k + ' ' + v).join('\n');
+        out.dataset.ready = '1';
+      }, rest);
+    });
+  }
+})();
 </script>
